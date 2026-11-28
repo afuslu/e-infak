@@ -159,6 +159,11 @@ class CampaignBase(CampaignStkFields):
     translations: Dict[str, Dict[str, str]] = {}
     checkout_fields_schema: List[Dict[str, Any]] = []
 
+    @field_validator("tags", mode="before")
+    @classmethod
+    def clean_tags(cls, value):
+        return _clean_tags(value) or []
+
     @field_validator("story", mode="before")
     @classmethod
     def sanitize_story(cls, value: str | None) -> str | None:
@@ -170,6 +175,18 @@ class CampaignBase(CampaignStkFields):
         if value is None:
             return None
         return clean_translations(value, CAMPAIGN_I18N, long_fields=("story",), max_lengths={"title": 300})
+
+
+def _clean_tags(value):
+    """Trimmed, de-duplicated campaign tags (they place a campaign in the site's donation tabs)."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError("Etiketler liste olmalı")
+    out = list(dict.fromkeys(str(v).strip()[:60] for v in value if str(v).strip()))
+    if len(out) > 30:
+        raise ValueError("En fazla 30 etiket girilebilir")
+    return out
 
 
 class CampaignCreate(CampaignBase):
@@ -200,6 +217,12 @@ class CampaignUpdate(CampaignStkFields):
     end_date: Optional[datetime] = None
     translations: Optional[Dict[str, Dict[str, str]]] = None
     checkout_fields_schema: Optional[List[Dict[str, Any]]] = None
+    tags: Optional[List[str]] = None
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def clean_tags(cls, value):
+        return _clean_tags(value)
 
     @field_validator("story", mode="before")
     @classmethod

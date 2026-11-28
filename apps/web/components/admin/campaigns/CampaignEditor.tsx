@@ -48,7 +48,10 @@ export interface CampaignData {
   is_zakat: boolean; show_on_site: boolean; tab_id?: string | null; redirect_mode: string; redirect_target?: string | null
   seo_title?: string | null; seo_description?: string | null; type_details: Record<string, unknown>
   progress_percentage?: number; donation_options?: Partial<DonationOptions>; checkout_fields_schema?: CheckoutField[]
+  tags?: string[]
 }
+
+export interface SiteDonationTab { tag: string; label: string }
 
 const money = (cents?: number | null) => (cents ? String(cents / 100).replace('.', ',') : '')
 const cents = (text: string) => {
@@ -83,6 +86,7 @@ function formFrom(c?: CampaignData) {
     allow_custom_amount: c?.allow_custom_amount ?? true,
     display_name: c?.display_name || '',
     tab_id: c?.tab_id || '',
+    tags: c?.tags || [],
     groups: (c?.groups || []).join(', '),
     display_order: String(c?.display_order ?? 0),
     cover_image_url: c?.cover_image_url || '',
@@ -119,6 +123,7 @@ export function CampaignEditor({ campaign, onSaved, onCancel }: {
   const [form, setForm] = useState(initial)
   useEffect(() => { setForm(initial) }, [initial])
   const [tabs, setTabs] = useState<CampaignTab[]>([])
+  const [siteTabs, setSiteTabs] = useState<SiteDonationTab[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [storyPreview, setStoryPreview] = useState(false)
@@ -129,6 +134,7 @@ export function CampaignEditor({ campaign, onSaved, onCancel }: {
   const [translations, setTranslations] = useState<Translations>(campaign?.translations || {})
   useEffect(() => {
     adminGet<CampaignTab[]>('/campaign-tabs').then((res) => setTabs(res.data)).catch(() => setTabs([]))
+    adminGet<SiteDonationTab[]>('/site-donation-tabs').then((res) => setSiteTabs(res.data)).catch(() => setSiteTabs([]))
   }, [])
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }))
@@ -137,6 +143,13 @@ export function CampaignEditor({ campaign, onSaved, onCancel }: {
     || videoUrl !== (campaign?.video_url || '')
     || JSON.stringify(translations) !== JSON.stringify(campaign?.translations || {})
   const isKurban = form.campaign_type === 'kurban'
+  // A new kurban campaign goes to the site's Kurban tab unless staff unticks it.
+  useEffect(() => {
+    if (campaign || !isKurban || !siteTabs.some((t) => t.tag === 'kurban')) return
+    setForm((f) => (f.tags.includes('kurban') ? f : { ...f, tags: [...f.tags, 'kurban'] }))
+  }, [campaign, isKurban, siteTabs])
+  const toggleTag = (tag: string, on: boolean) =>
+    setForm((f) => ({ ...f, tags: on ? [...f.tags.filter((t) => t !== tag), tag] : f.tags.filter((t) => t !== tag) }))
 
   const format = (prefix: string, suffix = '') => {
     const el = storyRef.current
@@ -178,6 +191,7 @@ export function CampaignEditor({ campaign, onSaved, onCancel }: {
       allow_custom_amount: form.donation.mode ? form.donation.mode === 'free' : form.fixed_amount ? false : form.allow_custom_amount,
       display_name: form.display_name || null,
       tab_id: form.tab_id || null,
+      tags: form.tags,
       groups: form.groups.split(',').map((g) => g.trim()).filter(Boolean),
       display_order: Number(form.display_order) || 0,
       cover_image_url: form.cover_image_url || null,
@@ -386,6 +400,23 @@ export function CampaignEditor({ campaign, onSaved, onCancel }: {
               {tabs.map((t) => <option key={t.id} value={t.id}>{t.parent_name ? `${t.parent_name} › ` : ''}{t.name}{t.is_active ? '' : ' (pasif)'}</option>)}
             </select>
           </Label>
+          {siteTabs.length > 0 && (
+            <div className="md:col-span-2">
+              <div className="mb-1.5 text-[13px] font-semibold text-gray-700">Bağış Sayfası Sekmeleri</div>
+              <p className="mb-2 text-[12px] text-gray-500">Kampanya, sitedeki Online Bağış sayfasında işaretlediğiniz sekmelerde görünür.</p>
+              <div className="flex flex-wrap gap-2">
+                {siteTabs.map((t) => {
+                  const on = form.tags.includes(t.tag)
+                  return (
+                    <label key={t.tag} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition ${on ? 'border-primary-600 bg-primary-50 text-primary-800' : 'border-gray-200 text-gray-700 hover:border-gray-300'}`}>
+                      <input type="checkbox" checked={on} onChange={(e) => toggleTag(t.tag, e.target.checked)} />
+                      {t.label}
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
           <Label label="Kampanya Grupları" hint="Virgülle ayırın.">
             <input className={inputClass} placeholder="Seçili değil" value={form.groups} onChange={(e) => set('groups', e.target.value)} />
           </Label>

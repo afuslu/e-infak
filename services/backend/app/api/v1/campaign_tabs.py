@@ -12,6 +12,7 @@ from app.api.deps import require_admin_route_feature, require_admin_route_permis
 from app.core.db import get_db
 from app.models.audit_log import AuditLog
 from app.models.campaign import HIDDEN_CAMPAIGN_TAG, Campaign, CampaignTab
+from app.models.cms import SitePage
 from app.models.user import User
 from app.utils.content import sanitize_public_text
 
@@ -84,6 +85,34 @@ async def list_tabs(request: Request, db: AsyncSession = Depends(get_db), _: Use
     )).all())
     names = {t.id: t.name for t in tabs}
     return [_out(t, names, counts) for t in tabs]
+
+
+def _donation_tabs(blocks, out: dict) -> None:
+    """Collect {tag: label} from donation_cards blocks that split campaigns into tabs."""
+    for block in blocks or []:
+        if not isinstance(block, dict):
+            continue
+        props = block.get("props") or {}
+        if block.get("type") == "donation_cards" and props.get("source") == "tabs":
+            for tab in props.get("tabs") or []:
+                tag = str((tab or {}).get("tag") or "").strip()
+                label = str((tab or {}).get("label") or "").strip()
+                if tag and tag not in out:
+                    out[tag] = label or tag
+        _donation_tabs(block.get("children"), out)
+
+
+@router.get("/site-donation-tabs")
+async def site_donation_tabs(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(site_read)):
+    """Tabs of the site's donation pages; a campaign shows in a tab when it carries the tab's tag."""
+    rows = (await db.execute(
+        select(SitePage.blocks).where(SitePage.organization_id == _org(request), SitePage.blocks.isnot(None))
+        .order_by(SitePage.slug)
+    )).scalars().all()
+    found: dict = {}
+    for blocks in rows:
+        _donation_tabs(blocks, found)
+    return [{"tag": tag, "label": label} for tag, label in found.items()]
 
 
 @router.post("/campaign-tabs", status_code=201)

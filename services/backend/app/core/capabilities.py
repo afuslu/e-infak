@@ -148,6 +148,7 @@ ROUTE_RULES: tuple[tuple[str, frozenset | str, frozenset | str], ...] = tuple(
             "aid-", "beneficiaries", "households", "money-boxes", "water-wells", "students")),
         ("/admin-features/campaigns/", {"site"}, {"site"}),
         ("/admin-features/campaign-tabs", {"site", "receipts"}, {"site"}),
+        ("/admin-features/site-donation-tabs", {"site", "receipts"}, {"site"}),
         ("/admin-features/campaign-pages", {"site"}, {"site"}),
         ("/admin-features/receipts", {"receipts", "reports", "bank"}, {"receipts"}),
         ("/admin-features/recipient-lists", {"sms", "donors"}, {"sms", "donors"}),
