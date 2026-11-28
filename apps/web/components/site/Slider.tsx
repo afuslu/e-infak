@@ -373,10 +373,10 @@ function IconTabsStrip({
  * `card` frames each slide in a rounded white card with optional thumbnail navigation underneath.
  */
 export function Slider({
-  slides, height = 'md', mobileHeight = 'auto', autoplay = true, interval = 6, effect = 'slide', arrows = true, arrowStyle = 'round', dots = true,
+  slides, height = 'md', mobileHeight = 'auto', mobileButtons = true, autoplay = true, interval = 6, effect = 'slide', arrows = true, arrowStyle = 'round', dots = true,
   editing = false, layout = 'overlay', nav = 'dots', label = 'Öne çıkanlar', showPause = true,
 }: {
-  slides: SlideView[]; height?: string; mobileHeight?: string; autoplay?: boolean; interval?: number; effect?: string; arrows?: boolean; arrowStyle?: SliderArrowStyle; dots?: boolean
+  slides: SlideView[]; height?: string; mobileHeight?: string; mobileButtons?: boolean; autoplay?: boolean; interval?: number; effect?: string; arrows?: boolean; arrowStyle?: SliderArrowStyle; dots?: boolean
   editing?: boolean; layout?: SliderLayout; nav?: SliderNav; label?: string; showPause?: boolean
 }) {
   const [index, setIndex] = useState(0)
@@ -596,7 +596,7 @@ export function Slider({
   }
 
   const renderButtons = (s: SlideView, justify: string, isCard?: boolean) => (
-    <div className={`${height === 'poster' ? 'hidden sm:flex' : 'flex'} flex-wrap gap-2.5 sm:gap-3 ${split || isCard ? '' : justify}`}>
+    <div className={`${height === 'poster' && !mobileButtons ? 'hidden sm:flex' : 'flex'} flex-wrap gap-2.5 sm:gap-3 ${split || isCard ? '' : justify}`}>
       {s.campaign && <SlideButton href={`/kampanyalar/${s.campaign.slug}`} label={s.button_label || s.donateLabel} primary={isCard ? true : height === 'poster' ? 'brand' : true} card={isCard} />}
       {!s.campaign && s.button_label && s.button_url && <SlideButton href={s.button_url} label={s.button_label} primary={isCard ? true : height === 'poster' ? 'brand' : true} card={isCard} />}
       {s.button2_label && s.button2_url && <SlideButton href={s.button2_url} label={s.button2_label} light={split} card={isCard} />}
@@ -2377,7 +2377,7 @@ export function Slider({
                           <Link href={primaryHref} aria-label={s.button_label || s.donateLabel} className="absolute inset-0 sm:hidden" />
                         )}
                         {(s.button_label || s.button2_label || s.campaign) && (
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden justify-start p-5 sm:flex">
+                          <div className={`pointer-events-none absolute inset-x-0 bottom-0 justify-start ${mobileButtons ? 'flex p-3 sm:p-5' : 'hidden p-5 sm:flex'}`}>
                             <div className="pointer-events-auto">{renderButtons(s, '', true)}</div>
                           </div>
                         )}

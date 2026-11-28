@@ -302,6 +302,7 @@ BLOCKS: dict[str, dict] = {
             }, default="card"),
             "height": F("select", "Yükseklik", choices={"sm": "Alçak", "md": "Orta", "lg": "Yüksek", "screen": "Tam ekran", "poster": "Afiş oranı (görsel kırpılmaz, 16:5)"}, default="lg"),
             "mobile_height": F("select", "Telefon yüksekliği", choices={"auto": "Otomatik", "sm": "Kısa", "md": "Orta", "lg": "Uzun"}, default="auto"),
+            "mobile_buttons": F("bool", "Telefonda butonları göster", default=True),
             "autoplay": F("bool", "Otomatik geçiş", default=True),
             "show_pause": F("bool", "Oynat / Duraklat butonu göster", default=True),
             "interval": F("number", "Geçiş süresi (sn)", min=2, max=20, default=6),
