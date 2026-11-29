@@ -9,6 +9,8 @@ import {
 import { translator } from '../../lib/i18n'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { FloatingLogo } from './FloatingLogo'
+import { HtmlFlag } from './HtmlFlag'
+import { AutoCloseDetails } from './AutoCloseDetails'
 import { CurrencySwitcher } from '../blocks/DonationBlocks'
 import { siteDesignStyle } from '../../lib/site-design'
 import { BlockStyles, renderBlock } from '../blocks/BlockRenderer'
@@ -111,7 +113,7 @@ export async function SiteShell({ site, children }: { site: SiteData; children: 
                 >
                   <User className="h-5 w-5" />
                 </Link>
-                <details className="relative">
+                <AutoCloseDetails className="relative">
                   <summary className="cursor-pointer list-none rounded-lg border px-3 py-2 text-sm font-semibold">{t('nav.menu')} ☰</summary>
                   <nav className="absolute end-0 mt-2 flex w-60 flex-col rounded-xl border bg-white p-2 shadow-lg">
                     <div className="m-2 flex items-center gap-2">
@@ -126,7 +128,7 @@ export async function SiteShell({ site, children }: { site: SiteData; children: 
                     </Link>
                     <Link href="/kampanyalar" className="m-2 rounded-lg bg-primary-600 px-4 py-2.5 text-center font-bold text-white">{t('nav.donate')}</Link>
                   </nav>
-                </details>
+                </AutoCloseDetails>
               </div>
               <nav className="hidden items-center gap-5 text-[15px] font-semibold lg:flex">
                 {headerLinks.map((link) => (
@@ -224,13 +226,15 @@ export async function SiteShell({ site, children }: { site: SiteData; children: 
         const showMobileBar = Boolean(site.design?.sticky_mobile_donate)
         return (
           <>
+            {showWa && waHref && <HtmlFlag name="has-site-wa" />}
+            {showMobileBar && <HtmlFlag name="has-tabbar" />}
             {showWa && waHref && (
               <a
                 href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={site.design?.floating_whatsapp_label || 'WhatsApp Destek'}
-                className={`fixed end-4 z-40 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-xl transition hover:scale-105 hover:bg-emerald-700 ${showMobileBar ? 'bottom-20 sm:bottom-5' : 'bottom-5'}`}
+                className="site-wa fixed end-4 z-40 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-xl transition hover:scale-105 hover:bg-emerald-700"
               >
                 <span aria-hidden className="text-base leading-none">💬</span>
                 {site.design?.floating_whatsapp_label ? (
@@ -241,7 +245,7 @@ export async function SiteShell({ site, children }: { site: SiteData; children: 
               </a>
             )}
             {showMobileBar && (
-              <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/95 px-4 py-2.5 shadow-[0_-6px_20px_-6px_rgba(0,0,0,0.12)] backdrop-blur-md sm:hidden">
+              <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/95 px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-6px_20px_-6px_rgba(0,0,0,0.12)] backdrop-blur-md md:hidden">
                 <div className="flex items-center gap-2">
                   <Link
                     href="/kampanyalar"

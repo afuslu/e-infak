@@ -590,7 +590,7 @@ export function BankReconciliationPanel({ onBackToTransfers }: { onBackToTransfe
       {/* Sipariş Eşleştirme Modalı */}
       {resolveTx && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setResolveTx(null)}>
-          <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="text-base font-bold text-gray-900">Online Sipariş ile Eşleştir</h3>
@@ -633,7 +633,7 @@ export function BankReconciliationPanel({ onBackToTransfers }: { onBackToTransfe
       {/* Giden Ödeme -> Gider Modalı */}
       {expenseTx && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setExpenseTx(null)}>
-          <form onSubmit={saveExpense} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <form onSubmit={saveExpense} className="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="text-base font-bold text-gray-900">Kasa &amp; Finans Gideri Olarak Kaydet</h3>

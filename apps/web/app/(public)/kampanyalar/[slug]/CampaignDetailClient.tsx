@@ -90,7 +90,7 @@ export default function CampaignDetailClient({ slug, locale = 'tr', initial }: {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Hero Image */}
-      <div className="relative h-96 w-full overflow-hidden bg-gray-200">
+      <div className="relative h-56 w-full overflow-hidden bg-gray-200 sm:h-72 lg:h-96">
         {campaign.cover_image_url ? (
           <Image
             src={campaign.cover_image_url}
@@ -107,7 +107,7 @@ export default function CampaignDetailClient({ slug, locale = 'tr', initial }: {
         )}
       </div>
 
-      <div className="container mx-auto px-4 py-12">
+      <div className="container mx-auto px-4 py-6 sm:py-12">
         <div className="grid gap-8 lg:grid-cols-3">
           {/* Main Content */}
           <div className="lg:col-span-2">
@@ -115,9 +115,17 @@ export default function CampaignDetailClient({ slug, locale = 'tr', initial }: {
               {campaign.category}
             </div>
 
-            <h1 className="mb-4 text-4xl font-bold text-gray-900">{campaign.title}</h1>
+            <h1 className="mb-4 text-2xl font-bold text-gray-900 sm:text-3xl lg:text-4xl">{campaign.title}</h1>
 
-            <p className="mb-8 text-xl text-gray-600">{campaign.summary}</p>
+            <p className="mb-6 text-lg text-gray-600 sm:mb-8 sm:text-xl">{campaign.summary}</p>
+
+            {/* Telefonda bağış kutusu hikâyenin altında kalır; bağışçı tek dokunuşla oraya iner. */}
+            <a
+              href="#bagis-kutusu"
+              className="mb-8 flex w-full items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-3.5 text-base font-bold text-white shadow-sm lg:hidden"
+            >
+              Bağış Yap ↓
+            </a>
 
             {campaign.story && (
               <div className="prose prose-lg max-w-none">
@@ -128,7 +136,7 @@ export default function CampaignDetailClient({ slug, locale = 'tr', initial }: {
 
           {/* Sidebar - Donation Card */}
           <div className="lg:col-span-1">
-            <div className="sticky top-4 rounded-xl bg-white p-6 shadow-lg">
+            <div id="bagis-kutusu" className="sticky top-4 scroll-mt-4 rounded-xl bg-white p-5 shadow-lg sm:p-6">
               <div className="mb-6">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-3xl font-bold text-primary-600">
@@ -221,10 +229,11 @@ export default function CampaignDetailClient({ slug, locale = 'tr', initial }: {
               </form>}
               </>)}
 
-              <Link href={`/bagis/${campaign.slug}`}>
-                <Button size="lg" className="w-full">
-                  Bağış Yap
-                </Button>
+              <Link
+                href={`/bagis/${campaign.slug}`}
+                className="inline-flex w-full items-center justify-center rounded-lg bg-primary-600 px-6 py-3 text-base font-semibold text-white transition hover:bg-primary-700"
+              >
+                Bağış Yap
               </Link>
 
               {justAdded !== null && (
@@ -238,7 +247,9 @@ export default function CampaignDetailClient({ slug, locale = 'tr', initial }: {
 
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`${campaign.title} kampanyasına destek olun: ${typeof window !== 'undefined' ? window.location.href : `/kampanyalar/${campaign.slug}`}`)}`}
+                  href={`https://wa.me/?text=${encodeURIComponent(`${campaign.title} kampanyasına destek olun: /kampanyalar/${campaign.slug}`)}`}
+                  // Tam adres sunucuda bilinmez; tıklanınca tarayıcıdaki adresle açılır (hydration uyumsuzluğu olmasın).
+                  onClick={(e) => { e.currentTarget.href = `https://wa.me/?text=${encodeURIComponent(`${campaign.title} kampanyasına destek olun: ${window.location.href}`)}` }}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-1.5 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 text-xs font-semibold text-green-800 transition-colors hover:bg-green-100"

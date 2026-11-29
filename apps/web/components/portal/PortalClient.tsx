@@ -1925,6 +1925,13 @@ export function PortalClient({
     </div>
   )
 
+  // Alt menü yalnız panel açıkken görünür; yüzen düğmeler onun üstüne çıksın (globals.css).
+  useEffect(() => {
+    if (step !== 'dashboard') return
+    document.documentElement.classList.add('has-portal-bar')
+    return () => document.documentElement.classList.remove('has-portal-bar')
+  }, [step])
+
   if (step !== 'dashboard') {
     return (
       <div dir={isRtl ? 'rtl' : 'ltr'} className="bg-slate-50 px-4 py-12 text-slate-800 antialiased sm:py-16">
@@ -2379,7 +2386,7 @@ export function PortalClient({
       {/* Personalized Charity Certificate Modal */}
       {certDonation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-heading text-lg font-bold text-slate-900">Hayır / Hediye Sertifikası</h3>
@@ -2442,7 +2449,7 @@ export function PortalClient({
       {/* Save / Update Card Modal */}
       {cardModalSub && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-heading text-lg font-bold text-slate-900">Kart Bilgilerini Güncelle</h3>
@@ -2459,6 +2466,7 @@ export function PortalClient({
                   type="text"
                   required
                   value={cardForm.holder_name}
+                  autoComplete="cc-name"
                   onChange={(e) => setCardForm((f) => ({ ...f, holder_name: e.target.value }))}
                   placeholder="AD SOYAD"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-primary-600"
@@ -2472,6 +2480,7 @@ export function PortalClient({
                   required
                   maxLength={19}
                   value={cardForm.card_number}
+                  autoComplete="cc-number"
                   onChange={(e) => setCardForm((f) => ({ ...f, card_number: e.target.value.replace(/[^\d\s]/g, '') }))}
                   placeholder="0000 0000 0000 0000"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-primary-600"
@@ -2487,6 +2496,7 @@ export function PortalClient({
                     maxLength={2}
                     placeholder="08"
                     value={cardForm.expire_month}
+                  autoComplete="cc-exp-month"
                     onChange={(e) => setCardForm((f) => ({ ...f, expire_month: e.target.value.replace(/\D/g, '') }))}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-center text-sm outline-none focus:border-primary-600"
                   />
@@ -2500,6 +2510,7 @@ export function PortalClient({
                     maxLength={4}
                     placeholder="28"
                     value={cardForm.expire_year}
+                  autoComplete="cc-exp-year"
                     onChange={(e) => setCardForm((f) => ({ ...f, expire_year: e.target.value.replace(/\D/g, '') }))}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-center text-sm outline-none focus:border-primary-600"
                   />
@@ -2513,6 +2524,7 @@ export function PortalClient({
                     maxLength={4}
                     placeholder="•••"
                     value={cardForm.cvv}
+                  autoComplete="cc-csc"
                     onChange={(e) => setCardForm((f) => ({ ...f, cvv: e.target.value.replace(/\D/g, '') }))}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-center text-sm outline-none focus:border-primary-600"
                   />

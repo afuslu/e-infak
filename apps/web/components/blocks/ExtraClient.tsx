@@ -1185,7 +1185,7 @@ export function Popup({
       <div
         role="dialog"
         aria-modal="false"
-        className={`fixed inset-x-0 z-[85] shadow-xl animate-fade-in ${isBottom ? 'bottom-0 border-t border-gray-200 bg-white text-gray-900' : isUrgent ? 'top-0 border-b border-red-800 bg-red-700 text-white' : 'top-0 border-b border-gray-200 bg-white text-gray-900'}`}
+        className={`fixed inset-x-0 z-[85] max-h-[85dvh] overflow-y-auto shadow-xl animate-fade-in ${isBottom ? 'bottom-0 border-t border-gray-200 bg-white text-gray-900' : isUrgent ? 'top-0 border-b border-red-800 bg-red-700 text-white' : 'top-0 border-b border-gray-200 bg-white text-gray-900'}`}
         onClick={(e) => { if ((e.target as HTMLElement).closest('a')) close() }}
       >
         <div className="mx-auto max-w-4xl relative">

@@ -70,6 +70,8 @@ export function ZakatCalculatorClient() {
                 <div className="text-[13px] font-bold mb-1.5" style={{ color: c.label }}>{f.label}</div>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  min={0}
                   placeholder="0"
                   value={f.value}
                   onChange={(e) => f.setter(e.target.value)}
@@ -92,7 +94,7 @@ export function ZakatCalculatorClient() {
               <div className="font-heading text-[36px] font-bold" style={{ color: c.resultColor }}>{fmt(zekat)}</div>
             </div>
             <Link
-              href="/#hizli-bagis"
+              href="/kampanyalar?kategori=zekat"
               className="mt-5 w-full block text-center font-extrabold text-[15px] py-3.5 rounded-[10px]"
               style={{ background: c.accent, color: c.accentDark }}
             >

@@ -7,6 +7,18 @@ import axios from 'axios'
 import Link from 'next/link'
 import { Card, Button } from '@e-infak/ui'
 
+/** Bağışçıya ham değer ("credit_card") yerine Türkçe ödeme tipi gösterilir. */
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  credit_card: 'Kredi / Banka Kartı',
+  card: 'Kredi / Banka Kartı',
+  bank_transfer: 'Havale / EFT',
+  cash: 'Nakit',
+  pos: 'POS',
+  sms: 'SMS Bağışı',
+  mail_order: 'Mail Order',
+  check: 'Çek',
+}
+
 interface ReceiptData {
   status: string
   receipt_number: string
@@ -113,11 +125,11 @@ export default function PublicVerifyReceiptPage() {
                 </div>
                 <div className="flex justify-between items-center border-b pb-2">
                   <span className="font-bold text-gray-400 uppercase text-[10px]">Bağış Tarihi</span>
-                  <span className="font-bold text-gray-900">{new Date(data.created_at).toLocaleDateString('tr-TR')}</span>
+                  <span className="font-bold text-gray-900">{new Date(data.created_at).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' })}</span>
                 </div>
                 <div className="flex justify-between items-center border-b pb-2">
                   <span className="font-bold text-gray-400 uppercase text-[10px]">Ödeme Tipi</span>
-                  <span className="font-bold text-gray-900">{data.payment_method}</span>
+                  <span className="font-bold text-gray-900">{PAYMENT_METHOD_LABELS[String(data.payment_method || '').toLowerCase()] || data.payment_method || '—'}</span>
                 </div>
                 <div className="flex justify-between items-center pt-1">
                   <span className="font-bold text-gray-400 uppercase text-[10px]">Bağış Tutarı</span>

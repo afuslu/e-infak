@@ -2406,7 +2406,7 @@ export function DonationCards({
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-3xl bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {detailCard.image && (

@@ -243,8 +243,10 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
   }
 
   const isStaffArea = !!pathname && (pathname.startsWith('/admin') || pathname.startsWith('/giris') || pathname.startsWith('/sifre') || pathname.startsWith('/platform'))
+  // Ödeme sayfası sepetin kendisidir; yüzen düğme oradaki gönder düğmesini kapatır.
+  const onCartPage = !!pathname && pathname.startsWith('/bagis/sepetim')
   if (isStaffArea) return null
-  if (!cart.length && !open) return null
+  if ((!cart.length || onCartPage) && !open) return null
 
   const isDarkCart = cartStyle === 'dark_drawer' || cartStyle === 'navy_corporate_drawer'
 
@@ -304,8 +306,9 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
 
   return (
     <>
+      {cartStyle !== 'side_dock' && <CartFlag />}
       {redirectNotice && cartStyle === 'page_redirect' && cart.length > 0 && (
-        <div className="fixed bottom-24 right-6 z-50 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-white px-4 py-3 shadow-xl">
+        <div className="cart-notice fixed bottom-24 right-6 z-50 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-white px-4 py-3 shadow-xl">
           <span className="text-xs font-bold text-slate-800">Sepete eklendi ({cart.length})</span>
           <Link href="/bagis/sepetim" onClick={() => setRedirectNotice(false)} className="rounded-xl bg-primary-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-primary-700">
             Ödemeye Git →
@@ -520,4 +523,13 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
       )}
     </>
   )
+}
+
+/** Yüzen sepet düğmesi görünürken WhatsApp düğmesi onun üstüne dizilir (globals.css: html.has-cart). */
+function CartFlag() {
+  useEffect(() => {
+    document.documentElement.classList.add('has-cart')
+    return () => document.documentElement.classList.remove('has-cart')
+  }, [])
+  return null
 }

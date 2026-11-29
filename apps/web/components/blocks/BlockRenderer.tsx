@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { ConsentLink } from '../site/ConsentLink'
+import { TapDropdown } from './TapDropdown'
 import type { ReactNode } from 'react'
 import type { Campaign } from '@e-infak/api-client'
 import { type Block, compileCss, localizedProps } from '../../lib/blocks'
@@ -230,7 +231,7 @@ function groupLinks(links: NavLinkView[]): [string, NavLinkView[]][] {
 function Dropdown({ item, locale, itemCls = 'py-2 transition-opacity hover:opacity-70' }: { item: NavItemView; locale: string; itemCls?: string }) {
   const children = item.children || []
   return (
-    <div className={item.mega ? 'group lg:static' : 'group relative'}>
+    <TapDropdown className={item.mega ? 'group lg:static' : 'group relative'}>
       {item.url ? (
         <Anchor link={item} className={`inline-flex items-center gap-1 ${itemCls}`}>
           {item.label}
@@ -239,11 +240,16 @@ function Dropdown({ item, locale, itemCls = 'py-2 transition-opacity hover:opaci
               {item.badge}
             </span>
           )}
-          <span aria-hidden className="text-[10px] opacity-60 transition-transform group-hover:rotate-180">▾</span>
         </Anchor>
+      ) : null}
+      {item.url ? (
+        <button type="button" data-dd-toggle aria-haspopup="true" aria-label={`${item.label} alt menüsü`}
+          className="-ms-1 inline-flex h-8 w-6 items-center justify-center">
+          <span aria-hidden className="text-[10px] opacity-60 transition-transform group-hover:rotate-180 group-data-[open=true]:rotate-180">▾</span>
+        </button>
       ) : (
         // No link of its own: a button, so keyboard focus opens the panel (focus-within)
-        <button type="button" aria-haspopup="true" className={`inline-flex items-center gap-1 font-semibold ${itemCls}`}>
+        <button type="button" data-dd-toggle aria-haspopup="true" className={`inline-flex items-center gap-1 font-semibold ${itemCls}`}>
           {item.label}
           {item.badge && (
             <span className="rounded-full bg-accent-500/15 px-1.5 py-0.5 text-[10px] font-bold leading-none text-accent-600">
@@ -253,7 +259,7 @@ function Dropdown({ item, locale, itemCls = 'py-2 transition-opacity hover:opaci
           <span aria-hidden className="text-[10px] opacity-60 transition-transform group-hover:rotate-180">▾</span>
         </button>
       )}
-      <div className={`invisible absolute top-full z-50 pt-2 opacity-0 transition duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${item.mega ? 'inset-x-0 mx-auto w-[min(92vw,880px)]' : 'start-0 min-w-56'}`}>
+      <div className={`invisible absolute top-full z-50 pt-2 opacity-0 transition duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 group-data-[open=true]:visible group-data-[open=true]:opacity-100 ${item.mega ? 'inset-x-0 mx-auto w-[min(92vw,880px)]' : 'start-0 min-w-56'}`}>
         {/* Not bg-white / text-gray-*: dark block presets restyle those inside the block and made the panel see-through */}
         <div className="rounded-xl border border-[#e5e7eb] bg-[#fff] p-3 text-start text-[14px] font-normal text-[#1f2937] shadow-xl">
           {item.mega ? (
@@ -274,7 +280,7 @@ function Dropdown({ item, locale, itemCls = 'py-2 transition-opacity hover:opaci
           )}
         </div>
       </div>
-    </div>
+    </TapDropdown>
   )
 }
 

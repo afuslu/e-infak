@@ -408,18 +408,18 @@ export function CartPageClient({
           <div key={`${it.campaignId}-${idx}`} className={`rounded-2xl border p-3.5 ${isDark ? 'border-white/10 bg-white/5' : 'border-gray-100 bg-gray-50/70'}`}>
             <div className="flex items-start justify-between gap-2">
               <p className={`text-sm font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{it.campaignTitle}</p>
-              <button type="button" onClick={() => persist(items.filter((_, i) => i !== idx))} className="text-xs font-bold text-rose-500 hover:underline">
+              <button type="button" onClick={() => persist(items.filter((_, i) => i !== idx))} className="-m-2 p-2 text-xs font-bold text-rose-500 hover:underline">
                 Sil
               </button>
             </div>
-            <div className="mt-2.5 flex items-center gap-2">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <input
                 inputMode="numeric"
                 aria-label="Tutar"
                 readOnly={it.locked}
                 value={it.amount}
                 onChange={(e) => updateItem(idx, { amount: Math.max(1, Number(e.target.value) || 0) })}
-                className={`w-28 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-gray-200 bg-white text-gray-900'}`}
+                className={`w-24 min-w-0 rounded-lg border px-2.5 py-1.5 text-xs font-bold sm:w-28 ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-gray-200 bg-white text-gray-900'}`}
               />
               <span className={`text-xs font-bold ${isDark ? 'text-white/70' : 'text-gray-500'}`}>{sym} ×</span>
               <input
@@ -430,7 +430,7 @@ export function CartPageClient({
                 aria-label="Adet"
                 value={it.quantity || 1}
                 onChange={(e) => updateItem(idx, { quantity: Math.min(it.maxQuantity || 100, Math.max(it.minQuantity || 1, Number(e.target.value) || 1)) })}
-                className={`w-16 rounded-lg border px-2 py-1.5 text-xs font-bold ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-gray-200 bg-white text-gray-900'}`}
+                className={`w-14 min-w-0 rounded-lg border px-2 py-1.5 text-xs font-bold sm:w-16 ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-gray-200 bg-white text-gray-900'}`}
               />
               <span className={`ms-auto text-sm font-extrabold ${isDark ? 'text-amber-300' : 'text-primary-700'}`}>
                 {((Number(it.amount) || 0) * (Number(it.quantity) || 1)).toLocaleString('tr-TR')} {sym}

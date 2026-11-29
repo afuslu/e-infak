@@ -1096,7 +1096,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
             if (e.target === e.currentTarget) setUnmatchTarget(null);
           }}
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <h2 className="text-base font-bold text-slate-900">Makbuz ve Eşleştirme Sil</h2>
             <p className="mt-1 text-xs text-slate-600">
               Bu havaleden kesilen bağış makbuzu ve Gelir/Gider kaydı iptal edilir, hareket tekrar bekleyenlere döner.

@@ -722,7 +722,7 @@ export function Slider({
     const isCoverflow = layout === 'coverflow'
     return (
       <section className="relative overflow-hidden bg-gray-950 py-8 sm:py-12" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1360px] px-4">
           <div className={`grid gap-4 md:grid-cols-12 items-center ${isCoverflow ? '[perspective:1200px]' : ''}`}>
@@ -775,7 +775,7 @@ export function Slider({
     const side2 = slides[(index + 2) % count]
     return (
       <section className="bg-gray-50 py-6 sm:py-10" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
           <div className="grid gap-4 lg:grid-cols-12">
@@ -822,7 +822,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gray-950 py-6 text-white sm:py-10" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="grid gap-4 lg:grid-cols-12">
@@ -881,7 +881,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-white py-6 sm:py-10" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y', ...(s.bg_color ? { backgroundColor: s.bg_color } : {}) }}>
         <div className="mx-auto max-w-[1240px] px-4 sm:px-6">
           <div className="grid items-stretch overflow-hidden rounded-3xl border border-black/[0.06] bg-white shadow-xl md:grid-cols-2">
@@ -926,7 +926,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-gray-950" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className={`relative overflow-hidden ${heightClass || 'min-h-[520px] md:min-h-[620px]'}`}>
           {renderMediaBg(s, index, true)}
@@ -976,7 +976,7 @@ export function Slider({
     const nextSlide = slides[(index + 1) % count]
     return (
       <section className="relative overflow-hidden bg-gray-950" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className={`relative overflow-hidden ${heightClass || 'min-h-[540px] md:min-h-[620px]'}`}>
           {renderMediaBg(s, index, true)}
@@ -1023,7 +1023,7 @@ export function Slider({
     const s2 = slides[(index + 1) % count] || s
     return (
       <section className="relative overflow-hidden bg-primary-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
@@ -1057,7 +1057,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-slate-950 py-10 text-white sm:py-14" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1220px] px-4 sm:px-6">
           <div className={`relative overflow-hidden rounded-3xl border border-white/15 shadow-2xl ${heightClass || 'min-h-[460px] md:min-h-[540px]'}`}>
@@ -1097,7 +1097,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-slate-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
@@ -1125,7 +1125,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-gray-950" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className={`relative overflow-hidden ${heightClass || 'min-h-[480px] md:min-h-[560px]'}`}>
           {renderMediaBg(s, index, true)}
@@ -1159,7 +1159,7 @@ export function Slider({
     const s3 = slides[(index + 2) % count] || s
     return (
       <section className="relative overflow-hidden bg-gradient-to-br from-primary-50 via-white to-slate-50 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-5">
@@ -1191,8 +1191,8 @@ export function Slider({
         className="relative overflow-hidden bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-950 py-14 text-white sm:py-20"
         aria-roledescription="carousel"
         aria-label={label}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }}
+        onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}
         onKeyDown={onKeyDown}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
@@ -1240,8 +1240,8 @@ export function Slider({
         className="relative overflow-hidden bg-white py-12 text-gray-900 sm:py-16"
         aria-roledescription="carousel"
         aria-label={label}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }}
+        onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}
         onKeyDown={onKeyDown}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
@@ -1287,8 +1287,8 @@ export function Slider({
         className="relative min-h-[460px] overflow-hidden bg-slate-950 text-white sm:min-h-[540px]"
         aria-roledescription="carousel"
         aria-label={label}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }}
+        onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}
         onKeyDown={onKeyDown}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
@@ -1329,7 +1329,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-gradient-to-br from-amber-50/60 via-white to-primary-50/40 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1 text-xs font-extrabold uppercase tracking-widest text-amber-800">{s.badge}</span>}
@@ -1351,7 +1351,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-red-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-white">
@@ -1374,7 +1374,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-primary-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-white/15 px-3.5 py-1 text-xs font-extrabold uppercase tracking-widest text-accent-300">{s.badge}</span>}
@@ -1395,7 +1395,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-slate-950 text-white" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="relative min-h-[420px] sm:min-h-[500px]">
           {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover opacity-75" />}
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-black/40 to-transparent" />
@@ -1425,7 +1425,7 @@ export function Slider({
     const s2 = slides[(index + 1) % count] || s
     return (
       <section className="overflow-hidden bg-amber-50/40 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-3 py-1 text-xs font-extrabold uppercase text-primary-800">{s.badge}</span>}
@@ -1450,7 +1450,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative flex min-h-[460px] items-center justify-center overflow-hidden bg-slate-950 px-4 py-16 sm:min-h-[540px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover" />}
         <div className="absolute inset-0 bg-black/45" />
         <div className="relative z-10 mx-auto max-w-2xl rounded-3xl border border-white/25 bg-white/15 p-8 text-center text-white shadow-2xl backdrop-blur-md sm:p-12">
@@ -1467,7 +1467,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="grid items-center gap-8 rounded-3xl border-2 border-primary-200 bg-white p-6 shadow-sm sm:p-10 md:grid-cols-2">
             <div>
@@ -1489,7 +1489,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gray-50 py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="space-y-2 lg:col-span-4">
             {slides.map((item, i) => (
@@ -1521,7 +1521,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-zinc-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-amber-500/20 px-3.5 py-1 text-xs font-extrabold uppercase tracking-widest text-amber-400">{s.badge}</span>}
@@ -1541,7 +1541,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="border-y border-gray-200 bg-white py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-5">
             {s.badge && <div className="mb-2 text-xs font-extrabold uppercase tracking-[3px] text-primary-700">{s.badge}</div>}
@@ -1561,7 +1561,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-primary-50/40 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-3 py-1 text-xs font-extrabold uppercase text-primary-800">{s.badge}</span>}
@@ -1589,7 +1589,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative min-h-[460px] overflow-hidden bg-emerald-950 text-white sm:min-h-[540px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover opacity-35 mix-blend-luminosity" />}
         <div className="absolute inset-0 bg-gradient-to-r from-emerald-950 via-emerald-900/80 to-emerald-800/60" />
         <div className="relative mx-auto flex min-h-[460px] max-w-[1280px] flex-col justify-center px-4 py-16 sm:min-h-[540px] sm:px-6">
@@ -1608,7 +1608,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gray-50 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center px-4 sm:px-6 lg:grid-cols-12">
           <div className="relative z-10 rounded-3xl border border-gray-200 bg-white p-8 shadow-2xl lg:col-span-6 lg:-me-14">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-50 px-3 py-1 text-xs font-extrabold text-primary-700">{s.badge}</span>}
@@ -1628,7 +1628,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-gradient-to-br from-sky-950 via-slate-900 to-cyan-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full border border-cyan-400/30 bg-cyan-400/15 px-3.5 py-1 text-xs font-extrabold uppercase tracking-widest text-cyan-300">{s.badge}</span>}
@@ -1648,7 +1648,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-10 sm:py-14" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] space-y-5 px-4 sm:px-6">
           <div className="relative overflow-hidden rounded-3xl bg-slate-950 text-white shadow-xl">
             {s.image_url && <img src={s.image_url} alt={s.title || ''} className="aspect-[21/9] w-full object-cover opacity-70" />}
@@ -1677,7 +1677,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-slate-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-5">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold uppercase text-accent-300">{s.badge}</span>}
@@ -1697,7 +1697,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative overflow-hidden bg-zinc-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-500/20 px-3 py-1 text-xs font-extrabold text-primary-300">{s.badge}</span>}
@@ -1717,7 +1717,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="border-y border-gray-200 bg-white py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             <div className="mb-4 font-heading text-4xl font-black text-primary-600/30">{String(index + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}</div>
@@ -1737,7 +1737,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-primary-50/40 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-3 py-1 text-xs font-extrabold text-primary-800">{s.badge}</span>}
@@ -1758,7 +1758,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative flex min-h-[420px] items-center justify-center overflow-hidden bg-slate-950 px-4 py-16 text-center text-white sm:min-h-[500px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover opacity-45" />}
         <div className="relative z-10 mx-auto max-w-3xl">
           {s.badge && <div className="mb-3 text-xs font-extrabold uppercase tracking-[3px] text-amber-300">{s.badge}</div>}
@@ -1774,7 +1774,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-primary-900 py-8 text-white" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
           <div className="min-w-0 flex-1">
             {s.badge && <span className="me-2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-slate-950">{s.badge}</span>}
@@ -1792,7 +1792,7 @@ export function Slider({
     const s3 = slides[(index + 2) % count] || s
     return (
       <section className="bg-white py-10 sm:py-14" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] gap-4 px-4 sm:px-6 lg:grid-cols-12">
           <div className="relative min-h-[340px] overflow-hidden rounded-3xl bg-slate-950 p-7 text-white lg:col-span-8">
             {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover opacity-70" />}
@@ -1820,7 +1820,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-amber-50/30 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
           <div className="rounded-3xl border-2 border-amber-400/60 bg-white p-8 shadow-xl sm:p-12">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-amber-100 px-3.5 py-1 text-xs font-extrabold uppercase text-amber-900">{s.badge}</span>}
@@ -1838,7 +1838,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-rose-50/40 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 rounded-3xl bg-white p-8 shadow-sm sm:p-12 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-50 px-3 py-1 text-xs font-bold text-primary-700">{s.badge}</span>}
@@ -1858,7 +1858,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gradient-to-br from-rose-950 via-red-900 to-slate-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             <span className="mb-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-3.5 py-1 text-xs font-extrabold uppercase text-white">
@@ -1883,7 +1883,7 @@ export function Slider({
     const s4 = slides[(index + 3) % count] || s
     return (
       <section className="bg-white py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-5">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-3 py-1 text-xs font-extrabold uppercase text-primary-800">{s.badge}</span>}
@@ -1907,7 +1907,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative flex min-h-[460px] items-end overflow-hidden bg-slate-950 text-white sm:min-h-[540px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover" />}
         <div className="relative z-10 w-full border-t border-white/20 bg-black/50 py-6 backdrop-blur-md">
           <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
@@ -1926,7 +1926,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-primary-50/30 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-3 py-1 text-xs font-bold text-primary-800">{s.badge}</span>}
@@ -1948,7 +1948,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gradient-to-br from-lime-950 via-stone-950 to-black py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full border border-amber-400/40 bg-amber-400/15 px-3.5 py-1 text-xs font-extrabold uppercase text-amber-300">{s.badge}</span>}
@@ -1968,7 +1968,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="relative overflow-hidden rounded-3xl bg-slate-950 text-white shadow-xl lg:col-span-8">
             {s.image_url && <img src={s.image_url} alt={s.title || ''} className="aspect-[16/9] w-full object-cover opacity-75" />}
@@ -1995,7 +1995,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative flex min-h-[440px] items-end justify-center overflow-hidden bg-slate-950 p-6 pb-10 text-white sm:min-h-[520px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover" />}
         <div className="relative z-10 flex max-w-4xl flex-wrap items-center justify-between gap-4 rounded-full border border-white/25 bg-black/65 px-7 py-4 backdrop-blur-md">
           <div className="min-w-0 flex-1">
@@ -2011,7 +2011,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gray-50 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="overflow-hidden rounded-3xl shadow-xl lg:col-span-6">
             {s.image_url && <img src={s.image_url} alt={s.title || ''} className="aspect-[16/10] w-full object-cover" />}
@@ -2031,7 +2031,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="border-y border-gray-200 bg-white py-16 text-center sm:py-24" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-4xl px-4 sm:px-6">
           {s.badge && <div className="mb-3 text-xs font-extrabold uppercase tracking-[3px] text-primary-700">{s.badge}</div>}
           {s.title && <h2 className="font-serif text-4xl font-bold leading-tight text-gray-950 sm:text-6xl">{s.title}</h2>}
@@ -2046,7 +2046,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-slate-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-amber-400/20 px-3.5 py-1 text-xs font-extrabold uppercase text-amber-300">{s.badge}</span>}
@@ -2067,7 +2067,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="grid items-center gap-8 rounded-3xl border-2 border-gray-900 bg-white p-7 sm:p-10 lg:grid-cols-12">
             <div className="lg:col-span-6">
@@ -2089,7 +2089,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gradient-to-br from-orange-950 via-amber-950 to-stone-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-amber-400/20 px-3.5 py-1 text-xs font-extrabold uppercase text-amber-300">{s.badge}</span>}
@@ -2109,7 +2109,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-sky-300/20 px-3.5 py-1 text-xs font-extrabold uppercase text-sky-200">{s.badge}</span>}
@@ -2129,7 +2129,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative min-h-[460px] overflow-hidden bg-rose-950 text-white sm:min-h-[540px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover opacity-35 mix-blend-luminosity" />}
         <div className="absolute inset-0 bg-gradient-to-r from-rose-950 via-red-900/75 to-rose-900/50" />
         <div className="relative mx-auto flex min-h-[460px] max-w-[1280px] flex-col justify-center px-4 py-16 sm:min-h-[540px] sm:px-6">
@@ -2148,7 +2148,7 @@ export function Slider({
     const shown = [slides[index], slides[(index + 1) % count] || slides[index], slides[(index + 2) % count] || slides[index]]
     return (
       <section className="bg-gray-50 py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] gap-6 px-4 sm:px-6 md:grid-cols-3">
           {shown.map((item, k) => (
             <div key={k} className="flex flex-col overflow-hidden rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -2168,7 +2168,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-14 text-center sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-4 py-1 text-xs font-extrabold uppercase text-primary-800">{s.badge}</span>}
           {s.title && <h2 className="mx-auto max-w-3xl font-heading text-3xl font-extrabold text-gray-900 sm:text-5xl">{s.title}</h2>}
@@ -2184,7 +2184,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-primary-950 py-12 text-white sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-stretch gap-6 px-4 sm:px-6 lg:grid-cols-12">
           <div className="flex flex-col justify-center rounded-3xl border border-white/15 bg-white/5 p-7 lg:col-span-4">
             {s.badge && <span className="mb-2 w-fit rounded-full bg-amber-400/20 px-3 py-1 text-xs font-extrabold text-amber-300">{s.badge}</span>}
@@ -2204,7 +2204,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gradient-to-br from-purple-950 via-fuchsia-950 to-slate-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-amber-400/20 px-3.5 py-1 text-xs font-extrabold uppercase text-amber-300">{s.badge}</span>}
@@ -2224,7 +2224,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-12 sm:py-16" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="grid items-center gap-8 rounded-2xl border border-gray-300 p-6 sm:p-10 lg:grid-cols-12">
             <div className="lg:col-span-6">
@@ -2246,7 +2246,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="relative flex min-h-[460px] items-end justify-center overflow-hidden bg-slate-950 p-6 pb-8 text-white sm:min-h-[540px]" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         {s.image_url && <img src={s.image_url} alt={s.title || ''} className="absolute inset-0 h-full w-full object-cover" />}
         <div className="relative z-10 flex max-w-4xl flex-wrap items-center justify-between gap-4 rounded-full border border-white/25 bg-white/90 px-7 py-3.5 text-gray-900 shadow-2xl backdrop-blur-md">
           {s.title && <h2 className="font-heading text-lg font-extrabold sm:text-xl">{s.title}</h2>}
@@ -2260,7 +2260,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-primary-50/40 py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-primary-600 px-3.5 py-1 text-xs font-extrabold text-white">✓ {s.badge}</span>}
@@ -2280,7 +2280,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-white py-14 sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-primary-100 px-3 py-1 text-xs font-extrabold text-primary-800">{s.badge}</span>}
@@ -2300,7 +2300,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gradient-to-br from-green-950 via-emerald-950 to-stone-950 py-14 text-white sm:py-20" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             {s.badge && <span className="mb-3 inline-block rounded-full bg-amber-400/20 px-3.5 py-1 text-xs font-extrabold uppercase text-amber-300">{s.badge}</span>}
@@ -2320,7 +2320,7 @@ export function Slider({
     const s = slides[index]
     return (
       <section className="bg-gray-50 py-8" aria-roledescription="carousel" aria-label={label}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }} onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="flex flex-wrap items-center gap-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             {s.image_url && <img src={s.image_url} alt={s.title || ''} className="h-24 w-36 shrink-0 rounded-xl object-cover" />}
@@ -2341,7 +2341,7 @@ export function Slider({
       <section
         className="group/slider relative border-b border-black/[0.04] bg-[#F3F4F6] py-4 sm:py-7"
         aria-roledescription="carousel" aria-label={label} tabIndex={-1}
-        onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}
         onFocusCapture={() => setPaused(true)} onBlurCapture={() => setPaused(false)}
         onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}
       >
@@ -2457,7 +2457,7 @@ export function Slider({
     <section
       className={`group/slider relative ${split ? 'bg-gradient-to-br from-primary-50 via-white to-accent-50' : stacked ? 'bg-[#F8FAFC]' : minimal ? 'bg-white' : 'bg-primary-950'}`}
       aria-roledescription="carousel" aria-label={label} tabIndex={-1}
-      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}
       onFocusCapture={() => setPaused(true)} onBlurCapture={() => setPaused(false)}
       onKeyDown={onKeyDown} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: 'pan-y' }}>
       <div className={`relative overflow-hidden ${heightClass}`}>

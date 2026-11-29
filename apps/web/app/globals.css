@@ -265,6 +265,34 @@
 @media (max-width: 767px) {
   html.has-tabbar body { padding-bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
   html.has-tabbar .float-above-tabbar { bottom: 5.25rem; }
+  html.has-tabbar .cart-notice { bottom: 9.5rem; }
+}
+/* Bağışçı paneli alt menüsü lg altında görünür. */
+@media (max-width: 1023px) {
+  html.has-portal-bar body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+  html.has-portal-bar .float-above-tabbar { bottom: 5.5rem; }
+  html.has-portal-bar .cart-notice { bottom: 9.75rem; }
+}
+
+/* Sitenin kendi WhatsApp düğmesi sağ altta; sepet düğmesi varsa onun üstüne çıkar. */
+.site-wa { bottom: 1.25rem; }
+html.has-cart .site-wa { bottom: 5.5rem; }
+@media (max-width: 767px) {
+  html.has-tabbar .site-wa { bottom: 5.25rem; }
+  html.has-tabbar.has-cart .site-wa { bottom: 9.5rem; }
+}
+@media (max-width: 1023px) {
+  html.has-portal-bar .site-wa { bottom: 5.5rem; }
+  html.has-portal-bar.has-cart .site-wa { bottom: 9.75rem; }
+}
+/* İki ayrı ayardan iki WhatsApp düğmesi çıkmasın. */
+html.has-site-wa .widget-wa { display: none; }
+
+/* iPhone Safari 16px altındaki alanlara odaklanınca sayfayı yakınlaştırır; telefonda alanlar 16px. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea { font-size: 16px !important; }
 }
 
 
