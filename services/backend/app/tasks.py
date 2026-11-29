@@ -377,6 +377,17 @@ async def _reconcile_pending_ziraat_payments():
                 else:
                     delay_minutes = min(2 ** order.query_attempts, 120)
                     order.query_next_at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+            if order.status != PaymentOrderStatus.PAID:
+                # Banka sorgusu sürerken callback siparişi kapatmış olabilir; kilit altında kontrol edilir.
+                with session.no_autoflush:
+                    current = (await session.execute(
+                        select(PaymentOrder.status).where(PaymentOrder.id == order.id).with_for_update()
+                    )).scalar_one()
+                if current != PaymentOrderStatus.PENDING:
+                    if order.status == PaymentOrderStatus.REVIEW:
+                        reviewed -= 1
+                    await session.rollback()
+                    continue
             await session.commit()
     return {"checked": len(order_ids), "paid": paid, "review": reviewed}
 

@@ -163,7 +163,7 @@ async def send_due(db: AsyncSession, now: Optional[datetime] = None, limit: int 
                 body=body,
                 data={
                     "type": "reminder",
-                    "route": "donor" if reminder.donor_id else "search",
+                    "route": "donor" if reminder.donor_id else "reminders",
                     "reminder_id": str(reminder.id),
                     "donor_id": str(reminder.donor_id) if reminder.donor_id else None,
                 },

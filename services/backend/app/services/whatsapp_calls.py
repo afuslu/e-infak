@@ -214,7 +214,7 @@ async def notify_ringing(db: AsyncSession, org_id: UUID, calls: list) -> None:
             await staff_notify.deliver(
                 db, org_id, staff, kind="whatsapp_call", setting="whatsapp_inbox",
                 title="WhatsApp araması", body=f"{donor.full_name if donor else call.phone} arıyor",
-                channel="whatsapp", data={"call_id": str(call.id), "url": "/admin/whatsapp?tab=calls"},
+                channel="whatsapp", data={"route": "whatsapp", "call_id": str(call.id), "conversation_id": str(call.conversation_id) if getattr(call, "conversation_id", None) else None, "url": "/admin/whatsapp?tab=calls"},
             )
     except Exception:  # noqa: BLE001
         logger.exception("WhatsApp arama bildirimi gönderilemedi")

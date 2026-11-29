@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_capability
 from app.core.db import get_db
+from app.core.rate_limit import rate_limit
 from app.models.device_token import DeviceToken
 from app.models.staff_notification import StaffNotification, StaffNotificationSetting
 from app.models.user import User
@@ -53,6 +54,26 @@ async def unregister_device_token(
     current_user: User = Depends(get_current_user),
 ):
     await unbind_device_token(db, token=payload.token, user_id=current_user.id)
+    await db.commit()
+
+
+class DeviceTokenForgetIn(BaseModel):
+    token: str = Field(min_length=10, max_length=255)
+
+
+@router.post("/device-token/forget", status_code=status.HTTP_204_NO_CONTENT)
+async def forget_device_token(
+    payload: DeviceTokenForgetIn,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limit("device-token-forget", limit=20)),
+):
+    """Drop this phone's push registration without a session.
+
+    The app calls it when its session was revoked (password reset, lost phone, all sessions closed),
+    so the phone stops receiving staff, donor or platform pushes it can no longer open. Knowing the
+    token already means holding the phone, so no account is required.
+    """
+    await forget_tokens(db, [payload.token])
     await db.commit()
 
 
@@ -105,7 +126,7 @@ def _note_out(n: StaffNotification) -> dict:
 @router.get("/notifications")
 async def list_notifications(
     request: Request,
-    kind: Annotated[Optional[str], Query(max_length=32)] = None,
+    kind: Annotated[Optional[str], Query(max_length=200)] = None,
     unread_only: bool = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 30,
@@ -116,7 +137,9 @@ async def list_notifications(
     base = [StaffNotification.user_id == current_user.id, StaffNotification.organization_id == org_id]
     filters = list(base)
     if kind:
-        filters.append(StaffNotification.kind.in_(kind.split(",")))
+        kinds = [k.strip() for k in kind.split(",") if k.strip()]
+        if kinds:
+            filters.append(StaffNotification.kind.in_(kinds))
     if unread_only:
         filters.append(StaffNotification.read_at.is_(None))
     total = (await db.execute(select(func.count()).select_from(StaffNotification).where(*filters))).scalar() or 0
@@ -168,7 +191,11 @@ class SettingsIn(BaseModel):
     recurring_failed: Optional[bool] = None
     campaign_milestone: Optional[bool] = None
     system_alert: Optional[bool] = None
+    whatsapp_inbox: Optional[bool] = None
     quiet_hours: Optional[bool] = None
+    quiet_start: Optional[int] = Field(default=None, ge=0, le=23)
+    quiet_end: Optional[int] = Field(default=None, ge=0, le=23)
+    mute_until: Optional[str] = Field(default=None, max_length=64)
     min_amount_cents: Optional[int] = Field(default=None, ge=0, le=1_000_000_000)
 
 
@@ -192,6 +219,7 @@ def _settings_out(user: User, values: dict) -> dict:
         "recurring_failed": sees_all,
         "campaign_milestone": sees_all,
         "system_alert": has_capability(user, "settings.manage") or sees_all,
+        "whatsapp_inbox": has_capability(user, "sms.send") or has_capability(user, "settings.manage") or sees_all,
     }
     return {"settings": values, "available": available}
 
@@ -212,7 +240,10 @@ async def put_notification_settings(payload: SettingsIn, db: AsyncSession = Depe
     user = await _staff_user(db, current_user)
     row = await db.get(StaffNotificationSetting, user.id)
     current = staff_notify.merged(row.settings if row else None)
-    current.update({k: v for k, v in payload.model_dump(exclude_none=True).items()})
+    updates = payload.model_dump(exclude_none=True)
+    if "mute_until" in payload.model_fields_set and payload.mute_until in (None, ""):
+        updates["mute_until"] = None
+    current.update(updates)
     values = staff_notify.merged(current)
     if row:
         row.settings = values

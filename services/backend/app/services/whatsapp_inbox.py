@@ -402,7 +402,7 @@ async def _notify_staff(db: AsyncSession, org_id: UUID, conv, donor, msg) -> Non
         await staff_notify.deliver(
             db, org_id, staff, kind="whatsapp_message", setting="whatsapp_inbox",
             title=f"WhatsApp · {name}", body=wa._preview(msg) or "Yeni mesaj", channel="whatsapp",
-            data={"conversation_id": str(conv.id), "url": f"/admin/whatsapp?c={conv.id}"},
+            data={"route": "whatsapp", "conversation_id": str(conv.id), "url": f"/admin/whatsapp?c={conv.id}"},
         )
     except Exception:  # noqa: BLE001 - a notification never blocks storing the message
         logger.exception("WhatsApp personel bildirimi gönderilemedi")

@@ -278,6 +278,9 @@ async def create_contact_message(
 
     message = ContactMessage(organization_id=organization_id, **payload.model_dump())
     db.add(message)
+    await db.flush()
+    _alert_staff(db, organization_id, "contact_message", message.id, "Yeni iletişim mesajı · " + payload.name[:60],
+                 f"{payload.phone} · {payload.message[:160]}", {"contact_message_id": str(message.id)})
     await db.commit()
     await db.refresh(message)
     return message
@@ -295,9 +298,25 @@ async def create_pre_registration(
 
     registration = StudentPreregistration(organization_id=organization_id, **payload.model_dump())
     db.add(registration)
+    await db.flush()
+    _alert_staff(db, organization_id, "pre_registration", registration.id, "Yeni ön kayıt · " + payload.student_name[:60],
+                 f"{payload.program} · {payload.student_age} yaş · veli {payload.parent_name} {payload.parent_phone}",
+                 {"pre_registration_id": str(registration.id)})
     await db.commit()
     await db.refresh(registration)
     return registration
+
+
+def _alert_staff(db: AsyncSession, organization_id, aggregate_type: str, aggregate_id, title: str, body: str,
+                 data: dict) -> None:
+    """Web formu kaydı yetkililere bildirilir: kayıtla aynı işlemde kuyruğa yazılır, push yanıtı bekletmez."""
+    from uuid import UUID as _UUID
+
+    from app.services import staff_notify
+
+    org_uuid = organization_id if isinstance(organization_id, _UUID) else _UUID(str(organization_id))
+    staff_notify.queue(db, org_uuid, "push.system.alert", aggregate_type, aggregate_id,
+                       {"title": title, "body": body, "data": data})
 
 
 @router.get("/zakat-info")

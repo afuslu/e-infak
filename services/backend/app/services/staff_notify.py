@@ -18,6 +18,7 @@ import asyncio
 import logging
 import threading
 from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Iterable, Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -57,10 +58,14 @@ DEFAULTS: dict[str, Any] = {
     "system_alert": True,        # SMS kredisi azaldı / banka senkron koptu
     "whatsapp_inbox": True,      # WhatsApp'tan gelen bağışçı mesajı ve araması
     "min_amount_cents": 0,       # bunun altındaki girişler yalnız kutuya düşer, telefona gelmez
-    "quiet_hours": False,        # 22:00–08:00 arası sessiz (kutuya düşer, telefona gelmez)
+    "quiet_hours": False,        # sessiz saatler (kutuya düşer, telefona gelmez)
+    "quiet_start": 22,           # sessiz saat başlangıcı (0-23, İstanbul saati)
+    "quiet_end": 8,              # sessiz saat bitişi (0-23, İstanbul saati)
+    "mute_until": None,          # geçici susturma bitiş zamanı (ISO 8601)
 }
 BOOL_KEYS = [k for k, v in DEFAULTS.items() if isinstance(v, bool)]
 INT_KEYS = ("min_amount_cents", "large_donation_cents")
+HOUR_KEYS = ("quiet_start", "quiet_end")
 
 
 def merged(settings: Optional[dict]) -> dict:
@@ -68,8 +73,20 @@ def merged(settings: Optional[dict]) -> dict:
     for key, value in (settings or {}).items():
         if key in BOOL_KEYS and isinstance(value, bool):
             out[key] = value
-        elif key in INT_KEYS and isinstance(value, int) and 0 <= value <= 10_000_000_000:
+        elif key in INT_KEYS and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 10_000_000_000:
             out[key] = value
+        elif key in HOUR_KEYS and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 23:
+            out[key] = value
+        elif key == "mute_until":
+            if value is None or value == "":
+                out["mute_until"] = None
+            elif isinstance(value, str) and len(value) <= 64:
+                cleaned = value.strip()
+                try:
+                    datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+                    out["mute_until"] = cleaned
+                except ValueError:
+                    pass
     return out
 
 
@@ -152,9 +169,69 @@ def _donor_name(donor: Optional[Donor], anonymous: bool = False) -> str:
     return f"{name} (gizli)" if anonymous else name
 
 
-def _quiet(now: Optional[datetime] = None) -> bool:
+def _quiet(now: Optional[datetime] = None, start: int = 22, end: int = 8) -> bool:
     hour = (now or datetime.now(TZ)).astimezone(TZ).hour
-    return hour >= 22 or hour < 8
+    if start == end:
+        return False
+    return (start <= hour < end) if start < end else (hour >= start or hour < end)
+
+
+def _user_in_quiet_hours(pref: dict, now: Optional[datetime] = None) -> bool:
+    if not pref.get("quiet_hours", False):
+        return False
+    start = int(pref.get("quiet_start", 22))
+    end = int(pref.get("quiet_end", 8))
+    if start == 22 and end == 8:
+        return _quiet(now)
+    try:
+        return _quiet(now, start, end)
+    except TypeError:
+        return _quiet(now)
+
+
+def _is_muted(mute_until: Optional[str], now: Optional[datetime] = None) -> bool:
+    if not mute_until or not isinstance(mute_until, str):
+        return False
+    try:
+        until = datetime.fromisoformat(mute_until.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=TZ)
+    ref = now or datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=TZ)
+    return until > ref
+
+
+FALLBACK_FX_RATES: dict[str, Decimal] = {
+    "TRY": Decimal("1"),
+    "USD": Decimal("38.0"),
+    "EUR": Decimal("41.0"),
+    "GBP": Decimal("48.0"),
+    "CHF": Decimal("43.0"),
+    "SAR": Decimal("10.0"),
+}
+
+
+async def _try_equiv_cents(db: AsyncSession, amount_cents: Optional[int], currency: Optional[str]) -> Optional[int]:
+    if amount_cents is None:
+        return None
+    cur = (currency or "TRY").upper()
+    if cur == "TRY":
+        return int(amount_cents)
+    rate: Optional[Decimal] = None
+    try:
+        from app.models.fx import FxRate
+
+        row = await db.get(FxRate, cur)
+        if row and row.rate_try and Decimal(row.rate_try) > 0:
+            rate = Decimal(row.rate_try)
+    except Exception:  # noqa: BLE001 - safe fallback when fx_rates is unavailable
+        rate = None
+    if rate is None:
+        rate = FALLBACK_FX_RATES.get(cur, Decimal("1"))
+    return int((Decimal(amount_cents) * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 # --- Recipients ----------------------------------------------------------------------------------
@@ -205,7 +282,9 @@ async def deliver(db: AsyncSession, organization_id: UUID, recipients: list[User
         return 0
     prefs = await settings_for(db, [u.id for u in recipients])
     tokens = await _tokens(db, organization_id, [u.id for u in recipients])
-    quiet_now = _quiet()
+    # Döviz girişleri TL karşılığıyla değerlendirilir: 5.000 USD de büyük bağış alarmı verir.
+    try_cents = await _try_equiv_cents(db, amount_cents, currency)
+    money_settings = {"online", "transfer", "offline"}
     pushed_total = 0
     for user in recipients:
         note = StaffNotification(organization_id=organization_id, user_id=user.id, kind=kind, channel=channel,
@@ -215,21 +294,24 @@ async def deliver(db: AsyncSession, organization_id: UUID, recipients: list[User
         await db.flush()
         from app.api.deps import has_capability
         pref = prefs[user.id]
+        threshold = pref.get("large_donation_cents", 1_000_000)
         is_large = (
-            amount_cents is not None
-            and (currency or "TRY") == "TRY"
+            try_cents is not None
             and has_capability(user, "receipts.view_all")
             and pref.get("large_donation", True)
-            and pref.get("large_donation_cents", 1_000_000) > 0
-            and amount_cents >= pref.get("large_donation_cents", 1_000_000)
-            and setting in {"online", "transfer", "offline"}
+            and threshold > 0
+            and try_cents >= threshold
+            and setting in money_settings
         )
-        wanted = (pref.get(setting, True) or is_large) and not (pref["quiet_hours"] and quiet_now and not is_large)
-        if wanted and not is_large and amount_cents is not None and (currency or "TRY") == "TRY" and amount_cents < pref["min_amount_cents"]:
+        silenced = _user_in_quiet_hours(pref) or _is_muted(pref.get("mute_until"))
+        wanted = (pref.get(setting, True) or is_large) and not (silenced and not is_large)
+        # Alt tutar eşiği yalnız para girişlerine uygulanır; hata, iade, özet bildirimlerini bastırmaz.
+        if (wanted and not is_large and setting in money_settings and try_cents is not None
+                and try_cents < pref["min_amount_cents"]):
             wanted = False
         if not wanted or not tokens.get(user.id):
             continue
-        if is_large or setting in {"payment_failed", "system_alert", "recurring_failed"}:
+        if is_large or kind == "whatsapp_call" or setting in {"payment_failed", "system_alert", "recurring_failed"}:
             push_channel = "urgent"
         elif setting in {"online", "transfer", "transfer_waiting", "offline", "refund", "campaign_milestone"}:
             push_channel = "money_in"
@@ -242,7 +324,9 @@ async def deliver(db: AsyncSession, organization_id: UUID, recipients: list[User
 
         category_id: Optional[str] = None
         if setting == "transfer_waiting":
-            category_id = "transfer_waiting"
+            # "Makbuz Kes" düğmesi yalnız bankaya düşmüş havalede; bağışçının "havale yapacağım"
+            # bildiriminde para henüz yok, makbuz kesilmesin.
+            category_id = "transfer_waiting" if (data or {}).get("transaction_ids") else None
         elif setting in {"online", "transfer", "offline"}:
             category_id = "donation"
         elif setting == "tasks":
@@ -442,6 +526,19 @@ async def _payment_refunded(db: AsyncSession, organization_id: UUID, payload: di
         amount_cents=cents, currency=order.currency,
         data={"order_id": str(order.id), "donor_id": str(order.donor_id), "route": "donor"},
     )
+    if order.donor_id:
+        from app.services.push_service import notify_donor_push
+
+        try:
+            await notify_donor_push(
+                db, order.donor_id, organization_id,
+                title=f"Bağışınız iade edildi · {money(cents, order.currency)}",
+                body="İade tutarı, bankanıza bağlı olarak birkaç iş günü içinde kartınıza yansır.",
+                data={"route": "donor_donations", "order_id": str(order.id)},
+                channel_id="money_in",
+            )
+        except Exception as exc:  # noqa: BLE001 - bağışçı push'u personel bildirimini bozmasın
+            logger.warning("Donor refund push failed for %s: %s", order.id, exc)
 
 
 async def _transfers_waiting(db: AsyncSession, organization_id: UUID, payload: dict) -> None:
@@ -497,6 +594,21 @@ async def _recurring_failed(db: AsyncSession, organization_id: UUID, payload: di
     )
 
 
+async def _transfer_intent(db: AsyncSession, organization_id: UUID, payload: dict) -> None:
+    from app.models.payment import PaymentOrder
+
+    order = (await db.execute(select(PaymentOrder).options(selectinload(PaymentOrder.donor)).where(
+        PaymentOrder.id == UUID(payload["order_id"]), PaymentOrder.organization_id == organization_id,
+    ))).scalar_one_or_none()
+    if order:
+        await notify_transfer_intent(db, organization_id, order, order.donor)
+
+
+async def _system_alert(db: AsyncSession, organization_id: UUID, payload: dict) -> None:
+    await notify_system_alert(db, organization_id, str(payload.get("title") or "Bildirim"),
+                              str(payload.get("body") or ""), payload.get("data") or {})
+
+
 HANDLERS = {
     "push.donation.paid": _donation_paid,
     "push.payment.paid": _payment_paid,
@@ -504,6 +616,9 @@ HANDLERS = {
     "push.payment.refunded": _payment_refunded,
     "push.transfer.waiting": _transfers_waiting,
     "push.recurring.failed": _recurring_failed,
+    # Public uç noktalar (havale bildirimi, site formları) push'u beklemesin diye kuyruğa yazar.
+    "push.transfer.intent": _transfer_intent,
+    "push.system.alert": _system_alert,
 }
 
 
@@ -580,11 +695,28 @@ async def inflow_by_channel(db: AsyncSession, organization_id: UUID, start: date
     return {"total_cents": total, "count": count, "channels": ordered, "other_currencies": list(others.values())}
 
 
+def _fx_line(summary: dict) -> str:
+    """Döviz girişleri TL toplamına katılmaz; özetin sonunda ayrı satırda gösterilir."""
+    others = summary.get("other_currencies") or []
+    if not others:
+        return ""
+    return "\nDöviz: " + " · ".join(f"{money(o['total_cents'], o['currency'])} ({o['count']})" for o in others[:4])
+
+
+def _digest_title(prefix: str, summary: dict) -> str:
+    """Yalnız döviz gelen dönemde başlık '0,00 TL · 0 bağış' yerine döviz girişlerini gösterir."""
+    if summary["count"]:
+        return f"{prefix}: {money(summary['total_cents'])} · {summary['count']} bağış"
+    others = summary.get("other_currencies") or []
+    count = sum(o["count"] for o in others)
+    return f"{prefix}: " + " · ".join(money(o["total_cents"], o["currency"]) for o in others[:2]) + f" · {count} bağış"
+
+
 async def send_daily_digest(db: AsyncSession, organization_id: UUID, now: Optional[datetime] = None) -> int:
     now = now or datetime.now(TZ)
     start, end = day_bounds(now)
     today = await inflow_by_channel(db, organization_id, start, end)
-    if not today["count"]:
+    if not today["count"] and not today["other_currencies"]:
         return 0
     yesterday = await inflow_by_channel(db, organization_id, start - timedelta(days=1), start)
     date_key = now.astimezone(TZ).date().isoformat()
@@ -600,8 +732,8 @@ async def send_daily_digest(db: AsyncSession, organization_id: UUID, now: Option
         change = f"\nDüne göre {'+' if pct >= 0 else ''}{pct}%"
     return await deliver(
         db, organization_id, recipients, kind="digest", setting="digest",
-        title=f"Gün sonu: {money(today['total_cents'])} · {today['count']} bağış",
-        body=" · ".join(parts) + change,
+        title=_digest_title("Gün sonu", today),
+        body=(" · ".join(parts) + change + _fx_line(today)).strip(),
         amount_cents=today["total_cents"], currency="TRY",
         data={"date": date_key, "route": "inflow"},
     )
@@ -613,7 +745,7 @@ async def send_weekly_digest(db: AsyncSession, organization_id: UUID, now: Optio
     _, end = day_bounds(now)
     start = end - timedelta(days=7)
     week = await inflow_by_channel(db, organization_id, start, end)
-    if not week["count"]:
+    if not week["count"] and not week["other_currencies"]:
         return 0
     prev = await inflow_by_channel(db, organization_id, start - timedelta(days=7), start)
     week_key = now.astimezone(TZ).strftime("%G-W%V")
@@ -629,10 +761,10 @@ async def send_weekly_digest(db: AsyncSession, organization_id: UUID, now: Optio
         change = f"\nGeçen haftaya göre {'+' if pct >= 0 else ''}{pct}%"
     return await deliver(
         db, organization_id, recipients, kind="weekly_digest", setting="weekly_digest",
-        title=f"Haftalık özet: {money(week['total_cents'])} · {week['count']} bağış",
-        body=" · ".join(parts) + change,
+        title=_digest_title("Haftalık özet", week),
+        body=(" · ".join(parts) + change + _fx_line(week)).strip(),
         amount_cents=week["total_cents"], currency="TRY",
-        data={"week": week_key, "route": "inflow"},
+        data={"week": week_key, "route": "inflow", "period": "week"},
     )
 
 
@@ -679,13 +811,16 @@ async def notify_recurring_failed(db: AsyncSession, organization_id: UUID, donor
     if donor_id:
         from app.services.push_service import notify_donor_push
 
+        is_pledge = what.startswith("Taahhüt")
         await notify_donor_push(
             db,
             donor_id,
             organization_id,
             title=f"{what} karttan çekilemedi · {money(amount_cents, currency)}",
-            body="Talimatlarım ekranından kart bilginizi veya ödeme durumunu kontrol edebilirsiniz.",
-            data={"route": "donor_subscriptions", "subscription_id": str(subscription_id)},
+            body=("Üstlendiklerim ekranından taksit ve kart durumunu kontrol edebilirsiniz." if is_pledge
+                  else "Talimatlarım ekranından kart bilginizi veya ödeme durumunu kontrol edebilirsiniz."),
+            data={"route": "donor_sponsorships" if is_pledge else "donor_subscriptions",
+                  "subscription_id": str(subscription_id)},
             channel_id="urgent",
         )
     return pushed
@@ -724,6 +859,36 @@ async def notify_system_alert(db: AsyncSession, organization_id: UUID, title: st
     return await deliver(
         db, organization_id, staff, kind="system_alert", setting="system_alert",
         title=title, body=body, data=data or {},
+    )
+
+
+async def notify_transfer_intent(db: AsyncSession, organization_id: UUID, order: Any, donor: Optional[Donor]) -> int:
+    """Bağışçı siteden 'havale ile bağış' formunu doldurdu; para henüz bankaya düşmedi."""
+    staff = [u for u in await _staff(db, organization_id) if _can(u, "bank.approve") or _can(u, "receipts.view_all")]
+    reference = getattr(order, "transfer_reference", None)
+    return await deliver(
+        db, organization_id, staff, kind="transfer_waiting", setting="transfer_waiting",
+        title=f"Online havale bildirimi · {money(order.total_cents, order.currency)}",
+        body=f"{_donor_name(donor)} havale yapacağını bildirdi" + (f" · referans {reference}" if reference else ""),
+        amount_cents=order.total_cents, currency=order.currency,
+        data={"route": "transfers", "order_id": str(order.id),
+              **({"donor_id": str(donor.id)} if donor else {})},
+    )
+
+
+async def notify_receipt_cancelled(db: AsyncSession, organization_id: UUID, donation: Donation,
+                                   cancelled_by: Optional[User], reason: Optional[str]) -> int:
+    """Denetim: onaylı bir makbuz iptal edildiğinde tüm makbuzları gören yöneticilere haber verilir."""
+    staff = [u for u in await _staff(db, organization_id)
+             if _can(u, "receipts.view_all") and (cancelled_by is None or u.id != cancelled_by.id)]
+    who = (getattr(cancelled_by, "full_name", None) or getattr(cancelled_by, "email", None) or "bir personel") if cancelled_by else "bir personel"
+    lines = [f"{_donor_name(donation.donor, donation.is_anonymous)} · makbuz {donation.receipt_number}"]
+    lines.append(f"iptal eden: {who}" + (f" · sebep: {reason[:120]}" if reason else ""))
+    return await deliver(
+        db, organization_id, staff, kind="system_alert", setting="system_alert",
+        title=f"Makbuz iptal edildi · {money(donation.amount_cents, donation.currency or 'TRY')}",
+        body="\n".join(lines),
+        data={"route": "donation", "donation_id": str(donation.id), "receipt_number": donation.receipt_number},
     )
 
 

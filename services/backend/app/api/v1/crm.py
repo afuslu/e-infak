@@ -1039,6 +1039,19 @@ async def search_donations(
         filtered.options(selectinload(Donation.campaign), selectinload(Donation.donor))
         .order_by(order_col).offset((page - 1) * page_size).limit(page_size)
     )).scalars().all()
+    items = await _serialize_donations(db, org_id, rows)
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": sum(int(t[1]) for t in totals),
+        "totals": [{"currency": t[0], "count": int(t[1]), "total_cents": int(t[2])} for t in totals],
+        "items": items,
+    }
+
+
+async def _serialize_donations(db: AsyncSession, org_id: UUID, rows: list[Donation]) -> list[dict]:
+    if not rows:
+        return []
     names = await _staff_names(db, org_id)
     from app.services.kurban_placement import kurban_numbers
 
@@ -1058,13 +1071,22 @@ async def search_donations(
             "is_anonymous": bool(d.is_anonymous),
         })
         items.append(row)
-    return {
-        "page": page,
-        "page_size": page_size,
-        "total": sum(int(t[1]) for t in totals),
-        "totals": [{"currency": t[0], "count": int(t[1]), "total_cents": int(t[2])} for t in totals],
-        "items": items,
-    }
+    return items
+
+
+@router.get("/donations/{donation_id}")
+async def get_donation_detail(request: Request, donation_id: UUID, db: AsyncSession = Depends(get_db),
+                              current_user: User = Depends(get_current_user)):
+    """Tekil bağış detayı (push bildirimi ve makbuz derin bağlantıları için)."""
+    org_id = _org_id(request)
+    donation = (await db.execute(
+        select(Donation).options(selectinload(Donation.campaign), selectinload(Donation.donor))
+        .where(Donation.id == donation_id, Donation.organization_id == org_id)
+    )).scalar_one_or_none()
+    if not donation:
+        raise HTTPException(status_code=404, detail="Bağış bulunamadı")
+    ensure_receipt_visible(current_user, donation)
+    return (await _serialize_donations(db, org_id, [donation]))[0]
 
 
 def created_type(d: Donation) -> str:
@@ -1601,7 +1623,19 @@ async def cancel_manual_donation(request: Request, donation_id: UUID, payload: C
         raise HTTPException(status_code=409, detail="Makbuz zaten iptal edilmiş")
     await _cancel_receipt(db, org_id, donation, sanitize_public_text(payload.reason), current_user)
     await db.commit()
-    return _donation_row(donation, await _staff_names(db, org_id))
+    result = _donation_row(donation, await _staff_names(db, org_id))
+    try:
+        from app.services import staff_notify
+
+        await staff_notify.notify_receipt_cancelled(db, org_id, donation, current_user,
+                                                    sanitize_public_text(payload.reason))
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 - denetim bildirimi iptali geri almaz
+        await db.rollback()
+        import logging
+
+        logging.getLogger(__name__).warning("Receipt cancel notification failed for %s: %s", donation_id, exc)
+    return result
 
 
 async def _staff_receipt(db: AsyncSession, org_id: UUID, donation_id: UUID, user: User) -> Donation:

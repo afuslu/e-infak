@@ -531,6 +531,10 @@ async def create_checkout_session(
         )
 
     if payload.payment_method == "bank_transfer":
+        from app.services import staff_notify
+
+        staff_notify.queue(db, order.organization_id, "push.transfer.intent", "payment_order", order.id,
+                           {"order_id": str(order.id)})
         await db.commit()
         organization = request.state.organization
         return CheckoutSessionResponse(
@@ -718,6 +722,9 @@ async def _settle(db: AsyncSession, provider_key: str, data: dict) -> tuple[Paym
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if result.merchant_payment_id and result.merchant_payment_id != order.merchant_payment_id:
         raise HTTPException(status_code=400, detail="Ödeme siparişi eşleşmiyor")
+    # Durum kilit altında yeniden okunur: eşzamanlı başarılı bir callback ya da mutabakat siparişi
+    # PAID yaptıysa geç gelen red yanıtı onu FAILED/REVIEW ile ezmesin.
+    await lock_order(db, order)
     if order.status == PaymentOrderStatus.PAID:
         return order, True
     if order.status not in (PaymentOrderStatus.PENDING, PaymentOrderStatus.REVIEW, PaymentOrderStatus.FAILED):

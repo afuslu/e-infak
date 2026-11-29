@@ -433,6 +433,14 @@ async def import_bank_statement(
         imported_count += 1
     await db.flush()
     stats = await process_transactions(db, new_transactions, account=account, user_id=current_user.id)
+    # Elle yüklenen ekstrede eşleşmeyen havaleler de otomatik senkrondaki gibi yetkililere bildirilir.
+    waiting = [t for t in new_transactions if t.amount_cents > 0
+               and t.status in (ReconciliationStatus.UNMATCHED, ReconciliationStatus.AMBIGUOUS)]
+    if waiting:
+        from app.services import staff_notify
+
+        staff_notify.queue(db, org_id, "push.transfer.waiting", "bank_transaction", waiting[0].id,
+                           {"transaction_ids": [str(t.id) for t in waiting]})
     await db.commit()
     return {
         "import_id": statement.id,

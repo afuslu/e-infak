@@ -859,6 +859,34 @@ async def list_tasks(
     return [_task_out(t, names, sub, d_names) for t in rows]
 
 
+@router.get("/tasks/{task_id}")
+async def get_task(task_id: UUID, request: Request, db: AsyncSession = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    """Tekil görev detayı (push bildirimi ve widget derin bağlantıları için)."""
+    org_id = _org_id(request)
+    task = (await db.execute(select(Task).where(Task.id == task_id, Task.organization_id == org_id))).scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="Görev bulunamadı")
+    visible = (
+        _is_manager(current_user)
+        or task.assigned_to_id == current_user.id
+        or task.created_by_id == current_user.id
+        or (current_user.department_id is not None and task.department_id == current_user.department_id)
+    )
+    if not visible and task.assigned_to_id:
+        # Liste "team" kapsamıyla alt personelin görevlerini gösteriyor; detay da açılabilmeli.
+        visible = task.assigned_to_id in set(await team_ids(db, org_id, current_user.id))
+    if not visible:
+        raise HTTPException(status_code=403, detail="Bu görevi görüntüleme yetkiniz yok")
+    sub_row = (await db.execute(
+        select(func.count(), func.count().filter(Task.status == "done")).where(Task.parent_task_id == task.id)
+    )).first()
+    sub = {task.id: (int(sub_row[0]), int(sub_row[1]))} if sub_row else {}
+    names = await _names(db, org_id)
+    d_names = await _donor_names(db, org_id, {task.donor_id} if task.donor_id else set())
+    return _task_out(task, names, sub, d_names)
+
+
 def _can_edit(user: User, task: Task) -> bool:
     return _is_manager(user) or task.created_by_id == user.id or task.assigned_to_id == user.id
 
