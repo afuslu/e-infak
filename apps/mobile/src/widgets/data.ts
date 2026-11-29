@@ -1,7 +1,7 @@
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { money } from '@/lib/format';
 import type { Inflow } from '@/api/inflow';
-import type { WidgetThemeStyle } from './palette';
+import type { HexColor, WidgetThemeStyle } from './palette';
 
 export type ChannelColorKey = 'emerald' | 'blue' | 'amber' | 'violet' | 'teal';
 
@@ -76,7 +76,47 @@ export type WidgetProps = {
   campaign?: WidgetCampaignInfo | null;
   dark?: boolean;
   updated: string;
+  updatedAt?: string;
   signedOut: boolean;
+};
+
+/** Oturum gerektirmeyen Bağışçı / Vitrin (`EinfakDonor`) widget verisi. */
+export type DonorWidgetProps = {
+  org: string;
+  scheme: string;
+  themeStyle: WidgetThemeStyle;
+  brandPrimary?: HexColor | string;
+  campaignId?: string;
+  campaignSlug?: string;
+  campaignTitle: string;
+  campaignSummary?: string;
+  collected: string;
+  target: string;
+  remaining: string;
+  percent: number;
+  hasTarget: boolean;
+  summary: string;
+  dark?: boolean;
+  updated: string;
+  updatedAt?: string;
+};
+
+export type RawPublicCampaign = {
+  id?: string;
+  slug?: string;
+  title?: string;
+  display_name?: string | null;
+  summary?: string | null;
+  category?: string | null;
+  currency?: string;
+  target_cents?: number;
+  target_amount_cents?: number;
+  collected_cents?: number;
+  collected_amount_cents?: number;
+  progress_percentage?: number;
+  percent?: number;
+  is_featured?: boolean;
+  show_collected?: boolean;
 };
 
 export type WidgetBundleResponse = {
@@ -142,23 +182,65 @@ const CHANNEL_COLOR: Record<string, ChannelColorKey> = {
 
 const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
-function defaultScheme(): string {
+export function defaultScheme(): string {
   return ACTIVE_TENANT?.scheme || 'einfak';
 }
 
-function defaultBrandName(): string {
+export function defaultBrandName(): string {
   return ACTIVE_TENANT?.name || 'e-İnfak';
+}
+
+function istanbulDateTimeParts(d: Date): {
+  year: string;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+} {
+  const parts = new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d);
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return {
+    year: pick('year'),
+    month: pick('month').padStart(2, '0'),
+    day: pick('day').padStart(2, '0'),
+    hour: pick('hour').padStart(2, '0'),
+    minute: pick('minute').padStart(2, '0'),
+  };
 }
 
 function formatIstanbulTime(iso: string | undefined | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('tr-TR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Istanbul',
-  });
+  const p = istanbulDateTimeParts(d);
+  return `${p.hour}:${p.minute}`;
+}
+
+/** Aynı günse `"SS:DD"`, farklı bir güne aitse `"GG.AA SS:DD"` döner. */
+export function formatWidgetUpdated(iso: string | undefined | null, now: Date = new Date()): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const target = istanbulDateTimeParts(d);
+  const current = istanbulDateTimeParts(now);
+  if (target.year === current.year && target.month === current.month && target.day === current.day) {
+    return `${target.hour}:${target.minute}`;
+  }
+  return `${target.day}.${target.month} ${target.hour}:${target.minute}`;
+}
+
+export function refreshCachedUpdated<T extends { updated: string; updatedAt?: string }>(item: T): T {
+  if (!item.updatedAt) return item;
+  const formatted = formatWidgetUpdated(item.updatedAt);
+  return formatted ? { ...item, updated: formatted } : item;
 }
 
 function makeInitials(name: string): string {
@@ -171,7 +253,7 @@ function makeInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase('tr-TR');
 }
 
-function formatDueLabel(dueDate: string | null | undefined, overdue: boolean): string {
+function formatDueLabel(dueDate: string | null | undefined, _overdue: boolean): string {
   if (!dueDate) return 'Tarihsiz';
   const parts = dueDate.slice(0, 10).split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return dueDate.slice(0, 10);
@@ -236,7 +318,7 @@ export function widgetProps(
 ): WidgetProps {
   const before = inflow.previous_total_cents;
   const pct = before ? Math.round(((inflow.total_cents - before) / before) * 100) : null;
-  const time = formatIstanbulTime(inflow.updated_at);
+  const time = formatWidgetUpdated(inflow.updated_at);
   const channels = mapChannels(inflow.channels || [], inflow.total_cents);
   return {
     org: org || defaultBrandName(),
@@ -248,7 +330,7 @@ export function widgetProps(
     change: pct === null ? '' : `${pct >= 0 ? '▲' : '▼'} %${Math.abs(pct)}`,
     changeLabel: pct === null ? '' : 'düne göre',
     up: pct === null || pct >= 0,
-    unreadCount: 0,
+    unreadCount: inflow.unread_notifications ?? 0,
     channels,
     otherCurrencies: mapOtherCurrencies(inflow.other_currencies),
     sparkline: fallbackSparkline(inflow.total_cents, before),
@@ -258,7 +340,27 @@ export function widgetProps(
     waitingTotal: money(inflow.waiting_transfers.total_cents),
     dark,
     updated: time,
+    updatedAt: inflow.updated_at,
     signedOut: false,
+  };
+}
+
+/**
+ * `/mobile/widget-bundle` isteği düşüp `/mobile/inflow` veya özet `props` fallback'i kullanıldığında
+ * önbellekteki `transfers`, `tasks`, `campaign`, `monthTotal` alanlarının silinmesini önler.
+ */
+export function mergeFallbackWithCache(fallback: WidgetProps, cached?: WidgetProps | null): WidgetProps {
+  if (!cached || cached.signedOut) return fallback;
+  return {
+    ...fallback,
+    monthTotal: fallback.monthTotal ?? cached.monthTotal,
+    monthCount: fallback.monthCount ?? cached.monthCount,
+    weekTotal: fallback.weekTotal ?? cached.weekTotal,
+    transfers: fallback.transfers ?? cached.transfers,
+    tasks: fallback.tasks ?? cached.tasks,
+    tasksOpen: fallback.tasksOpen ?? cached.tasksOpen,
+    tasksOverdue: fallback.tasksOverdue ?? cached.tasksOverdue,
+    campaign: fallback.campaign !== undefined ? fallback.campaign : cached.campaign,
   };
 }
 
@@ -270,7 +372,7 @@ export function bundleToWidgetProps(
 ): WidgetProps {
   const before = bundle.today.previous_total_cents;
   const pct = before ? Math.round(((bundle.today.total_cents - before) / before) * 100) : null;
-  const time = formatIstanbulTime(bundle.updated_at);
+  const time = formatWidgetUpdated(bundle.updated_at);
   const channels = mapChannels(bundle.today.channels || [], bundle.today.total_cents);
 
   let sparkline: WidgetSparkPoint[];
@@ -343,9 +445,116 @@ export function bundleToWidgetProps(
       : null,
     dark,
     updated: time,
+    updatedAt: bundle.updated_at,
     signedOut: false,
   };
 }
+
+export function selectFeaturedPublicCampaign(items: RawPublicCampaign[]): RawPublicCampaign | null {
+  if (!items || items.length === 0) return null;
+  const targetOf = (c: RawPublicCampaign) => Number(c.target_cents ?? c.target_amount_cents ?? 0) || 0;
+  return (
+    items.find((c) => c.is_featured && targetOf(c) > 0) ||
+    items.find((c) => c.is_featured) ||
+    items.find((c) => targetOf(c) > 0) ||
+    items[0] ||
+    null
+  );
+}
+
+export function campaignToDonorWidgetProps(
+  campaign: RawPublicCampaign | null,
+  org: string,
+  dark = false,
+  themeStyle: WidgetThemeStyle = 'system',
+  brandPrimary?: string | null,
+  updatedIso: string = new Date().toISOString()
+): DonorWidgetProps {
+  const resolvedOrg = org || defaultBrandName();
+  const resolvedPrimary = brandPrimary || ACTIVE_TENANT?.primaryColor;
+  const updated = formatWidgetUpdated(updatedIso);
+
+  if (!campaign) {
+    return {
+      org: resolvedOrg,
+      scheme: defaultScheme(),
+      themeStyle,
+      brandPrimary: resolvedPrimary,
+      campaignTitle: 'İyiliğe Ortak Olun',
+      campaignSummary: 'Zekât, sadaka ve insani yardım bağışlarınızı güvenle ulaştırın.',
+      collected: '₺0',
+      target: '',
+      remaining: '',
+      percent: 0,
+      hasTarget: false,
+      summary: 'Zekât, sadaka ve insani yardım bağışlarınızı güvenle ulaştırın.',
+      dark,
+      updated,
+      updatedAt: updatedIso,
+    };
+  }
+
+  const currency = campaign.currency || 'TRY';
+  const targetCents = Math.max(0, Number(campaign.target_cents ?? campaign.target_amount_cents ?? 0) || 0);
+  const collectedCents = Math.max(0, Number(campaign.collected_cents ?? campaign.collected_amount_cents ?? 0) || 0);
+  const showCollected = campaign.show_collected !== false;
+  const hasTarget = targetCents > 0 && showCollected;
+  const rawPct =
+    typeof campaign.percent === 'number'
+      ? campaign.percent
+      : typeof campaign.progress_percentage === 'number'
+        ? campaign.progress_percentage
+        : hasTarget
+          ? (collectedCents * 100) / Math.max(1, targetCents)
+          : 0;
+  const percent = hasTarget ? Math.min(100, Math.max(0, Math.round(rawPct))) : 0;
+  const collected = money(collectedCents, currency);
+  const target = hasTarget ? money(targetCents, currency) : '';
+  const remaining = hasTarget ? money(Math.max(0, targetCents - collectedCents), currency) : '';
+  const title = (campaign.display_name || campaign.title || 'Güncel Kampanya').trim();
+  const summary = hasTarget
+    ? `${collected} / ${target}`
+    : showCollected && collectedCents > 0
+      ? `Toplanan: ${collected}`
+      : (campaign.summary || 'Bağış ve zekât katkılarınızla iyiliği büyütün.').trim();
+
+  return {
+    org: resolvedOrg,
+    scheme: defaultScheme(),
+    themeStyle,
+    brandPrimary: resolvedPrimary,
+    campaignId: campaign.id,
+    campaignSlug: campaign.slug,
+    campaignTitle: title,
+    campaignSummary: campaign.summary || undefined,
+    collected,
+    target,
+    remaining,
+    percent,
+    hasTarget,
+    summary,
+    dark,
+    updated,
+    updatedAt: updatedIso,
+  };
+}
+
+export const DEFAULT_DONOR_WIDGET_PROPS: DonorWidgetProps = {
+  org: defaultBrandName(),
+  scheme: defaultScheme(),
+  themeStyle: 'system',
+  brandPrimary: ACTIVE_TENANT?.primaryColor,
+  campaignTitle: 'İyiliğe Ortak Olun',
+  campaignSummary: 'Zekât, sadaka ve insani yardım bağışlarınızı güvenle ulaştırın.',
+  collected: '₺0',
+  target: '',
+  remaining: '',
+  percent: 0,
+  hasTarget: false,
+  summary: 'Zekât, sadaka ve insani yardım bağışlarınızı güvenle ulaştırın.',
+  dark: false,
+  updated: '',
+};
 
 export const SIGNED_OUT: WidgetProps = {
   org: defaultBrandName(),

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react-native';
+import { ToastHost } from './toast';
 import { colors as defaultColors, font, radius, space, useTheme, type ThemeColors } from '@/theme';
 
 function toneColors(c: ThemeColors, dark: boolean, tone: Tone): [string, string] {
@@ -325,6 +326,7 @@ export function Sheet({ visible, onClose, title, children, footer }: {
           </ScrollView>
           {footer}
         </View>
+        {visible ? <ToastHost /> : null}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -364,7 +366,7 @@ export function Select<T extends string>({ label, value, options, onChange, plac
       </Pressable>
       {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={styles.sheetBack}>
+        <KeyboardAvoidingView style={styles.sheetBack} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Pressable style={{ flex: 1 }} onPress={() => setOpen(false)} accessibilityLabel="Kapat" />
           <View style={[styles.sheet, { backgroundColor: colors.card, paddingBottom: space.lg + insets.bottom }]}>
             <View style={styles.sheetHead}>
@@ -394,7 +396,7 @@ export function Select<T extends string>({ label, value, options, onChange, plac
               )}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

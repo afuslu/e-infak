@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { useKeepAwake } from 'expo-keep-awake';
 import { ChevronLeft, ChevronRight, CloudUpload, Square, Video } from 'lucide-react-native';
-import { absoluteApiUrl, api, authHeader } from '@/lib/api';
+import { absoluteApiUrl, api, authHeader, ensureFreshToken } from '@/lib/api';
 import { KesimUpload, enqueueKesimVideo, pumpUploads, retryFailed, subscribeUploads } from '@/lib/videoUpload';
 import { Btn, Chips, Empty, Loading, Notice, QueryView, Screen } from '@/components/ui';
 import { notify, notifyError } from '@/components/toast';
@@ -39,13 +39,21 @@ export default function KesimScreen() {
   const [camPerm, requestCam] = useCameraPermissions();
   const [micPerm, requestMic] = useMicrophonePermissions();
 
+  const [tokenTick, setTokenTick] = useState(0);
+
   useEffect(() => {
     const off = subscribeUploads(setUploads);
     pumpUploads();
-    return off;
+    const timer = setInterval(() => {
+      ensureFreshToken().then(() => setTokenTick((t) => t + 1)).catch(() => {});
+    }, 5 * 60_000);
+    return () => {
+      off();
+      clearInterval(timer);
+    };
   }, []);
 
-  const campaigns = useQuery({ queryKey: ['kurban-campaigns'], queryFn: () => api<Campaign[]>('/kurban/campaigns') });
+  const campaigns = useQuery({ queryKey: ['kurban-kesim-campaigns'], queryFn: () => api<Campaign[]>('/kurban/campaigns') });
   const activeId = campaignId || campaigns.data?.[0]?.id || null;
   const queue = useQuery({
     queryKey: ['kurban-queue', activeId],
@@ -56,7 +64,7 @@ export default function KesimScreen() {
   const current = waiting[Math.min(index, Math.max(waiting.length - 1, 0))];
   const cardSource = useMemo(
     () => (current ? { uri: absoluteApiUrl(`/kurban/animals/${current.id}/card.png`), headers: authHeader() } : null),
-    [current?.id] // eslint-disable-line react-hooks/exhaustive-deps
+    [current?.id, tokenTick] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const pending = uploads.filter((u) => u.status !== 'done');

@@ -137,7 +137,7 @@ export type Task = {
   status: 'todo' | 'in_progress' | 'done' | 'cancelled'; start_date: string | null; due_date: string | null; overdue: boolean;
   assigned_to_id: string | null; assigned_to_name: string | null; donor_id: string | null; donor_name: string | null;
   comments: { id: string; user_id: string; user_name: string; text: string; created_at: string }[];
-  created_by_name: string | null; created_at: string; recurrence: string; subtasks_total: number; subtasks_done: number;
+  created_by_id?: string | null; created_by_name: string | null; created_at: string; recurrence: string; subtasks_total: number; subtasks_done: number;
 };
 
 export const TASK_STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'muted' | 'info' | 'danger' }> = {

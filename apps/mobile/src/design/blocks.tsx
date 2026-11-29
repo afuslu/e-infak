@@ -9,7 +9,7 @@ import { ACTIVE_TENANT } from '@/config/tenant';
 import { notify } from '@/components/toast';
 import { useCart } from '@/context/CartContext';
 import { needsChoice } from '@/lib/donationOptions';
-import { call, money, openUrl } from '@/lib/format';
+import { call, money, openUrl, toCents } from '@/lib/format';
 import { radius, space } from '@/theme';
 import { isKnown } from './actions';
 import { iconOf } from './icons';
@@ -411,8 +411,7 @@ function QuickDonate({ props }: P) {
   const [value, setValue] = useState(String(choices[0]));
   if (!c) return null;
   const submit = () => {
-    const lira = parseFloat(value.replace(',', '.'));
-    const cents = Math.round(lira * 100);
+    const cents = toCents(value) || 0;
     if (!(cents > 0)) return notify('Geçerli bir tutar girin.');
     if (c.min_donation_cents && cents < c.min_donation_cents) return notify(`En az ${money(c.min_donation_cents)} bağışlayabilirsiniz.`);
     add(c, cents);

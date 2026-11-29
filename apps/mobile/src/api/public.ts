@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { ACTIVE_TENANT, tenantBaseUrl } from '@/config/tenant';
-import { absoluteApiUrl, ApiError, donorAuthHeader, errorMessage, pub, webBase } from '@/lib/api';
+import { absoluteApiUrl, ApiError, pub, webBase } from '@/lib/api';
 
 export type SupportedCurrency = 'TRY' | 'USD' | 'EUR';
 
@@ -336,35 +336,10 @@ export function verifyPublicReceipt(receiptNumber: string, code?: string): Promi
  * eklenir; böylece bağış doğrudan bağışçının hesabına (Bağışlarım / Kurban / Kuyu) işlenir.
  */
 export async function createCheckoutSession(payload: CheckoutSessionPayload): Promise<CheckoutSessionResponse> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    ...donorAuthHeader(),
-  };
-  let response: Response;
-  try {
-    response = await fetch(absoluteApiUrl('/checkout/sessions'), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
-  }
-  const text = await response.text();
-  let body: any = null;
-  if (text) {
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = text;
-    }
-  }
-  if (!response.ok) {
-    const { message, code } = errorMessage(body, response.status);
-    throw new ApiError(response.status, message, code, body);
-  }
-  return body as CheckoutSessionResponse;
+  return pub<CheckoutSessionResponse>('/checkout/sessions', {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 export function fetchCheckoutStatus(checkoutId: string): Promise<CheckoutStatusResponse> {
@@ -383,6 +358,17 @@ export async function openPublicReceiptPdf(receiptNumber: string, verifyCode?: s
   const target = new File(Paths.cache, filename);
   if (target.exists) target.delete();
   const file = await File.downloadFileAsync(url, target);
+  const bytes = await file.bytes();
+  // Sunucu 4xx/5xx JSON döndürdüyse PDF değil hata yanıtıdır; paylaşma, hata fırlat.
+  if (bytes.length < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
+    let msg = 'Makbuz PDF dosyası indirilemedi.';
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed?.detail) msg = String(parsed.detail);
+    } catch {}
+    if (file.exists) file.delete();
+    throw new ApiError(400, msg);
+  }
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: filename });
   }

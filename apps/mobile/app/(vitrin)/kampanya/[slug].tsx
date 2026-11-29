@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -15,7 +16,7 @@ import {
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Heart, Minus, Plus, ShoppingBag } from 'lucide-react-native';
+import { Heart, Minus, Plus, Share2, ShoppingBag } from 'lucide-react-native';
 import {
   CATEGORY_LABELS,
   fetchCampaignBySlug,
@@ -53,7 +54,7 @@ export default function CampaignDetailScreen() {
   const options = optionsOf(campaign);
   const optionsKey = options ? JSON.stringify(options) : '';
   const bounds = limits(options);
-  const fxQuery = useQuery({ queryKey: ['public', 'fx-rates'], queryFn: fetchFxRates, enabled: currency !== 'TRY' });
+  const fxQuery = useQuery({ queryKey: ['public', 'fx-rates'], queryFn: fetchFxRates, staleTime: 10 * 60_000 });
   const ratesTry = useMemo(() => {
     const out: Record<string, number> = {};
     Object.entries(fxQuery.data?.rates || {}).forEach(([k, v]) => { out[k] = Number(v?.rate_try) || 0; });
@@ -69,14 +70,16 @@ export default function CampaignDetailScreen() {
     if (!campaign) return [25000, 50000, 100000];
     const ref = campaign.reference_amounts?.[currency];
     if (campaign.fixed_amount && ref) return [ref];
-    if (currency === 'TRY' && campaign.suggested_amounts_cents?.length) {
-      return campaign.suggested_amounts_cents;
-    }
-    if (ref) return [ref];
-    return campaign.suggested_amounts_cents?.length
+    const baseTry = campaign.suggested_amounts_cents?.length
       ? campaign.suggested_amounts_cents
       : [25000, 50000, 100000];
-  }, [campaign, currency]);
+    if (currency === 'TRY') return baseTry;
+    if (ref) return [ref];
+    const rate = ratesTry[currency];
+    if (!rate || rate <= 0) return [];
+    // TL önerilerini seçili dövize çevir; kur yokken TL rakamlarını doğrudan USD/EUR diye gösterme.
+    return baseTry.map((c) => Math.max(100, Math.round(c / rate / 100) * 100));
+  }, [campaign, currency, ratesTry]);
 
   const [amountInput, setAmountInput] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -183,6 +186,20 @@ export default function CampaignDetailScreen() {
     );
   }
 
+  if (campaignQuery.isError) {
+    return (
+      <View style={[styles.center, { gap: 12 }]}>
+        <Text style={styles.emptyText}>Kampanya bilgileri yüklenemedi.</Text>
+        <Pressable
+          onPress={() => campaignQuery.refetch()}
+          style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10, backgroundColor: primary }}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Tekrar Dene</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   if (!campaign) {
     return (
       <View style={styles.center}>
@@ -190,6 +207,13 @@ export default function CampaignDetailScreen() {
       </View>
     );
   }
+
+  const shareCampaign = () => {
+    const base = (site?.url || '').replace(/\/+$/, '');
+    const shareUrl = base ? `${base}/kampanyalar/${campaign.slug}` : '';
+    const msg = shareUrl ? `${campaign.title}\n${shareUrl}` : campaign.title;
+    Share.share({ title: campaign.title, message: msg, ...(shareUrl ? { url: shareUrl } : {}) }).catch(() => {});
+  };
 
   const coverUri = resolveMediaUrl(campaign.cover_image_url, site?.url);
   const pct =
@@ -211,14 +235,25 @@ export default function CampaignDetailScreen() {
 
         <View style={styles.body}>
           <View style={styles.metaRow}>
-            {campaign.category ? (
-              <View style={[styles.badge, { backgroundColor: `${primary}14` }]}>
-                <Text style={[styles.badgeText, { color: primary }]}>
-                  {CATEGORY_LABELS[campaign.category.toLowerCase()] || campaign.category}
-                </Text>
-              </View>
-            ) : null}
-            {campaign.country ? <Text style={styles.country}>{campaign.country}</Text> : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+              {campaign.category ? (
+                <View style={[styles.badge, { backgroundColor: `${primary}14` }]}>
+                  <Text style={[styles.badgeText, { color: primary }]}>
+                    {CATEGORY_LABELS[campaign.category.toLowerCase()] || campaign.category}
+                  </Text>
+                </View>
+              ) : null}
+              {campaign.country ? <Text style={styles.country}>{campaign.country}</Text> : null}
+            </View>
+            <Pressable
+              onPress={shareCampaign}
+              accessibilityRole="button"
+              accessibilityLabel="Kampanyayı paylaş"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' }}
+            >
+              <Share2 size={14} color={primary} />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: primary }}>Paylaş</Text>
+            </Pressable>
           </View>
 
           <Text style={styles.title}>{campaign.title}</Text>
@@ -251,7 +286,10 @@ export default function CampaignDetailScreen() {
                     return (
                       <Pressable
                         key={cur}
-                        onPress={() => setCurrency(cur)}
+                        onPress={() => {
+                          const error = setCurrency(cur, ratesTry);
+                          if (error) notify(error);
+                        }}
                         style={[
                           styles.chip,
                           active

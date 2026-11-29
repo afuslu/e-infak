@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { can } from '@/lib/access';
 import { centsToInput, money, toCents } from '@/lib/format';
 import { Campaign, CAMPAIGN_STATUS, CURRENCY_OPTIONS } from '@/api/types';
 import { Btn, Card, Chips, Field, Loading, Notice, Screen, SectionTitle, Select, SwitchRow, useUi } from '@/components/ui';
@@ -21,6 +23,8 @@ export default function CampaignForm() {
   const { id, slug } = useLocalSearchParams<{ id?: string; slug?: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { access } = useAuth();
+  const editable = can(access, 'site.manage');
   const ui = useUi();
   const existing = useQuery({ queryKey: ['campaign', slug], enabled: !!slug, queryFn: () => api<Campaign & Record<string, any>>(`/campaigns/${slug}`) });
 
@@ -115,12 +119,12 @@ export default function CampaignForm() {
 
   const c = existing.data;
   return (
-    <Screen footer={(
+    <Screen footer={editable ? (
       <View style={{ gap: space.sm }}>
         <Btn title={id ? 'Kaydet' : 'Kampanya oluştur'} onPress={save} loading={busy === 'save'} />
         {id ? <Btn title="Kampanyayı sil" variant="danger" onPress={remove} loading={busy === 'delete'} /> : null}
       </View>
-    )}>
+    ) : undefined}>
       <Stack.Screen options={{ title: id ? 'Kampanyayı düzenle' : 'Yeni kampanya' }} />
       {error ? <Notice text={error} tone="danger" /> : null}
       {c ? <Notice text={`Toplanan: ${money(c.collected_cents, c.currency)}${c.target_cents ? ` / ${money(c.target_cents, c.currency)}` : ''}`} tone="info" /> : null}

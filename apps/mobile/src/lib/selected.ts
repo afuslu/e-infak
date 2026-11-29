@@ -8,3 +8,7 @@ export function remember<T>(kind: string, id: string, value: T) {
 export function recall<T>(kind: string, id: string): T | undefined {
   return store.get(`${kind}:${id}`) as T | undefined;
 }
+
+export function clearSelected() {
+  store.clear();
+}

@@ -80,6 +80,16 @@ export default function NewsListScreen() {
         <View style={styles.list}>
           {postsQuery.isLoading ? (
             <ActivityIndicator size="large" color={primary} style={{ marginTop: 40 }} />
+          ) : postsQuery.isError ? (
+            <View style={[styles.emptyBox, { gap: 10 }]}>
+              <Text style={styles.emptyText}>İçerikler yüklenemedi.</Text>
+              <Pressable
+                onPress={() => postsQuery.refetch()}
+                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10, backgroundColor: primary }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Tekrar Dene</Text>
+              </Pressable>
+            </View>
           ) : posts.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>Henüz yayınlanmış içerik bulunmuyor.</Text>

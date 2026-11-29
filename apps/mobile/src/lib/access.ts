@@ -30,7 +30,7 @@ export function hasFeature(access: AdminAccess | null | undefined, feature?: str
 /** Tekil yetki (ör. `receipts.cancel`). */
 export function can(access: AdminAccess | null | undefined, capability: string): boolean {
   if (!access) return false;
-  if (!access.me.capabilities) return true;
+  if (!access.me.capabilities) return false;
   return access.me.capabilities.includes(capability);
 }
 
@@ -39,7 +39,7 @@ export function hasModule(access: AdminAccess | null | undefined, modules?: stri
   if (!modules) return true;
   if (!access) return false;
   const list = Array.isArray(modules) ? modules : [modules];
-  if (!access.me.modules) return true;
+  if (!access.me.modules) return false;
   return list.some((m) => access.me.modules!.includes(m));
 }
 

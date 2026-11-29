@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { af, api } from '@/lib/api';
 import { can } from '@/lib/access';
 import { idempotencyKey, money, toCents, todayIso } from '@/lib/format';
+import { enqueueOffline, stampOfflineReceipt } from '@/lib/offlineQueue';
 import { useDebounced } from '@/lib/paged';
 import { CURRENCY_OPTIONS, Donor, PAYMENT_OPTIONS } from '@/api/types';
 import { Btn, Card, Chips, Field, ListItem, Notice, Screen, SearchBar, SectionTitle, Select, SwitchRow, useUi } from '@/components/ui';
@@ -52,6 +53,7 @@ export default function ManualReceipt() {
   const [sendReceipt, setSendReceipt] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [offlineCandidate, setOfflineCandidate] = useState<Record<string, any> | null>(null);
 
   const q = useDebounced(term);
   const search = useQuery({
@@ -82,25 +84,27 @@ export default function ManualReceipt() {
     }
     if (!paidOn) return setError('Geçerli bir tarih girin.');
     setBusy(true);
+    setOfflineCandidate(null);
+    const body = {
+      idempotency_key: key.current,
+      donor_id: donorId || undefined,
+      donor: donorId ? undefined : { first_name: first.trim(), last_name: last.trim() || undefined, phone: phone.trim() || undefined },
+      lines: body_lines,
+      currency,
+      payment_method: method,
+      bank_account_id: method === 'bank_transfer' ? bankId || undefined : undefined,
+      paid_on: paidOn === todayIso() ? undefined : paidOn,
+      status,
+      note: note.trim() || undefined,
+      is_anonymous: anonymous,
+      send_receipt: sendReceipt,
+      receipt_book_id: bookId || undefined,
+      official_no: officialNo.trim() ? Number(officialNo) : undefined,
+    };
     try {
       const result = await af<{ receipt_number: string; id: string }>('/donations/manual', {
         method: 'POST',
-        body: {
-          idempotency_key: key.current,
-          donor_id: donorId || undefined,
-          donor: donorId ? undefined : { first_name: first.trim(), last_name: last.trim() || undefined, phone: phone.trim() || undefined },
-          lines: body_lines,
-          currency,
-          payment_method: method,
-          bank_account_id: method === 'bank_transfer' ? bankId || undefined : undefined,
-          paid_on: paidOn === todayIso() ? undefined : paidOn,
-          status,
-          note: note.trim() || undefined,
-          is_anonymous: anonymous,
-          send_receipt: sendReceipt,
-          receipt_book_id: bookId || undefined,
-          official_no: officialNo.trim() ? Number(officialNo) : undefined,
-        },
+        body,
       });
       queryClient.invalidateQueries({ queryKey: ['donations'] });
       queryClient.invalidateQueries({ queryKey: ['donors'] });
@@ -110,15 +114,40 @@ export default function ManualReceipt() {
       router.replace({ pathname: '/bagis/[id]', params: { id: result.id, no: result.receipt_number } });
     } catch (e: any) {
       setError(e.message);
+      if (!e?.status || e.status === 0) setOfflineCandidate(body);
     } finally {
       setBusy(false);
     }
   };
 
+  const saveToOffline = async () => {
+    if (!offlineCandidate) return;
+    const labelName = donorId ? donorName : [first.trim(), last.trim()].filter(Boolean).join(' ');
+    await enqueueOffline({
+      kind: 'receipt',
+      label: `${labelName || 'Bağışçı'} · ${money(total, currency)}`,
+      endpoint: '/donations/manual',
+      useAf: true,
+      body: stampOfflineReceipt(offlineCandidate, can(access, 'receipts.backdate')),
+    });
+    key.current = idempotencyKey('makbuz');
+    setOfflineCandidate(null);
+    setError(null);
+    notify('Çevrimdışı kuyruğa kaydedildi. İnternet gelince senkronize edebilirsiniz.');
+    router.replace('/cevrimdisi');
+  };
+
   return (
     <Screen footer={<Btn title={`Makbuz kes${total ? ` · ${money(total, currency)}` : ''}`} onPress={submit} loading={busy} />}>
       <Stack.Screen options={{ title: 'Elle makbuz kes' }} />
-      {error ? <Notice text={error} tone="danger" /> : null}
+      {error ? (
+        <View style={{ gap: space.xs }}>
+          <Notice text={error} tone="danger" />
+          {offlineCandidate ? (
+            <Btn title="Çevrimdışı Kuyruğa Kaydet" variant="outline" onPress={saveToOffline} />
+          ) : null}
+        </View>
+      ) : null}
 
       <SectionTitle>Bağışçı</SectionTitle>
       {donorId ? (

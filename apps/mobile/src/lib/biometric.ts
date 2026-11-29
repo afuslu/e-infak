@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { ACTIVE_TENANT } from '@/config/tenant';
 import { getItem, removeItem, setItem } from './storage';
 
 const KEY = 'einfak_biometric_enabled';
@@ -21,8 +22,9 @@ export async function setBiometricEnabled(on: boolean): Promise<void> {
 
 export async function authenticate(): Promise<boolean> {
   if (!supported) return true;
+  const label = ACTIVE_TENANT?.name || 'e-İnfak';
   const result = await LocalAuthentication.authenticateAsync({
-    promptMessage: 'e-İnfak kilidini açın',
+    promptMessage: `${label} kilidini açın`,
     cancelLabel: 'Vazgeç',
   });
   return result.success;

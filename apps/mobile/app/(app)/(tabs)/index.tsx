@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { af } from '@/lib/api';
 import { allowed, can } from '@/lib/access';
-import { dateTime, money } from '@/lib/format';
+import { dateTime, money, todayIso } from '@/lib/format';
 import { STATUS } from '@/api/types';
 import { useInflow } from '@/api/inflow';
 import { InflowCard } from '@/components/InflowCard';
@@ -46,11 +46,6 @@ const CURRENCIES = [
   { value: 'EUR', label: '€ EUR' },
 ];
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
 export default function Dashboard() {
   const router = useRouter();
   const { access, me } = useAuth();
@@ -71,20 +66,27 @@ export default function Dashboard() {
   const inflow = useInflow('today', allowed(access, undefined, 'receipts'));
 
   // Para girişleri ekranı yalnız TRY toplar; dövizde bağış listesine gidilir.
+  const today = todayIso();
   const openInflow = (target: string) => currency === 'TRY'
     ? router.push({ pathname: '/para-girisleri', params: { period: target } } as Href)
-    : router.push({ pathname: '/bagislar', params: { currency, start: target === 'month' ? `${today().slice(0, 7)}-01` : today(), end: today() } });
+    : router.push({ pathname: '/bagislar', params: { currency, start: target === 'month' ? `${today.slice(0, 7)}-01` : today, end: today } });
 
   return (
     <Screen onRefresh={() => { query.refetch(); inflow.refetch(); }} refreshing={query.isRefetching}>
       <Text style={ui.title}>Merhaba, {me?.first_name}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-        <Btn title="Bağışçılar" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push('/bagiscilar')} />
-        <Btn title="Bağışlar" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push('/bagislar')} />
+        {allowed(access, undefined, 'donors') ? (
+          <Btn title="Bağışçılar" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push('/bagiscilar')} />
+        ) : null}
+        {allowed(access, undefined, 'receipts') ? (
+          <Btn title="Bağışlar" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push('/bagislar')} />
+        ) : null}
         {allowed(access, undefined, 'bank') ? (
           <Btn title="Havaleler" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push('/havaleler')} />
         ) : null}
-        <Btn title="Online Bağış" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push({ pathname: '/bagislar', params: { gorunum: 'online' } })} />
+        {allowed(access, undefined, 'receipts') ? (
+          <Btn title="Online Bağış" variant="ghost" small style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={() => router.push({ pathname: '/bagislar', params: { gorunum: 'online' } })} />
+        ) : null}
       </View>
       <Chips options={CURRENCIES} value={currency} onChange={setCurrency} />
       {inflow.data ? (

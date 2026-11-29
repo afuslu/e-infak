@@ -3,7 +3,9 @@ import { Pressable, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react-native';
+import { useAuth } from '@/context/AuthContext';
 import { af } from '@/lib/api';
+import { can } from '@/lib/access';
 import { money } from '@/lib/format';
 import { remember } from '@/lib/selected';
 import { categoryBody, DonationCategory } from '@/api/types';
@@ -14,6 +16,8 @@ import { font, useTheme } from '@/theme';
 export default function Categories() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { access } = useAuth();
+  const editable = can(access, 'site.manage');
   const { colors } = useTheme();
   const ui = useUi();
   const query = useQuery({ queryKey: ['donation-categories'], queryFn: () => af<DonationCategory[]>('/donation-categories') });
@@ -44,7 +48,7 @@ export default function Categories() {
     <Screen onRefresh={() => query.refetch()} refreshing={query.isRefetching}>
       <Stack.Screen options={{ title: 'Bağış kalemleri' }} />
       <Text style={ui.muted}>Web sitesi ana sayfasındaki hızlı bağış kutucukları. Okla sıralayın, dokunarak düzenleyin.</Text>
-      <Btn title="Bağış kalemi ekle" icon={<Plus size={18} color={colors.white} />} onPress={() => router.push('/bagis-kalemleri/form')} />
+      {editable ? <Btn title="Bağış kalemi ekle" icon={<Plus size={18} color={colors.white} />} onPress={() => router.push('/bagis-kalemleri/form')} /> : null}
       <QueryView query={query}>
         {() => sorted.length ? (
           <View style={ui.listCard}>
@@ -59,12 +63,16 @@ export default function Categories() {
                   right={(
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       {!c.is_active ? <Badge label="Pasif" /> : null}
-                      <Pressable onPress={() => move(i, -1)} disabled={!i} hitSlop={8} accessibilityLabel={`${c.title} yukarı`} style={{ opacity: i ? 1 : 0.3, padding: 4 }}>
-                        <ArrowUp size={20} color={colors.primaryDark} />
-                      </Pressable>
-                      <Pressable onPress={() => move(i, 1)} disabled={i === sorted.length - 1} hitSlop={8} accessibilityLabel={`${c.title} aşağı`} style={{ opacity: i === sorted.length - 1 ? 0.3 : 1, padding: 4 }}>
-                        <ArrowDown size={20} color={colors.primaryDark} />
-                      </Pressable>
+                      {editable ? (
+                        <>
+                          <Pressable onPress={() => move(i, -1)} disabled={!i} hitSlop={8} accessibilityLabel={`${c.title} yukarı`} style={{ opacity: i ? 1 : 0.3, padding: 4 }}>
+                            <ArrowUp size={20} color={colors.primaryDark} />
+                          </Pressable>
+                          <Pressable onPress={() => move(i, 1)} disabled={i === sorted.length - 1} hitSlop={8} accessibilityLabel={`${c.title} aşağı`} style={{ opacity: i === sorted.length - 1 ? 0.3 : 1, padding: 4 }}>
+                            <ArrowDown size={20} color={colors.primaryDark} />
+                          </Pressable>
+                        </>
+                      ) : null}
                     </View>
                   )}
                   onPress={() => {

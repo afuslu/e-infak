@@ -1,7 +1,9 @@
-import React from 'react';
-import { Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { MapPin } from 'lucide-react-native';
+import { MapPin, X } from 'lucide-react-native';
+import { resolveMediaUrl } from '@/api/public';
+import { useAuth } from '@/context/AuthContext';
 import { df } from '@/lib/api';
 import { money, openUrl } from '@/lib/format';
 import { Badge, Btn, Card, Empty, QueryView, Row, Screen, SectionTitle, useUi } from '@/components/ui';
@@ -35,7 +37,9 @@ const WELL_STATUS: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' 
 
 export default function DonorWaterWellsScreen() {
   const { colors } = useTheme();
+  const { site } = useAuth();
   const ui = useUi();
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const wells = useQuery({
     queryKey: ['donor', 'water-wells'],
@@ -67,6 +71,23 @@ export default function DonorWaterWellsScreen() {
                     {w.target_cents > 0 ? (
                       <Row label="Toplanan / Hedef" value={`${money(w.collected_cents)} / ${money(w.target_cents)}`} />
                     ) : null}
+                    {w.gallery_urls && w.gallery_urls.length > 0 ? (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                        {w.gallery_urls.map((raw, i) => {
+                          const uri = resolveMediaUrl(raw, site?.url);
+                          if (!uri) return null;
+                          return (
+                            <Pressable key={i} onPress={() => setPreviewUrl(uri)}>
+                              <Image
+                                source={{ uri }}
+                                style={{ width: 96, height: 72, borderRadius: 10, backgroundColor: colors.line }}
+                                resizeMode="cover"
+                              />
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    ) : null}
                     {w.latitude && w.longitude ? (
                       <Btn
                         title="Haritada Konumu Gör"
@@ -83,6 +104,19 @@ export default function DonorWaterWellsScreen() {
           )
         }
       </QueryView>
+      <Modal visible={!!previewUrl} transparent animationType="fade" onRequestClose={() => setPreviewUrl(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center' }}>
+          <Pressable
+            onPress={() => setPreviewUrl(null)}
+            style={{ position: 'absolute', top: 48, right: 20, padding: 10, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.2)', zIndex: 10 }}
+          >
+            <X size={24} color="#FFFFFF" />
+          </Pressable>
+          {previewUrl ? (
+            <Image source={{ uri: previewUrl }} style={{ width: '92%', height: '75%' }} resizeMode="contain" />
+          ) : null}
+        </View>
+      </Modal>
     </Screen>
   );
 }

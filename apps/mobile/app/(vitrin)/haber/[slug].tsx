@@ -4,13 +4,14 @@ import {
   Image,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Calendar, Video } from 'lucide-react-native';
+import { Calendar, Share2, Video } from 'lucide-react-native';
 import { fetchContentPost, resolveMediaUrl } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
 import { date, openUrl } from '@/lib/format';
@@ -34,6 +35,20 @@ export default function NewsDetailScreen() {
     );
   }
 
+  if (postQuery.isError) {
+    return (
+      <View style={[styles.center, { gap: 12 }]}>
+        <Text style={styles.emptyText}>İçerik yüklenemedi.</Text>
+        <Pressable
+          onPress={() => postQuery.refetch()}
+          style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10, backgroundColor: primary }}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Tekrar Dene</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   const post = postQuery.data;
   if (!post) {
     return (
@@ -43,6 +58,13 @@ export default function NewsDetailScreen() {
     );
   }
 
+  const sharePost = () => {
+    const base = (site?.url || '').replace(/\/+$/, '');
+    const shareUrl = base ? `${base}/haberler/${post.slug}` : '';
+    const msg = shareUrl ? `${post.title}\n${shareUrl}` : post.title;
+    Share.share({ title: post.title, message: msg, ...(shareUrl ? { url: shareUrl } : {}) }).catch(() => {});
+  };
+
   const img = resolveMediaUrl(post.image_url, site?.url);
   const paragraphs = (post.body || '').split(/\n{2,}/).filter((p) => p.trim());
 
@@ -50,12 +72,23 @@ export default function NewsDetailScreen() {
     <ScrollView style={styles.root} contentContainerStyle={{ paddingBottom: 48 }}>
       {img ? <Image source={{ uri: img }} style={styles.cover} resizeMode="cover" /> : null}
       <View style={styles.body}>
-        {post.published_at ? (
-          <View style={styles.dateRow}>
-            <Calendar size={14} color="#64748B" />
-            <Text style={styles.dateText}>{date(post.published_at)}</Text>
-          </View>
-        ) : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          {post.published_at ? (
+            <View style={styles.dateRow}>
+              <Calendar size={14} color="#64748B" />
+              <Text style={styles.dateText}>{date(post.published_at)}</Text>
+            </View>
+          ) : <View />}
+          <Pressable
+            onPress={sharePost}
+            accessibilityRole="button"
+            accessibilityLabel="Haberi paylaş"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#CBD5E1' }}
+          >
+            <Share2 size={14} color={primary} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: primary }}>Paylaş</Text>
+          </Pressable>
+        </View>
         <Text style={styles.title}>{post.title}</Text>
         {post.summary ? <Text style={styles.summary}>{post.summary}</Text> : null}
 

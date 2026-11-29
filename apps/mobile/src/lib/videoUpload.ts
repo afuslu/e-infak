@@ -37,12 +37,18 @@ async function load(): Promise<KesimUpload[]> {
 }
 
 async function save(): Promise<void> {
-  const list = items || [];
+  const list = await load();
   // Biten yüklemeler bir gün listede kalır (ekranda "gönderildi" görünsün), sonra silinir.
+  // Dizi referansını bozmamak için yerinde temizlenir.
   const dayAgo = Date.now() - 24 * 3600 * 1000;
-  items = list.filter((i) => i.status !== 'done' || Date.parse(i.created_at) > dayAgo);
-  await writeOfflineJson(KEY, items);
-  listeners.forEach((l) => l([...(items || [])]));
+  for (let idx = list.length - 1; idx >= 0; idx -= 1) {
+    const i = list[idx];
+    if (i.status === 'done' && Date.parse(i.created_at) <= dayAgo) {
+      list.splice(idx, 1);
+    }
+  }
+  await writeOfflineJson(KEY, list);
+  listeners.forEach((l) => l([...list]));
 }
 
 export function subscribeUploads(listener: Listener): () => void {
@@ -102,9 +108,10 @@ export async function retryFailed(): Promise<void> {
 }
 
 async function run(): Promise<void> {
-  const list = await load();
-  for (const item of list) {
-    if (item.status === 'done') continue;
+  while (true) {
+    const list = await load();
+    const item = list.find((i) => i.status === 'pending' || i.status === 'uploading');
+    if (!item) break;
     try {
       await uploadOne(item);
     } catch (e: any) {
@@ -140,6 +147,7 @@ async function uploadOne(item: KesimUpload): Promise<void> {
   const file = new File(item.uri);
   if (!file.exists) throw new Error('Video dosyası cihazda bulunamadı');
   const size = file.size || item.size;
+  if (!size || size <= 0) throw new Error('Video dosyası boş veya okunamadı');
   item.status = 'uploading';
   item.error = undefined;
   if (!item.marked) {

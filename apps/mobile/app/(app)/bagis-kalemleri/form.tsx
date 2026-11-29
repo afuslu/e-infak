@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/context/AuthContext';
 import { af } from '@/lib/api';
+import { can } from '@/lib/access';
 import { centsToInput, toCents } from '@/lib/format';
 import { recall } from '@/lib/selected';
 import { useCampaignOptions } from '@/api/hooks';
@@ -15,6 +17,8 @@ export default function CategoryForm() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { access } = useAuth();
+  const editable = can(access, 'site.manage');
   const campaigns = useCampaignOptions();
   const existing = id ? recall<DonationCategory>('category', id) : undefined;
 
@@ -60,7 +64,7 @@ export default function CategoryForm() {
   };
 
   return (
-    <Screen footer={(
+    <Screen footer={editable ? (
       <View style={{ gap: space.sm }}>
         <Btn title="Kaydet" onPress={save} loading={busy === 'save'} />
         {id ? (
@@ -80,7 +84,7 @@ export default function CategoryForm() {
           }} />
         ) : null}
       </View>
-    )}>
+    ) : undefined}>
       <Stack.Screen options={{ title: id ? 'Bağış kalemini düzenle' : 'Yeni bağış kalemi' }} />
       {error ? <Notice text={error} tone="danger" /> : null}
       <Card style={{ gap: space.md }}>

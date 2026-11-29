@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { CloudOff, RefreshCw, Trash2 } from 'lucide-react-native';
 import { api } from '@/lib/api';
-import { dateTime, toCents } from '@/lib/format';
+import { useAuth } from '@/context/AuthContext';
+import { can } from '@/lib/access';
+import { dateTime, money, toCents } from '@/lib/format';
 import {
+  countForeignOfflineItems,
   enqueueOffline,
   KEY_CACHED_CAMPAIGNS,
   listOfflineQueue,
   readOfflineJson,
   removeOfflineItem,
+  stampOfflineReceipt,
   syncOfflineQueue,
   writeOfflineJson,
   type OfflineItem,
@@ -22,7 +26,10 @@ type CampOption = { id: string; title: string };
 
 export default function OfflineQueueScreen() {
   const { colors } = useTheme();
+  const { access } = useAuth();
+  const canCreate = can(access, 'receipts.create');
   const [items, setItems] = useState<OfflineItem[]>([]);
+  const [foreignCount, setForeignCount] = useState(0);
   const [campaigns, setCampaigns] = useState<CampOption[]>([]);
   const [campaignId, setCampaignId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -34,6 +41,7 @@ export default function OfflineQueueScreen() {
 
   const load = useCallback(async () => {
     setItems(await listOfflineQueue());
+    setForeignCount(await countForeignOfflineItems());
     const cached = await readOfflineJson<CampOption[]>(KEY_CACHED_CAMPAIGNS, []);
     if (cached.length) {
       setCampaigns(cached);
@@ -60,14 +68,16 @@ export default function OfflineQueueScreen() {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const res = await syncOfflineQueue();
+      const res = await syncOfflineQueue({ includeRejected: true });
+      const latest = await listOfflineQueue();
       await load();
       if (res.synced > 0 && res.failed === 0) {
         notify(`${res.synced} kayıt başarıyla sunucuya aktarıldı.`);
       } else if (res.synced > 0) {
-        notify(`${res.synced} kayıt aktarıldı, ${res.failed} kayıt beklemede.`, 'error');
+        notify(`${res.synced} kayıt aktarıldı, ${res.failed} kayıt aktarılamadı.`, 'error');
       } else if (res.failed > 0) {
-        notify('Sunucuya ulaşılamadı, kayıtlar güvenle kuyrukta bekliyor.', 'error');
+        const firstErr = latest.find((x) => x.last_error)?.last_error;
+        notify(firstErr || 'Sunucuya ulaşılamadı, kayıtlar kuyrukta bekliyor.', 'error');
       }
     } finally {
       setSyncing(false);
@@ -75,6 +85,10 @@ export default function OfflineQueueScreen() {
   };
 
   const handleSaveOffline = async () => {
+    if (!canCreate) {
+      notify('Makbuz kesme yetkiniz yok.', 'error');
+      return;
+    }
     const cents = toCents(amount);
     if (!firstName.trim() || !cents || !campaignId) {
       notify('Bağışçı adı, bağış kalemi ve tutar gereklidir.', 'error');
@@ -84,10 +98,10 @@ export default function OfflineQueueScreen() {
     const fullName = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ');
     await enqueueOffline({
       kind: 'receipt',
-      label: `${fullName} · ${amount} TL`,
+      label: `${fullName} · ${money(cents, 'TRY')}`,
       endpoint: '/donations/manual',
       useAf: true,
-      body: {
+      body: stampOfflineReceipt({
         idempotency_key: idempotencyKey,
         donor: {
           first_name: firstName.trim(),
@@ -106,7 +120,7 @@ export default function OfflineQueueScreen() {
         payment_method: 'cash',
         status: 'paid',
         note: note.trim() || undefined,
-      },
+      }, can(access, 'receipts.backdate')),
     });
     setFirstName('');
     setLastName('');
@@ -120,6 +134,9 @@ export default function OfflineQueueScreen() {
   return (
     <Screen onRefresh={load}>
       <Stack.Screen options={{ title: 'Çevrimdışı Saha Kuyruğu' }} />
+      {foreignCount > 0 ? (
+        <Notice tone="warn" text={`Bu cihazda başka bir hesaba ait ${foreignCount} gönderilmemiş kayıt var. O hesapla giriş yapılınca gönderilir.`} />
+      ) : null}
       <Notice text="İnternet çekmeyen sahalarda elden bağış kayıtlarını burada biriktirebilir, bağlantı geldiğinde tek tıkla sunucuya aktarabilirsiniz." />
 
       <SectionTitle
@@ -148,22 +165,27 @@ export default function OfflineQueueScreen() {
             <ListItem
               key={item.id}
               title={item.label}
-              subtitle={item.last_error ? `Hata: ${item.last_error}` : 'Gönderilmeyi bekliyor'}
+              subtitle={item.rejected
+                ? `Sunucu reddetti: ${item.last_error}. Düzeltilemiyorsa silin; otomatik denenmez.`
+                : item.last_error ? `Hata: ${item.last_error}` : 'Gönderilmeyi bekliyor'}
               meta={dateTime(item.created_at)}
               left={<CloudOff size={18} color={colors.warn} />}
               right={
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Badge label="Bekliyor" tone="warn" />
-                  <Trash2
-                    size={18}
-                    color={colors.danger}
+                  <Badge label={item.rejected ? 'Reddedildi' : 'Bekliyor'} tone={item.rejected ? 'danger' : 'warn'} />
+                  <Pressable
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel="Kaydı sil"
                     onPress={async () => {
                       if (await confirm('Kayıt silinsin mi?', item.label)) {
                         await removeOfflineItem(item.id);
                         await load();
                       }
                     }}
-                  />
+                  >
+                    <Trash2 size={18} color={colors.danger} />
+                  </Pressable>
                 </View>
               }
             />

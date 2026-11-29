@@ -255,6 +255,10 @@ export default function DonorSettingsScreen() {
             </Card>
           ))}
         </View>
+      ) : !requests.isLoading ? (
+        <Card>
+          <Text style={ui.muted}>Henüz destek veya bilgi güncelleme talebiniz bulunmuyor.</Text>
+        </Card>
       ) : null}
 
       <Btn

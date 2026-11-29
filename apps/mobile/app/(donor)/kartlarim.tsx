@@ -1,5 +1,5 @@
-import React from 'react';
-import { Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, Trash2 } from 'lucide-react-native';
 import { df } from '@/lib/api';
@@ -31,15 +31,32 @@ export default function DonorSavedCardsScreen() {
     queryFn: () => df<SavedCardItem[]>('/me/cards'),
   });
 
+  const [pendingId, setPendingId] = useState<string | null>(null);
+
   const removeMutation = useMutation({
-    mutationFn: (subscriptionId: string) => df(`/me/cards/${subscriptionId}`, { method: 'DELETE' }),
+    mutationFn: (subscriptionId: string) => {
+      setPendingId(subscriptionId);
+      return df(`/me/cards/${subscriptionId}`, { method: 'DELETE' });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['donor', 'cards'] });
       queryClient.invalidateQueries({ queryKey: ['donor', 'subscriptions'] });
       notify('Kayıtlı kart kaldırıldı.');
     },
     onError: notifyError,
+    onSettled: () => setPendingId(null),
   });
+
+  const confirmRemove = (c: SavedCardItem) => {
+    Alert.alert(
+      'Kartı Kaldır',
+      `${c.card_brand} ···· ${c.card_last4} kartını ve bağlı otomatik çekim kaydını kaldırmak istiyor musunuz?`,
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        { text: 'Kaldır', style: 'destructive', onPress: () => removeMutation.mutate(c.subscription_id) },
+      ],
+    );
+  };
 
   return (
     <Screen onRefresh={() => cards.refetch()} refreshing={cards.isRefetching}>
@@ -71,8 +88,9 @@ export default function DonorSavedCardsScreen() {
                       variant="danger"
                       small
                       icon={<Trash2 size={15} color={colors.danger} />}
-                      loading={removeMutation.isPending}
-                      onPress={() => removeMutation.mutate(c.subscription_id)}
+                      loading={removeMutation.isPending && pendingId === c.subscription_id}
+                      disabled={removeMutation.isPending && pendingId !== c.subscription_id}
+                      onPress={() => confirmRemove(c)}
                     />
                   </View>
                 </Card>

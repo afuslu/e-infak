@@ -29,15 +29,20 @@ export default function DonationDetail() {
   const [busy, setBusy] = useState<string | null>(null);
   const [smsOpen, setSmsOpen] = useState(false);
 
-  // Ayrı bir ayrıntı uç noktası yok; satır listeden taşınır, yoksa makbuz numarasıyla aranır.
   const query = useQuery({
     queryKey: ['donation', id],
     initialData: recall<Donation>('donation', id),
     queryFn: async () => {
-      const page = await af<{ items: Donation[] }>('/donations', { query: { q: no, page_size: 20 } });
-      const found = page.items.find((d) => d.id === id);
-      if (!found) throw new Error('Bağış bulunamadı.');
-      return found;
+      try {
+        return await af<Donation>(`/donations/${id}`);
+      } catch (e: any) {
+        if (no && (e?.status === 404 || e?.status === 405)) {
+          const page = await af<{ items: Donation[] }>('/donations', { query: { q: no, page_size: 20 } });
+          const found = page.items.find((d) => d.id === id);
+          if (found) return found;
+        }
+        throw e;
+      }
     },
   });
 

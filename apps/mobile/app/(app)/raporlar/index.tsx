@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { af } from '@/lib/api';
 import { hasFeature } from '@/lib/access';
-import { money } from '@/lib/format';
+import { money, todayIso } from '@/lib/format';
 import { Card, Chips, Notice, QueryView, Row, Screen, SectionTitle, Sheet, Stat, useUi } from '@/components/ui';
 import { font, radius, space, useTheme } from '@/theme';
 
@@ -18,16 +18,15 @@ type Monthly = {
 type CampaignReport = { campaigns: { id: string; title: string; total_cents: number; count: number; donor_count: number; share_pct: number }[]; categories: { category: string; label: string; total_cents: number; share_pct: number }[] };
 type StaffReport = { staff: { user_id: string; name: string; count: number; total_cents: number }[] };
 
-const THIS_YEAR = new Date().getFullYear();
-const YEARS = [THIS_YEAR, THIS_YEAR - 1, THIS_YEAR - 2].map((y) => ({ value: String(y), label: String(y) }));
-
 export default function Reports() {
   const router = useRouter();
   const { access } = useAuth();
   const { colors, dark } = useTheme();
   const ui = useUi();
+  const thisYear = Number(todayIso().slice(0, 4)) || new Date().getFullYear();
+  const years = [thisYear, thisYear - 1, thisYear - 2].map((y) => ({ value: String(y), label: String(y) }));
   const advanced = hasFeature(access, 'reports_advanced');
-  const [year, setYear] = useState(String(THIS_YEAR));
+  const [year, setYear] = useState(String(thisYear));
   const [tab, setTab] = useState('monthly');
   const [detail, setDetail] = useState(false);
   const range = { start: `${year}-01-01`, end: `${year}-12-31` };
@@ -40,7 +39,7 @@ export default function Reports() {
   return (
     <Screen onRefresh={() => monthly.refetch()} refreshing={monthly.isRefetching}>
       <Stack.Screen options={{ title: 'Raporlar' }} />
-      <Chips options={YEARS} value={year} onChange={setYear} />
+      <Chips options={years} value={year} onChange={setYear} />
       <Chips options={tabs} value={tab} onChange={setTab} />
       {!advanced ? <Notice text="Kampanya ve personel raporları Gelişmiş Raporlar paketinde yer alır." /> : null}
 

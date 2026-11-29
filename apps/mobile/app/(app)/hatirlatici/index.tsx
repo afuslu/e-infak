@@ -4,6 +4,7 @@ import { Href, Stack, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react-native';
 import { af } from '@/lib/api';
+import { useDebounced } from '@/lib/paged';
 import { REMINDERS_KEY, Reminder, useReminderSummary } from '@/lib/reminders';
 import { Chips, Empty, Fab, QueryView, Screen, SearchBar, SectionTitle, useUi } from '@/components/ui';
 import { ReminderItem } from '@/components/ReminderItem';
@@ -46,7 +47,7 @@ export default function Reminders() {
   const ui = useUi();
   const [tab, setTab] = useState<'acik' | 'tamamlanan'>('acik');
   const [q, setQ] = useState('');
-  const term = q.trim();
+  const term = useDebounced(q).trim();
   const query = useQuery({
     queryKey: [...REMINDERS_KEY, 'list', tab, term],
     queryFn: () => af<Reminder[]>('/reminders', { query: { kapsam: tab, q: term || undefined } }),

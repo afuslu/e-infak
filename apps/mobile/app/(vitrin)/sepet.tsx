@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -81,13 +81,13 @@ export default function DonationCartScreen() {
 
   const handleCurrencyChange = (next: SupportedCurrency) => {
     if (next === currency) return;
-    setCurrency(next, ratesTry);
+    const error = setCurrency(next, ratesTry);
+    if (error) {
+      notify(error);
+      return;
+    }
     if (items.length > 0) {
-      notify(
-        Object.keys(ratesTry).length > 0
-          ? `Sepet tutarları güncel kurla ${next} cinsine çevrildi.`
-          : `Para birimi ${next} olarak güncellendi. Tutarları kontrol edin.`,
-      );
+      notify(`Sepet tutarları güncel kurla ${next} cinsine çevrildi.`);
     }
   };
 
@@ -134,6 +134,18 @@ export default function DonationCartScreen() {
     }
   }, [isDonor, donorMe]);
 
+  const idemRef = useRef<{ sig: string; key: string } | null>(null);
+  const cartSig = useMemo(
+    () => `${currency}|${paymentMethod}|${items.map((i) => `${i.key}:${i.quantity}:${i.unit_amount_cents}`).join(',')}`,
+    [currency, paymentMethod, items],
+  );
+  const currentIdempotencyKey = () => {
+    if (!idemRef.current || idemRef.current.sig !== cartSig) {
+      idemRef.current = { sig: cartSig, key: idempotencyKey('mobchk') };
+    }
+    return idemRef.current.key;
+  };
+
   const checkoutMutation = useMutation({
     mutationFn: async () => {
       setFormError(null);
@@ -172,12 +184,13 @@ export default function DonationCartScreen() {
         payment_method: paymentMethod,
         currency,
         locale: 'tr',
-        idempotency_key: idempotencyKey('mobchk'),
+        idempotency_key: currentIdempotencyKey(),
         kvkk_accepted: kvkkAccepted,
         terms_accepted: paymentMethod === 'credit_card' ? termsAccepted : kvkkAccepted,
       });
     },
     onSuccess: (res) => {
+      idemRef.current = null;
       if (paymentMethod === 'bank_transfer') {
         clearCart();
         router.push({

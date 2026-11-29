@@ -172,7 +172,7 @@ function InflowWidget(props: WidgetProps, environment: WidgetEnvironment) {
           widgetURL(`${scheme}://${props.signedOut ? 'login' : props.campaign ? 'kampanyalar' : 'para-girisleri'}`),
         ]}
       >
-        <Text modifiers={[font({ size: 8, weight: 'semibold' })]}>e-İnfak</Text>
+        <Text modifiers={[font({ size: 8, weight: 'semibold' }), minimumScaleFactor(0.6)]}>{(props.org || 'e-İnfak').split(' ')[0]}</Text>
       </Gauge>
     );
   }

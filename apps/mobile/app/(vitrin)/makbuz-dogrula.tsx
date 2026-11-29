@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2, FileDown, Search } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, FileDown, Search, XCircle } from 'lucide-react-native';
 import { openPublicReceiptPdf, ReceiptVerifyResult, verifyPublicReceipt } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
 import { notifyError } from '@/components/toast';
@@ -48,11 +50,12 @@ export default function ReceiptVerifyScreen() {
   };
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={{ padding: space.lg, gap: space.md }}
-      keyboardShouldPersistTaps="handled"
-    >
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 48 }}
+        keyboardShouldPersistTaps="handled"
+      >
       <View style={styles.card}>
         <Text style={styles.title}>Bağış Makbuzu Doğrula</Text>
         <Text style={styles.sub}>
@@ -108,7 +111,13 @@ export default function ReceiptVerifyScreen() {
       {result ? (
         <View style={styles.card}>
           <View style={styles.okHead}>
-            <CheckCircle2 size={24} color="#15803D" />
+            {result.status === 'valid' ? (
+              <CheckCircle2 size={24} color="#15803D" />
+            ) : result.status === 'refunded' ? (
+              <AlertTriangle size={24} color="#D97706" />
+            ) : (
+              <XCircle size={24} color="#DC2626" />
+            )}
             <Text style={styles.okTitle}>
               {result.status === 'valid'
                 ? 'Geçerli Bağış Makbuzu'
@@ -135,7 +144,8 @@ export default function ReceiptVerifyScreen() {
           ) : null}
         </View>
       ) : null}
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

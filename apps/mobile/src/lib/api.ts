@@ -100,10 +100,19 @@ export function webBase(): string {
   return `https://${host}`;
 }
 
-function base(): string {
-  if (DEV_PROXY) return `/__api/${host}/api/v1`;
+function baseFor(targetHost: string): string {
+  if (DEV_PROXY) return `/__api/${targetHost}/api/v1`;
   if (FIXED_URL) return FIXED_URL.replace(/\/$/, '');
-  return `https://${host}/api/v1`;
+  return `https://${targetHost}/api/v1`;
+}
+
+function base(): string {
+  return baseFor(host);
+}
+
+/** Aktif kurumun API kökü (oturumsuz çağrılar için). */
+export function apiBase(): string {
+  return base();
 }
 
 export async function loadSession(): Promise<boolean> {
@@ -271,6 +280,15 @@ async function send(path: string, options: Options, retry: boolean): Promise<Res
     throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
   }
   if (response.status === 401 && options.auth !== false && retry) {
+    if (simulatingOrg) {
+      try {
+        await renewSimulationOnce(simulatingOrg.id);
+        return send(path, options, false);
+      } catch (err: any) {
+        if (!err?.status || err.status >= 500) throw unreachable();
+        throw err;
+      }
+    }
     const renewed = await refreshOnce();
     if (renewed === 'ok') return send(path, options, false);
     if (renewed === 'unreachable') throw unreachable();
@@ -363,20 +381,39 @@ export async function ensureFreshToken(): Promise<void> {
   await api('/auth/me');
 }
 
+export async function ensureFreshPlatformToken(): Promise<void> {
+  await pf('/me');
+}
+
+export async function ensureFreshDonorToken(): Promise<void> {
+  await df('/me/profile');
+}
+
 export const MULTI_ORG_MESSAGE = 'birden fazla kurumda';
 
 export async function login(emailOrPhone: string, password: string, tenantHost?: string, totpCode?: string): Promise<void> {
-  host = tenantHost ? cleanHost(tenantHost) : PLATFORM_HOST;
-  const data = await api<{ access_token: string; refresh_token: string }>('/auth/login', {
-    method: 'POST',
-    auth: false,
-    body: {
-      email: emailOrPhone.trim(),
-      password,
-      remember: true,
-      ...(totpCode?.trim() ? { totp_code: totpCode.trim() } : {}),
-    },
-  });
+  const nextHost = tenantHost ? cleanHost(tenantHost) : PLATFORM_HOST;
+  let response: Response;
+  try {
+    response = await fetch(`${baseFor(nextHost)}/auth/login`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: emailOrPhone.trim(),
+        password,
+        remember: true,
+        ...(totpCode?.trim() ? { totp_code: totpCode.trim() } : {}),
+      }),
+    });
+  } catch {
+    throw unreachable();
+  }
+  const data = await parse(response);
+  if (!response.ok) {
+    const { message, code } = errorMessage(data, response.status);
+    throw new ApiError(response.status, message, code, data);
+  }
+  host = nextHost;
   platformToken = null;
   platformRefresh = null;
   donorAccessToken = null;
@@ -396,10 +433,9 @@ export async function login(emailOrPhone: string, password: string, tenantHost?:
 
 /** Platform operatörü (/api/v1/platform/auth/login) girişi. */
 export async function platformLogin(email: string, password: string, totpCode?: string): Promise<void> {
-  host = PLATFORM_HOST;
   let response: Response;
   try {
-    response = await fetch(`${base()}/platform/auth/login`, {
+    response = await fetch(`${baseFor(PLATFORM_HOST)}/platform/auth/login`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -417,6 +453,7 @@ export async function platformLogin(email: string, password: string, totpCode?: 
     const { message, code } = errorMessage(body, response.status);
     throw new ApiError(response.status, message, code, body);
   }
+  host = PLATFORM_HOST;
   accessToken = null;
   refreshToken = null;
   donorAccessToken = null;
@@ -449,12 +486,12 @@ function refreshDonorOnce(): Promise<Refresh> {
 
 /** Bağışçı doğrulama kodu gönderimi (/api/v1/portal/send-otp). Kurum adı zorunlu değildir; backend otomatik bulur. */
 export async function sendDonorOtp(contact: string, tenantHost?: string): Promise<{ channel: 'sms' | 'email'; message: string }> {
-  host = tenantHost?.trim() ? cleanHost(tenantHost) : PLATFORM_HOST;
+  const nextHost = tenantHost?.trim() ? cleanHost(tenantHost) : PLATFORM_HOST;
   const trimmed = contact.trim();
   const isEmail = trimmed.includes('@');
   let response: Response;
   try {
-    response = await fetch(`${base()}/portal/send-otp`, {
+    response = await fetch(`${baseFor(nextHost)}/portal/send-otp`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify(isEmail ? { email: trimmed } : { phone: trimmed }),
@@ -467,6 +504,7 @@ export async function sendDonorOtp(contact: string, tenantHost?: string): Promis
     const { message, code } = errorMessage(body, response.status);
     throw new ApiError(response.status, message, code, body);
   }
+  host = nextHost;
   return {
     channel: body?.channel === 'email' ? 'email' : 'sms',
     message: body?.message || 'Doğrulama kodu gönderildi.',
@@ -475,10 +513,10 @@ export async function sendDonorOtp(contact: string, tenantHost?: string): Promis
 
 /** Bağışçı şifreli girişi (/api/v1/portal/login). */
 export async function loginDonorPassword(identifier: string, password: string, tenantHost?: string): Promise<void> {
-  host = tenantHost?.trim() ? cleanHost(tenantHost) : PLATFORM_HOST;
+  const nextHost = tenantHost?.trim() ? cleanHost(tenantHost) : PLATFORM_HOST;
   let response: Response;
   try {
-    response = await fetch(`${base()}/portal/login`, {
+    response = await fetch(`${baseFor(nextHost)}/portal/login`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: identifier.trim(), password }),
@@ -491,6 +529,7 @@ export async function loginDonorPassword(identifier: string, password: string, t
     const { message, code } = errorMessage(body, response.status);
     throw new ApiError(response.status, message, code, body);
   }
+  host = nextHost;
   accessToken = null;
   refreshToken = null;
   platformToken = null;
@@ -510,12 +549,12 @@ export async function loginDonorPassword(identifier: string, password: string, t
 
 /** Bağışçı doğrulama kodu onayı (/api/v1/portal/verify-otp). */
 export async function verifyDonorOtp(contact: string, otpCode: string, tenantHost?: string): Promise<void> {
-  host = tenantHost?.trim() ? cleanHost(tenantHost) : PLATFORM_HOST;
+  const nextHost = tenantHost?.trim() ? cleanHost(tenantHost) : PLATFORM_HOST;
   const trimmed = contact.trim();
   const isEmail = trimmed.includes('@');
   let response: Response;
   try {
-    response = await fetch(`${base()}/portal/verify-otp`, {
+    response = await fetch(`${baseFor(nextHost)}/portal/verify-otp`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -531,6 +570,7 @@ export async function verifyDonorOtp(contact: string, otpCode: string, tenantHos
     const { message, code } = errorMessage(body, response.status);
     throw new ApiError(response.status, message, code, body);
   }
+  host = nextHost;
   accessToken = null;
   refreshToken = null;
   platformToken = null;
@@ -660,10 +700,22 @@ export async function pf<T = any>(path: string, options: Options = {}, retry = t
 }
 
 /** Platform operatörü seçili kurumun yönetici paneline simülasyon oturumu ile geçer. */
-export async function startOrgSimulation(orgId: string): Promise<SimOrg> {
+let renewingSimulation: Promise<SimOrg> | null = null;
+
+/** Süresi dolan simülasyon belirteci tek istekle yenilenir; paralel 401'ler aynı yenilemeyi bekler. */
+function renewSimulationOnce(orgId: string): Promise<SimOrg> {
+  if (!renewingSimulation) {
+    renewingSimulation = startOrgSimulation(orgId, true).finally(() => {
+      renewingSimulation = null;
+    });
+  }
+  return renewingSimulation;
+}
+
+export async function startOrgSimulation(orgId: string, renew = false): Promise<SimOrg> {
   const data = await pf<{ token: string; organization: SimOrg }>(`/organizations/${orgId}/support-session`, {
     method: 'POST',
-    body: { inline: true },
+    body: { inline: true, ...(renew ? { renew: true } : {}) },
   });
   accessToken = data.token;
   refreshToken = null;

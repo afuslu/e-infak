@@ -24,7 +24,7 @@ export default function VitrinLayout() {
       <Stack.Screen name="kampanya/[slug]" options={{ title: 'Kampanya Detayı' }} />
       <Stack.Screen name="haber/[slug]" options={{ title: 'Haber Detayı' }} />
       <Stack.Screen name="odeme" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-      <Stack.Screen name="odeme-sonuc" options={{ title: 'Bağış Sonucu', headerBackVisible: false }} />
+      <Stack.Screen name="odeme-sonuc" options={{ title: 'Bağış Sonucu', headerBackVisible: false, gestureEnabled: false }} />
       <Stack.Screen name="zekat" options={{ title: 'Zekat Hesapla' }} />
       <Stack.Screen name="iban" options={{ title: 'IBAN / Hesap Numaraları' }} />
       <Stack.Screen name="makbuz-dogrula" options={{ title: 'Makbuz Doğrula' }} />

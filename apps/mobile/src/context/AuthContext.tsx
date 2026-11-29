@@ -5,9 +5,12 @@ import {
   MULTI_ORG_MESSAGE, pf, platformLogin, setSessionLostHandler, startOrgSimulation, verifyDonorOtp, type SimOrg, pub,
 } from '@/lib/api';
 import type { AdminAccess } from '@/lib/access';
-import { clearLocalPushState, unregisterPush } from '@/lib/notifications';
-import { clearOfflineData } from '@/lib/offlineQueue';
+import { forgetPushDevice, unregisterPush } from '@/lib/notifications';
+import { clearOfflineData, hasPendingOfflineQueue, readOfflineJson, setOfflineOwner, writeOfflineJson } from '@/lib/offlineQueue';
+import { clearSelected } from '@/lib/selected';
 import { updateHomeWidgets } from '@/widgets';
+
+const KEY_OFFLINE_PROFILE = 'einfak_offline_profile_v1';
 
 export type Me = {
   id: string;
@@ -91,7 +94,9 @@ async function fetchTenantProfile(): Promise<Omit<State, 'status'>> {
   // /access yalnızca yönetim paneline girebilen personelde 200 döner.
   const access = await af<AdminAccess>('/access');
   const site = await api<Site>('/public/site').catch(() => null);
-  return { mode: 'tenant', me, platformMe: null, donorMe: null, access, site, simulatingOrg };
+  const profile: Omit<State, 'status'> = { mode: 'tenant', me, platformMe: null, donorMe: null, access, site, simulatingOrg };
+  writeOfflineJson(KEY_OFFLINE_PROFILE, profile).catch(() => {});
+  return profile;
 }
 
 async function fetchPlatformProfile(): Promise<Omit<State, 'status'>> {
@@ -116,12 +121,21 @@ async function fetchActiveProfile(): Promise<Omit<State, 'status'>> {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>({ ...EMPTY, status: 'loading' });
+  // Render sırasında atanır: alt ekranların açılış effect'leri (otomatik senkron) doğru sahibi görsün.
+  setOfflineOwner(
+    state.status === 'signedIn' && state.mode === 'tenant' && state.me
+      ? `${state.me.organization_id}:${state.me.id}`
+      : null,
+  );
   const queryClient = useQueryClient();
 
   const drop = useCallback(() => {
-    clearLocalPushState().catch(() => {});
+    // Çıkışta unregisterPush token'ı zaten sildiği için burada yalnızca 401 düşüşü sunucuya gider.
+    forgetPushDevice().catch(() => {});
     updateHomeWidgets(null).catch(() => {});
-    clearOfflineData().catch(() => {});
+    clearSelected();
+    writeOfflineJson(KEY_OFFLINE_PROFILE, null).catch(() => {});
+    // Oturum 401 ile düşse bile sahada birikmiş çevrimdışı tahsilatlar silinmez.
     queryClient.clear();
     setState(EMPTY);
   }, [queryClient]);
@@ -133,8 +147,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         setState({ status: 'signedIn', ...(await fetchActiveProfile()) });
       } catch (error: any) {
-        // Ağ ve sunucu hatasında oturum durur; reddedilen oturum api katmanında temizlenir.
+        // Ağ kesintisinde personel önbellekteki profille çevrimdışı tahsilat ekranına erişebilsin.
         const temporary = !error?.status || error.status >= 500 || error.status === 429;
+        if (temporary && getAuthMode() === 'tenant') {
+          const cached = await readOfflineJson<Omit<State, 'status'> | null>(KEY_OFFLINE_PROFILE, null);
+          if (cached?.me) {
+            setState({ status: 'signedIn', ...cached });
+            return;
+          }
+        }
         setState(temporary ? { ...EMPTY, status: 'offline' } : EMPTY);
       }
     })();
@@ -145,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await login(emailOrPhone, password, tenantHost, totpCode);
     try {
       const profile = await fetchTenantProfile();
+      clearSelected();
       queryClient.clear();
       setState({ status: 'signedIn', ...profile });
     } catch (error: any) {
@@ -158,6 +180,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await platformLogin(email, password, totpCode);
     try {
       const profile = await fetchPlatformProfile();
+      clearSelected();
+      updateHomeWidgets(null).catch(() => {});
       queryClient.clear();
       setState({ status: 'signedIn', ...profile });
     } catch (error: any) {
@@ -206,6 +230,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await verifyDonorOtp(contact, otpCode, tenantHost);
     try {
       const profile = await fetchDonorProfile();
+      clearSelected();
+      updateHomeWidgets(null).catch(() => {});
       queryClient.clear();
       setState({ status: 'signedIn', ...profile });
     } catch (error: any) {
@@ -218,6 +244,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await loginDonorPassword(identifier, password, tenantHost);
     try {
       const profile = await fetchDonorProfile();
+      clearSelected();
+      updateHomeWidgets(null).catch(() => {});
       queryClient.clear();
       setState({ status: 'signedIn', ...profile });
     } catch (error: any) {
@@ -229,6 +257,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const enterOrgSimulation = useCallback(async (orgId: string) => {
     await startOrgSimulation(orgId);
     const profile = await fetchTenantProfile();
+    clearSelected();
     queryClient.clear();
     setState({ status: 'signedIn', ...profile });
   }, [queryClient]);
@@ -236,15 +265,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const exitSimulation = useCallback(async () => {
     await exitOrgSimulation();
     const profile = await fetchPlatformProfile();
+    clearSelected();
+    updateHomeWidgets(null).catch(() => {});
     queryClient.clear();
     setState({ status: 'signedIn', ...profile });
   }, [queryClient]);
 
   const signOut = useCallback(async () => {
+    if (await hasPendingOfflineQueue()) {
+      const { confirm } = await import('@/components/toast');
+      const ok = await confirm(
+        'Bekleyen saha kayıtları var',
+        'Çevrimdışı kuyrukta sunucuya gönderilmemiş kayıtlar bulunuyor. Çıkış yaparsanız bu kayıtlar silinir. Devam edilsin mi?',
+        'Çıkış Yap',
+        true,
+      );
+      if (!ok) return;
+    }
     // /auth/logout web paneli dahil tüm oturumları kapattığı için çağrılmaz;
     // yalnızca bu cihazın bildirim kaydı ve yerel oturum silinir.
     await unregisterPush().catch(() => {});
-    await updateHomeWidgets(null).catch(() => {});
+    await clearOfflineData().catch(() => {});
     await clearSession();
     drop();
   }, [drop]);

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Award, FileDown } from 'lucide-react-native';
+import { Award, FileDown, Receipt } from 'lucide-react-native';
+import { openPublicReceiptPdf } from '@/api/public';
 import { useAuth } from '@/context/AuthContext';
 import { df } from '@/lib/api';
 import { openDonorPdf } from '@/lib/files';
@@ -58,6 +59,15 @@ export default function DonorDonationsScreen() {
     }
   };
 
+  const downloadReceipt = async (d: DonorDonation) => {
+    if (!d.receipt_number) return;
+    try {
+      await openPublicReceiptPdf(d.receipt_number, d.verify_code);
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+
   return (
     <Screen onRefresh={() => donations.refetch()} refreshing={donations.isRefetching}>
       <View style={ui.rowGap}>
@@ -103,7 +113,16 @@ export default function DonorDonationsScreen() {
                     </View>
                     {d.donor_message ? <Text style={ui.muted}>Not: {d.donor_message}</Text> : null}
                     {isConfirmed ? (
-                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 4 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, justifyContent: 'flex-end', marginTop: 4 }}>
+                        {d.receipt_number ? (
+                          <Btn
+                            title="Makbuz (PDF)"
+                            variant="outline"
+                            small
+                            icon={<Receipt size={16} color={colors.primaryDark} />}
+                            onPress={() => downloadReceipt(d)}
+                          />
+                        ) : null}
                         <Btn
                           title="Teşekkür Sertifikası (PDF)"
                           variant="outline"

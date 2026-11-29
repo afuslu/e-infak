@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
-import { api, ApiError, df, pf } from './api';
+import { api, apiBase, ApiError, df, pf } from './api';
 import { getItem, removeItem, setItem } from './storage';
 
 export type PushScope = 'tenant' | 'donor' | 'platform';
@@ -136,6 +136,23 @@ export async function clearLocalPushState(): Promise<void> {
   if (!supported) return;
   syncBadgeCount(0);
   await Promise.all([removeItem(KEY_PUSH), removeItem(KEY_PUSH_SCOPE)]);
+}
+
+/**
+ * Oturum sunucu tarafından düşürüldüğünde (şifre sıfırlama, kayıp telefon, tüm oturumları kapatma)
+ * telefonun bildirim kaydını oturumsuz uçla siler; telefon artık açamayacağı bildirimleri almaz.
+ */
+export async function forgetPushDevice(): Promise<void> {
+  if (!supported) return;
+  const token = await getItem(KEY_PUSH);
+  if (token) {
+    await fetch(`${apiBase()}/mobile/device-token/forget`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }).catch(() => {});
+  }
+  await clearLocalPushState();
 }
 
 export async function unregisterPush(explicitScope?: PushScope): Promise<void> {

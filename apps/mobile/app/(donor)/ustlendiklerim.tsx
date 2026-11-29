@@ -74,7 +74,7 @@ export default function DonorSponsorshipsScreen() {
       <SectionTitle> TAAHHÜT VE SPONSORLUKLARIM</SectionTitle>
       <QueryView query={pledges}>
         {(items) =>
-          items.length === 0 && orphans.length === 0 && students.length === 0 ? (
+          !projects.isLoading && items.length === 0 && orphans.length === 0 && students.length === 0 ? (
             <Empty
               title="Üstlendiğiniz aktif bir sponsorluk bulunmuyor"
               text="Yetim, hafız veya öğrenci bursu üstlendiğinizde taksit ve gelişim durumlarını buradan takip edebilirsiniz."

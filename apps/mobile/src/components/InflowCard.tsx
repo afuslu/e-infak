@@ -30,11 +30,20 @@ export function ChannelBar({ data, compact, onChannel }: { data: Inflow; compact
   );
 }
 
+function istanbulHour(): number {
+  try {
+    const h = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', hour12: false }).format(new Date());
+    const n = Number(h);
+    if (Number.isFinite(n)) return n % 24;
+  } catch {}
+  return new Date().getHours();
+}
+
 /** Saatlik / günlük mini grafik. */
 export function Sparkline({ series, unit }: { series: number[]; unit: 'hour' | 'day' }) {
   const { colors } = useTheme();
   const peak = Math.max(1, ...series);
-  const nowIndex = unit === 'hour' ? new Date().getHours() : series.length - 1;
+  const nowIndex = unit === 'hour' ? istanbulHour() : series.length - 1;
   return (
     <View style={styles.spark} accessibilityLabel="Para girişi grafiği">
       {series.map((v, i) => (

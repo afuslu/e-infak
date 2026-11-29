@@ -1,7 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -14,6 +16,7 @@ import { Lock, X } from 'lucide-react-native';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import { useBrandColors } from '@/components/IddefChrome';
 import { openUrl } from '@/lib/format';
+import { fetchCheckoutStatus } from '@/api/public';
 import { space } from '@/theme';
 
 function parseFinishUrl(url: string): { outcome: 'ok' | 'fail'; checkoutId?: string } | null {
@@ -39,6 +42,8 @@ export default function InAppPaymentWebViewScreen() {
   }>();
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const finishedRef = useRef(false);
 
   const completeWith = (outcome: 'ok' | 'fail', id?: string) => {
@@ -60,7 +65,7 @@ export default function InAppPaymentWebViewScreen() {
     }
   };
 
-  const handleCancel = () => {
+  const handleCancel = useCallback(() => {
     Alert.alert(
       'Ödemeden Çık',
       'Ödeme işlemini yarıda bırakmak istiyor musunuz?',
@@ -69,11 +74,31 @@ export default function InAppPaymentWebViewScreen() {
         {
           text: 'Çık',
           style: 'destructive',
-          onPress: () => router.back(),
+          // Banka çekimi yapıp yönlendirme yakalanmadan kapatılırsa sepete dönüp tekrar ödemek
+          // çift çekime yol açar: sipariş ilerlemişse sonuç ekranı açılır.
+          onPress: async () => {
+            const id = String(checkoutId || '');
+            const status = id ? await fetchCheckoutStatus(id).then((r) => r?.status).catch(() => null) : null;
+            if (status && !['pending', 'failed', 'cancelled'].includes(String(status).toLowerCase())) {
+              completeWith('ok', id);
+              return;
+            }
+            if (!finishedRef.current) router.back();
+          },
         },
       ],
     );
-  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, checkoutId]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleCancel();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleCancel]);
 
   if (!redirectUrl) {
     return (
@@ -118,26 +143,60 @@ export default function InAppPaymentWebViewScreen() {
         </View>
       ) : (
         <View style={{ flex: 1 }}>
-          <WebView
-            source={{ uri: String(redirectUrl) }}
-            onLoadStart={() => setLoading(true)}
-            onLoadEnd={() => setLoading(false)}
-            onNavigationStateChange={handleNavChange}
-            onShouldStartLoadWithRequest={(req) => {
-              const parsed = parseFinishUrl(req.url);
-              if (parsed) {
-                completeWith(parsed.outcome, parsed.checkoutId);
-                return false;
-              }
-              return true;
-            }}
-            javaScriptEnabled
-            domStorageEnabled
-            sharedCookiesEnabled
-            thirdPartyCookiesEnabled
-            startInLoadingState
-          />
-          {loading ? (
+          {loadError ? (
+            <View style={styles.center}>
+              <Text style={styles.errText}>Ödeme sayfası yüklenirken bağlantı hatası oluştu.</Text>
+              <Pressable
+                onPress={() => {
+                  setLoadError(false);
+                  setLoading(true);
+                  setReloadKey((k) => k + 1);
+                }}
+                style={[styles.btn, { backgroundColor: primary }]}
+              >
+                <Text style={styles.btnText}>Tekrar Dene</Text>
+              </Pressable>
+              <Pressable onPress={() => router.back()} style={[styles.btnOutline, { borderColor: primary }]}>
+                <Text style={[styles.btnOutlineText, { color: primary }]}>Sepete Dön</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <WebView
+              key={reloadKey}
+              source={{ uri: String(redirectUrl) }}
+              onLoadStart={() => setLoading(true)}
+              onLoadEnd={() => setLoading(false)}
+              onError={() => {
+                setLoading(false);
+                setLoadError(true);
+              }}
+              onHttpError={(e) => {
+                if (e.nativeEvent.statusCode >= 500) {
+                  setLoading(false);
+                  setLoadError(true);
+                }
+              }}
+              onNavigationStateChange={handleNavChange}
+              onShouldStartLoadWithRequest={(req) => {
+                const parsed = parseFinishUrl(req.url);
+                if (parsed) {
+                  completeWith(parsed.outcome, parsed.checkoutId);
+                  return false;
+                }
+                if (req.url && !/^https?:\/\//i.test(req.url) && req.url !== 'about:blank') {
+                  Linking.openURL(req.url).catch(() => {});
+                  return false;
+                }
+                return true;
+              }}
+              javaScriptEnabled
+              domStorageEnabled
+              sharedCookiesEnabled
+              thirdPartyCookiesEnabled
+              startInLoadingState
+            />
+          )}
+          {loading && !loadError ? (
             <View style={styles.loadingOverlay} pointerEvents="none">
               <ActivityIndicator size="large" color={primary} />
               <Text style={styles.loadingText}>Banka güvenli ödeme ekranı yükleniyor...</Text>

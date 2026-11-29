@@ -1,6 +1,6 @@
 import { Appearance } from 'react-native';
 import { api, getAuthMode, loadSession } from '@/lib/api';
-import { getItem, setItem } from '@/lib/storage';
+import { getItem, setItem, getWidgetCache, setFileCache } from '@/lib/storage';
 import { KEY_THEME_MODE } from '@/theme';
 import InflowWidget from './InflowWidget.ios';
 import QuickActionsWidget from './QuickActionsWidget.ios';
@@ -44,13 +44,13 @@ export async function updateHomeWidgets(props: WidgetProps | null): Promise<void
       if (bundle) {
         data = bundleToWidgetProps(bundle, props.org, dark, themeStyle);
       } else if (!props.total || props.total === SIGNED_OUT.total) {
-        const raw = await getItem(KEY_IOS_CACHE);
+        const raw = await getWidgetCache(KEY_IOS_CACHE);
         if (raw) {
           data = { ...(JSON.parse(raw) as WidgetProps), dark, themeStyle };
         }
       }
     }
-    await setItem(KEY_IOS_CACHE, JSON.stringify(data));
+    await setFileCache(KEY_IOS_CACHE, JSON.stringify(data));
     pushIosSnapshots(data);
   } catch {
     // Widget uzantısı yoksa (ör. Expo Go) sessizce geçilir.
@@ -66,13 +66,13 @@ export async function refreshHomeWidgets(fallbackOrg?: string): Promise<boolean>
   if (!bundle) return false;
   let org = fallbackOrg || SIGNED_OUT.org;
   try {
-    const raw = await getItem(KEY_IOS_CACHE);
+    const raw = await getWidgetCache(KEY_IOS_CACHE);
     if (!fallbackOrg && raw) {
       const cached = JSON.parse(raw) as WidgetProps;
       if (cached?.org) org = cached.org;
     }
     const fresh = bundleToWidgetProps(bundle, org, dark, themeStyle);
-    await setItem(KEY_IOS_CACHE, JSON.stringify(fresh));
+    await setFileCache(KEY_IOS_CACHE, JSON.stringify(fresh));
     pushIosSnapshots(fresh);
   } catch {
     // Widget uzantısı yoksa (ör. Expo Go) sessizce geçilir.
@@ -84,9 +84,9 @@ export async function setWidgetThemeAndRefresh(style: WidgetThemeStyle): Promise
   await setItem(KEY_WIDGET_THEME_STYLE, style);
   const dark = resolveFallbackDark(style);
   try {
-    const raw = await getItem(KEY_IOS_CACHE);
+    const raw = await getWidgetCache(KEY_IOS_CACHE);
     const cached: WidgetProps = raw ? { ...(JSON.parse(raw) as WidgetProps), dark, themeStyle: style } : { ...SIGNED_OUT, dark, themeStyle: style };
-    await setItem(KEY_IOS_CACHE, JSON.stringify(cached));
+    await setFileCache(KEY_IOS_CACHE, JSON.stringify(cached));
     pushIosSnapshots(cached);
   } catch {
     // Sessiz geçilir.

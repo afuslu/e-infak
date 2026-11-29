@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Plus } from 'lucide-react-native';
+import { useAuth } from '@/context/AuthContext';
+import { can } from '@/lib/access';
 import { money } from '@/lib/format';
 import { useDebounced, usePaged } from '@/lib/paged';
 import { Campaign, CAMPAIGN_STATUS } from '@/api/types';
@@ -12,6 +14,7 @@ const FILTERS = [{ value: 'all', label: 'Tümü' }, ...Object.entries(CAMPAIGN_S
 
 export default function Campaigns() {
   const router = useRouter();
+  const { access } = useAuth();
   const { colors } = useTheme();
   const ui = useUi();
   const [term, setTerm] = useState('');
@@ -53,7 +56,9 @@ export default function Campaigns() {
           );
         }}
       />
-      <Fab label="Kampanya ekle" icon={<Plus size={20} color={colors.white} />} onPress={() => router.push('/kampanyalar/form')} />
+      {can(access, 'site.manage') ? (
+        <Fab label="Kampanya ekle" icon={<Plus size={20} color={colors.white} />} onPress={() => router.push('/kampanyalar/form')} />
+      ) : null}
     </View>
   );
 }

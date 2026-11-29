@@ -13,18 +13,17 @@ import {
 import { Href, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Calculator, Heart } from 'lucide-react-native';
-import { fetchCampaigns, fetchZakatInfo } from '@/api/public';
+import { fetchCampaigns, fetchFxRates, fetchZakatInfo } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
 import { useCart } from '@/context/CartContext';
 import { notify } from '@/components/toast';
-import { money } from '@/lib/format';
+import { money, toCents } from '@/lib/format';
 import { needsChoice } from '@/lib/donationOptions';
 import { radius, space } from '@/theme';
 
 function num(v: string): number {
-  const cleaned = (v || '').replace(/\s/g, '').replace(',', '.');
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  const cents = toCents(v);
+  return cents && cents > 0 ? cents / 100 : 0;
 }
 
 export default function ZakatCalculatorScreen() {
@@ -40,6 +39,11 @@ export default function ZakatCalculatorScreen() {
   const campaignsQuery = useQuery({
     queryKey: ['public', 'campaigns', 'active'],
     queryFn: () => fetchCampaigns({ page_size: 100 }),
+  });
+
+  const fxQuery = useQuery({
+    queryKey: ['public', 'fx-rates'],
+    queryFn: fetchFxRates,
   });
 
   const [cashTry, setCashTry] = useState('');
@@ -87,7 +91,15 @@ export default function ZakatCalculatorScreen() {
       return;
     }
 
-    setCurrency('TRY');
+    const ratesTry: Record<string, number> = {};
+    Object.entries(fxQuery.data?.rates || {}).forEach(([k, v]) => {
+      ratesTry[k] = Number(v?.rate_try) || 0;
+    });
+    const currencyError = setCurrency('TRY', ratesTry);
+    if (currencyError) {
+      notify(currencyError);
+      return;
+    }
     addItem({
       campaign_id: zakatCamp.id,
       campaign_slug: zakatCamp.slug,

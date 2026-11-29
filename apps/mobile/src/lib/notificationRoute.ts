@@ -1,5 +1,12 @@
 import type { Href, useRouter } from 'expo-router';
 import type { PushScope } from './notifications';
+import { webBase } from './api';
+import { openUrl } from './format';
+
+/** Uygulamada WhatsApp gelen kutusu ekranı yok; web panelindeki gelen kutusu açılır. */
+function openWhatsAppInbox() {
+  openUrl(`${webBase()}/admin/whatsapp?tab=inbox`);
+}
 
 type Router = ReturnType<typeof useRouter>;
 
@@ -9,6 +16,7 @@ export function openNotificationTarget(
   data: Record<string, any> | undefined,
   actionId?: string,
   scope: PushScope = 'tenant',
+  fromInbox = false,
 ) {
   if (scope === 'donor') {
     switch (data?.route) {
@@ -60,9 +68,10 @@ export function openNotificationTarget(
     });
   }
 
-  if (!data) return router.push('/bildirimler');
-  // Hatırlatma: bağışçı varsa kartı, yoksa Hatırlatıcı (sunucu route=search gönderse de).
-  if (data.type === 'reminder') {
+  if (!data) return fromInbox ? undefined : router.push('/bildirimler');
+  // Hatırlatma: bağışçı varsa kartı, yoksa Hatırlatıcı. Push yükünde type sunucuda
+  // bildirim türüyle (donor_reminder) ezildiği için iki değer de kabul edilir.
+  if (data.type === 'reminder' || data.type === 'donor_reminder') {
     return data.donor_id
       ? router.push({ pathname: '/bagisci/[id]', params: { id: data.donor_id } })
       : router.push('/hatirlatici' as Href);
@@ -84,7 +93,7 @@ export function openNotificationTarget(
     case 'transfers':
       return router.push('/havaleler');
     case 'inflow':
-      return router.push('/para-girisleri');
+      return router.push((data.period === 'week' ? '/para-girisleri?period=week' : '/para-girisleri') as Href);
     case 'campaign':
       return router.push('/kampanyalar');
     case 'money_box':
@@ -99,6 +108,10 @@ export function openNotificationTarget(
       return router.push('/su-kuyusu' as Href);
     case 'needy':
       return router.push('/yoksul-takip' as Href);
+    case 'reminders':
+      return router.push('/hatirlatici' as Href);
+    case 'whatsapp':
+      return openWhatsAppInbox();
     case 'search':
       return router.push('/arama' as Href);
   }
@@ -107,5 +120,9 @@ export function openNotificationTarget(
       ? router.push({ pathname: '/gorevler/[id]', params: { id: data.task_id } })
       : router.push('/gorevler');
   }
-  return router.push('/bildirimler');
+  if (data.type === 'whatsapp_message' || data.type === 'whatsapp_call') {
+    return openWhatsAppInbox();
+  }
+  // Bildirim kutusunun içinden hedefsiz bildirime dokunulunca aynı ekran üst üste açılmaz.
+  return fromInbox ? undefined : router.push('/bildirimler');
 }

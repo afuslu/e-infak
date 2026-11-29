@@ -1,5 +1,5 @@
 import { requestWidgetUpdate } from 'react-native-android-widget';
-import { getItem, setItem } from '@/lib/storage';
+import { getItem, setItem, getWidgetCache, setFileCache } from '@/lib/storage';
 import {
   cachedProps,
   fetchFreshWidgetProps,
@@ -29,12 +29,12 @@ export async function updateHomeWidgets(props: WidgetProps | null): Promise<void
       if (bundle) {
         data = { ...bundle, themeStyle };
       } else if (props.total && props.total !== SIGNED_OUT.total) {
-        await setItem(KEY_WIDGET, JSON.stringify(data));
+        await setFileCache(KEY_WIDGET, JSON.stringify(data));
       } else {
         data = await cachedProps();
       }
     } else {
-      await setItem(KEY_WIDGET, JSON.stringify(data));
+      await setFileCache(KEY_WIDGET, JSON.stringify(data));
     }
     await pushAndroidWidgets(data);
   } catch {
@@ -62,7 +62,7 @@ export async function setWidgetThemeAndRefresh(style: WidgetThemeStyle): Promise
   await setItem(KEY_WIDGET_THEME_STYLE, style);
   const current = await cachedProps();
   const next: WidgetProps = { ...current, themeStyle: style };
-  await setItem(KEY_WIDGET, JSON.stringify(next));
+  await setFileCache(KEY_WIDGET, JSON.stringify(next));
   try {
     await pushAndroidWidgets(next);
   } catch {

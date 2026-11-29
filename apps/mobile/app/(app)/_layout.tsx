@@ -1,10 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { registerPush, watchPushTokenRefresh } from '@/lib/notifications';
-import { useLastNotificationData } from '@/lib/lastNotification';
+import { claimNotification, useLastNotificationData } from '@/lib/lastNotification';
 import { openNotificationTarget } from '@/lib/notificationRoute';
 import { syncOfflineQueue } from '@/lib/offlineQueue';
 import { getItem, setItem } from '@/lib/storage';
@@ -14,6 +14,7 @@ import { useInflow } from '@/api/inflow';
 import { updateHomeWidgets } from '@/widgets';
 import { widgetProps } from '@/widgets/data';
 import { useTheme } from '@/theme';
+import { ACTIVE_TENANT } from '@/config/tenant';
 
 const KEY_ASKED = 'einfak_push_asked';
 
@@ -22,7 +23,6 @@ function usePushWiring() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { simulatingOrg } = useAuth();
-  const handled = useRef<string | null>(null);
   const last = useLastNotificationData();
 
   useEffect(() => {
@@ -50,8 +50,7 @@ function usePushWiring() {
   // Uygulama kapalıyken dokunulan bildirim de dahil: her yanıt bir kez işlenir.
   useEffect(() => {
     if (Platform.OS === 'web' || !last) return;
-    if (handled.current === last.id) return;
-    handled.current = last.id;
+    if (!claimNotification(last.id)) return;
     const data = last.data;
     if (data?.notification_id) {
       import('@/lib/api').then(({ api }) => api('/mobile/notifications/read', { method: 'POST', body: { ids: [data.notification_id] } }))
@@ -63,12 +62,15 @@ function usePushWiring() {
 
 /** Uygulama açıkken bugünkü para girişini ana ekran widget'ına aktarır. */
 function useWidgetSync() {
-  const { access, site } = useAuth();
+  const { access, site, simulatingOrg } = useAuth();
   const { dark } = useTheme();
-  const inflow = useInflow('today', Platform.OS !== 'web' && allowed(access, undefined, 'receipts'));
+  // Simülasyonda operatörün ana ekranına başka kurumun tutarları yazılmaz.
+  const inflow = useInflow('today', Platform.OS !== 'web' && !simulatingOrg && allowed(access, undefined, 'receipts'));
   useEffect(() => {
-    if (inflow.data) updateHomeWidgets(widgetProps(inflow.data, site?.name || 'e-İnfak', dark));
-  }, [inflow.data, site?.name, dark]);
+    if (inflow.data && !simulatingOrg) {
+      updateHomeWidgets(widgetProps(inflow.data, site?.name || ACTIVE_TENANT?.name || 'e-İnfak', dark));
+    }
+  }, [inflow.data, site?.name, dark, simulatingOrg]);
 }
 
 /** Uygulama açılışında ve arka plandan dönünce çevrimdışı kuyruğu otomatik senkronize eder. */

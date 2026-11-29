@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +14,7 @@ import {
 import { Href, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Heart, Search, ShoppingBag } from 'lucide-react-native';
-import { CATEGORY_LABELS, fetchCampaigns, PublicCampaign } from '@/api/public';
+import { CATEGORY_LABELS, fetchCampaigns, fetchFxRates, PublicCampaign } from '@/api/public';
 import { IddefBottomBar, IddefHeader, useBrandColors } from '@/components/IddefChrome';
 import { useCart } from '@/context/CartContext';
 import { notify } from '@/components/toast';
@@ -33,6 +35,19 @@ export default function QuickDonateScreen() {
     queryKey: ['public', 'campaigns', 'active'],
     queryFn: () => fetchCampaigns({ page_size: 100 }),
   });
+
+  const fxQuery = useQuery({
+    queryKey: ['public', 'fx-rates'],
+    queryFn: fetchFxRates,
+    staleTime: 10 * 60_000,
+    enabled: currency !== 'TRY',
+  });
+
+  const fxRate = useMemo(() => {
+    if (currency === 'TRY') return 1;
+    const r = Number(fxQuery.data?.rates?.[currency]?.rate_try) || 0;
+    return r > 0 ? r : 0;
+  }, [currency, fxQuery.data]);
 
   const campaigns = campaignsQuery.data ?? [];
 
@@ -56,12 +71,28 @@ export default function QuickDonateScreen() {
     });
   }, [campaigns, selectedCat, search]);
 
+  const presetsFor = (c: PublicCampaign): number[] => {
+    const ref = c.reference_amounts?.[currency];
+    if (currency !== 'TRY' && ref) return [ref];
+    const base = c.suggested_amounts_cents?.length ? c.suggested_amounts_cents.slice(0, 4) : [25000];
+    if (currency === 'TRY') return base;
+    if (!fxRate) return [];
+    return base.map((amt) => Math.max(100, Math.round(amt / fxRate / 100) * 100));
+  };
+
   const getCentsFor = (c: PublicCampaign): number => {
     const typed = customInputs[c.id];
     if (typed !== undefined && typed.trim() !== '') {
       return toCents(typed) || 0;
     }
-    return c.suggested_amounts_cents?.[0] || c.reference_amounts?.[currency] || c.min_donation_cents || 10000;
+    const p = presetsFor(c);
+    if (p.length > 0) return p[0];
+    if (currency === 'TRY') return c.min_donation_cents || 10000;
+    if (fxRate > 0) {
+      const base = c.min_donation_cents || 10000;
+      return Math.max(100, Math.round(base / fxRate / 100) * 100);
+    }
+    return 0;
   };
 
   const addQuick = (c: PublicCampaign, goCart: boolean) => {
@@ -91,7 +122,7 @@ export default function QuickDonateScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <IddefHeader title="Hızlı Bağış Yap" />
 
       <View style={[styles.searchWrap, { backgroundColor: primary }]}>
@@ -150,16 +181,23 @@ export default function QuickDonateScreen() {
         <View style={styles.list}>
           {campaignsQuery.isLoading ? (
             <ActivityIndicator size="large" color={primary} style={{ marginTop: 40 }} />
+          ) : campaignsQuery.isError ? (
+            <View style={[styles.emptyBox, { gap: 10 }]}>
+              <Text style={styles.emptyText}>Kampanyalar yüklenemedi.</Text>
+              <Pressable
+                onPress={() => campaignsQuery.refetch()}
+                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10, backgroundColor: primary }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Tekrar Dene</Text>
+              </Pressable>
+            </View>
           ) : filtered.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>Aramanızla eşleşen kampanya bulunamadı.</Text>
             </View>
           ) : (
             filtered.map((c) => {
-              const presets =
-                c.suggested_amounts_cents?.length
-                  ? c.suggested_amounts_cents.slice(0, 4)
-                  : [c.reference_amounts?.[currency] || 25000];
+              const presets = presetsFor(c);
               const currentCents = getCentsFor(c);
               return (
                 <View key={c.id} style={styles.card}>
@@ -233,7 +271,7 @@ export default function QuickDonateScreen() {
       </ScrollView>
 
       <IddefBottomBar active="donate" />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

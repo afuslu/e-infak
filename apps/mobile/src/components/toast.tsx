@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { font, radius, space, useTheme } from '@/theme';
 
 type Toast = { id: number; text: string; tone: 'ok' | 'error' };
-let listener: ((toast: Toast) => void) | null = null;
+type ToastListener = (toast: Toast) => void;
+const listenerStack: ToastListener[] = [];
 let counter = 0;
 
 /** Kısa bilgi mesajı (web'de Alert çalışmadığı için uygulama içi). */
 export function notify(text: string, tone: 'ok' | 'error' = 'ok') {
-  listener?.({ id: ++counter, text, tone });
+  listenerStack[listenerStack.length - 1]?.({ id: ++counter, text, tone });
 }
 
 export function notifyError(error: unknown) {
@@ -34,9 +35,10 @@ export function ToastHost() {
   const [toast, setToast] = useState<Toast | null>(null);
   const insets = useSafeAreaInsets();
   useEffect(() => {
-    listener = setToast;
+    listenerStack.push(setToast);
     return () => {
-      listener = null;
+      const idx = listenerStack.lastIndexOf(setToast);
+      if (idx >= 0) listenerStack.splice(idx, 1);
     };
   }, []);
   useEffect(() => {

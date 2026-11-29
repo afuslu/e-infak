@@ -99,6 +99,11 @@ export default function IbanAccountsScreen() {
             </Pressable>
           </View>
         ))
+      ) : !pageQuery.data?.body ? (
+        <View style={styles.card}>
+          <Text style={styles.bankName}>Tanımlı banka hesabı bulunmuyor</Text>
+          <Text style={styles.pageBody}>Kurumun banka hesap bilgileri henüz eklenmemiş. Detaylı bilgi için iletişim sayfasını kullanabilirsiniz.</Text>
+        </View>
       ) : null}
 
       {pageQuery.data?.body ? (

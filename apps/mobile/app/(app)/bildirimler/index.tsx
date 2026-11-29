@@ -3,8 +3,8 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import { Stack, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, Banknote, BellOff, CalendarCheck, CreditCard, Landmark, Moon,
-  PhoneCall, PiggyBank, Repeat, Settings, ShieldAlert, Trophy, Undo2,
+  AlertTriangle, Banknote, BellOff, CalendarCheck, CreditCard, Landmark, MessageCircle, Moon,
+  PhoneCall, PhoneIncoming, PiggyBank, Repeat, Settings, ShieldAlert, Trophy, Undo2,
 } from 'lucide-react-native';
 import { api } from '@/lib/api';
 import { dateTime } from '@/lib/format';
@@ -21,6 +21,7 @@ const FILTERS = [
   { value: 'money', label: 'Para girişleri' },
   { value: 'transfer_waiting', label: 'Bekleyen havale' },
   { value: 'ops', label: 'Operasyon & Görev' },
+  { value: 'whatsapp', label: 'WhatsApp' },
   { value: 'problems', label: 'Sorunlar & Uyarı' },
   { value: 'digest', label: 'Özetler' },
 ];
@@ -29,6 +30,7 @@ const KINDS: Record<string, string | undefined> = {
   money: 'donation,online',
   transfer_waiting: 'transfer_waiting',
   ops: 'task,donor_reminder,money_box_due,campaign_milestone',
+  whatsapp: 'whatsapp_message,whatsapp_call',
   problems: 'payment_failed,recurring_failed,refund,system_alert',
   digest: 'digest,weekly_digest',
 };
@@ -36,6 +38,8 @@ const KINDS: Record<string, string | undefined> = {
 function Icon({ n }: { n: StaffNotification }) {
   const { colors } = useTheme();
   const size = 20;
+  if (n.kind === 'whatsapp_message') return <MessageCircle size={size} color="#16A34A" />;
+  if (n.kind === 'whatsapp_call') return <PhoneIncoming size={size} color="#15803D" />;
   if (n.kind === 'payment_failed') return <AlertTriangle size={size} color={colors.danger} />;
   if (n.kind === 'recurring_failed') return <Repeat size={size} color={colors.danger} />;
   if (n.kind === 'refund') return <Undo2 size={size} color={colors.danger} />;
@@ -73,7 +77,7 @@ export default function Inbox() {
       syncBadgeCount(Math.max(0, unread - 1));
       api('/mobile/notifications/read', { method: 'POST', body: { ids: [n.id] } }).then(refresh).catch(() => {});
     }
-    openNotificationTarget(router, n.data);
+    openNotificationTarget(router, n.data, undefined, 'tenant', true);
   };
 
   return (

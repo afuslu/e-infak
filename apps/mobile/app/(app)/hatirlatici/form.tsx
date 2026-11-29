@@ -14,7 +14,7 @@ import { space } from '@/theme';
 
 const QUICK = [
   { value: '1h', label: '1 saat sonra', at: () => inMinutes(60) },
-  { value: 'evening', label: 'Bu akşam 18:00', at: () => { const d = new Date(); d.setHours(18, 0, 0, 0); return d; } },
+  { value: 'evening', label: 'Akşam 18:00', at: () => { const d = new Date(); if (d.getHours() >= 18) d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d; } },
   { value: 'tomorrow', label: 'Yarın 10:00', at: () => tomorrowAt(10) },
   { value: 'week', label: '1 hafta sonra', at: () => { const d = tomorrowAt(10); d.setDate(d.getDate() + 6); return d; } },
 ];

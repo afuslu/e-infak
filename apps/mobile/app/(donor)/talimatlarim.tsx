@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react-native';
 import { df } from '@/lib/api';
@@ -39,15 +39,31 @@ export default function DonorSubscriptionsScreen() {
     queryFn: () => df<DonorSubscription[]>('/me/subscriptions'),
   });
 
+  const [pendingId, setPendingId] = useState<string | null>(null);
+
   const actionMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'pause' | 'resume' | 'cancel' }) =>
-      df(`/subscriptions/${id}/action`, { method: 'POST', body: { action } }),
+    mutationFn: async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'cancel' }) => {
+      setPendingId(id);
+      return df(`/subscriptions/${id}/action`, { method: 'POST', body: { action } });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['donor', 'subscriptions'] });
       notify('Talimat güncellendi.');
     },
     onError: notifyError,
+    onSettled: () => setPendingId(null),
   });
+
+  const confirmCancel = (s: DonorSubscription) => {
+    Alert.alert(
+      'Talimatı İptal Et',
+      `${s.campaign_title || 'Genel Bağış'} (${money(s.amount_cents, s.currency)}) düzenli bağış talimatını kalıcı olarak iptal etmek istiyor musunuz?`,
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        { text: 'İptal Et', style: 'destructive', onPress: () => actionMutation.mutate({ id: s.id, action: 'cancel' }) },
+      ],
+    );
+  };
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -110,7 +126,8 @@ export default function DonorSubscriptionsScreen() {
                             title="Duraklat"
                             variant="outline"
                             small
-                            loading={actionMutation.isPending}
+                            loading={actionMutation.isPending && pendingId === s.id}
+                            disabled={actionMutation.isPending && pendingId !== s.id}
                             onPress={() => actionMutation.mutate({ id: s.id, action: 'pause' })}
                           />
                         ) : (
@@ -118,7 +135,8 @@ export default function DonorSubscriptionsScreen() {
                             title="Devam Ettir"
                             variant="outline"
                             small
-                            loading={actionMutation.isPending}
+                            loading={actionMutation.isPending && pendingId === s.id}
+                            disabled={actionMutation.isPending && pendingId !== s.id}
                             onPress={() => actionMutation.mutate({ id: s.id, action: 'resume' })}
                           />
                         )}
@@ -126,8 +144,9 @@ export default function DonorSubscriptionsScreen() {
                           title="İptal Et"
                           variant="danger"
                           small
-                          loading={actionMutation.isPending}
-                          onPress={() => actionMutation.mutate({ id: s.id, action: 'cancel' })}
+                          loading={actionMutation.isPending && pendingId === s.id}
+                          disabled={actionMutation.isPending && pendingId !== s.id}
+                          onPress={() => confirmCancel(s)}
                         />
                       </View>
                     ) : null}

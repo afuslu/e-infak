@@ -1,13 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Text } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { centsToInput, toCents } from '@/lib/format';
+import { centsToInput, dateTime, toCents } from '@/lib/format';
 import { pushEnabled, registerPush, sendTestPush, unregisterPush } from '@/lib/notifications';
-import { Btn, Card, Field, Notice, QueryView, Screen, SectionTitle, SwitchRow, useUi } from '@/components/ui';
+import { Btn, Card, Field, Notice, QueryView, Screen, SectionTitle, Select, SwitchRow, useUi } from '@/components/ui';
 import { notify, notifyError } from '@/components/toast';
 import { space } from '@/theme';
+
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => ({
+  value: String(h),
+  label: `${String(h).padStart(2, '0')}:00`,
+}));
 
 type Settings = Record<string, any>;
 type Response = { settings: Settings; available: Record<string, boolean> };
@@ -200,11 +205,73 @@ export default function NotificationSettings() {
                 />
               ) : null}
               <SwitchRow
-                label="Gece sessiz (22:00–08:00)"
-                hint="Gece gelen bildirimler sabah kutuda olur."
+                label="Gece sessiz saatler"
+                hint="Belirtilen saatler arasında telefon çalmaz; bildirimler kutuya düşer (büyük bağış alarmı hariç)."
                 value={!!data.settings.quiet_hours}
                 onValueChange={(v) => save({ quiet_hours: v })}
               />
+              {data.settings.quiet_hours ? (
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  <View style={{ flex: 1 }}>
+                    <Select
+                      label="Başlangıç"
+                      value={String(data.settings.quiet_start ?? 22)}
+                      options={HOUR_OPTIONS}
+                      onChange={(v) => v !== null && save({ quiet_start: Number(v) })}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Select
+                      label="Bitiş"
+                      value={String(data.settings.quiet_end ?? 8)}
+                      options={HOUR_OPTIONS}
+                      onChange={(v) => v !== null && save({ quiet_end: Number(v) })}
+                    />
+                  </View>
+                </View>
+              ) : null}
+              <View style={{ gap: space.xs }}>
+                <Text style={[ui.text, { fontWeight: '600' }]}>Geçici sessize al</Text>
+                <Text style={ui.muted}>
+                  {data.settings.mute_until && Date.parse(data.settings.mute_until) > Date.now()
+                    ? `Şu ana dek sessiz: ${dateTime(data.settings.mute_until)}`
+                    : 'Yoğun dönemlerde geçici olarak bildirim sesini susturabilirsiniz.'}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  <Btn
+                    title="1 saat"
+                    variant="outline"
+                    small
+                    onPress={() => save({ mute_until: new Date(Date.now() + 3600_000).toISOString() }).then(() => notify('1 saat sessize alındı.'))}
+                  />
+                  <Btn
+                    title="4 saat"
+                    variant="outline"
+                    small
+                    onPress={() => save({ mute_until: new Date(Date.now() + 4 * 3600_000).toISOString() }).then(() => notify('4 saat sessize alındı.'))}
+                  />
+                  <Btn
+                    title="Sabaha kadar (08:00)"
+                    variant="outline"
+                    small
+                    onPress={() => {
+                      // Türkiye saatiyle 08:00 (UTC+3, yaz saati yok) = 05:00 UTC; telefonun saat dilimi önemsiz.
+                      const d = new Date();
+                      d.setUTCHours(5, 0, 0, 0);
+                      if (d.getTime() <= Date.now()) d.setUTCDate(d.getUTCDate() + 1);
+                      return save({ mute_until: d.toISOString() }).then(() => notify('Sabah 08:00’e kadar sessize alındı.'));
+                    }}
+                  />
+                  {data.settings.mute_until && Date.parse(data.settings.mute_until) > Date.now() ? (
+                    <Btn
+                      title="Sessizden çıkar"
+                      variant="ghost"
+                      small
+                      onPress={() => save({ mute_until: null }).then(() => notify('Bildirimler yeniden açıldı.'))}
+                    />
+                  ) : null}
+                </View>
+              </View>
             </Card>
             <Notice text="Android telefon ayarlarından Para Girişleri, Acil Uyarılar ve Görevler kanalları için ayrı bildirim sesi seçebilirsiniz." />
           </>

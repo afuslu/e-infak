@@ -18,6 +18,7 @@ import {
   WIDGET_THEME_OPTIONS,
   type WidgetThemeStyle,
 } from '@/widgets/palette';
+import { ACTIVE_TENANT } from '@/config/tenant';
 
 export default function Account() {
   const { me, site, signOut } = useAuth();
@@ -290,7 +291,7 @@ export default function Account() {
         setBusy('out');
         await signOut();
       }} />
-      <Text style={[ui.muted, { textAlign: 'center' }]}>e-İnfak Yönetim · sürüm {Constants.expoConfig?.version}</Text>
+      <Text style={[ui.muted, { textAlign: 'center' }]}>{ACTIVE_TENANT?.name || 'e-İnfak'} Yönetim · sürüm {Constants.expoConfig?.version}</Text>
     </Screen>
   );
 }

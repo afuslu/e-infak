@@ -2,7 +2,7 @@ import React from 'react';
 import { Appearance } from 'react-native';
 import type { WidgetRepresentation, WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { api, getAuthMode, loadSession } from '@/lib/api';
-import { getItem, setItem } from '@/lib/storage';
+import { getItem, getWidgetCache, setFileCache } from '@/lib/storage';
 import type { Inflow } from '@/api/inflow';
 import {
   AndroidCockpitWidget,
@@ -44,7 +44,7 @@ export async function cachedProps(): Promise<WidgetProps> {
   const themeStyle = await resolveWidgetThemeStyle();
   const dark = await isWidgetDark(themeStyle);
   try {
-    const raw = await getItem(KEY_WIDGET);
+    const raw = await getWidgetCache(KEY_WIDGET);
     return raw ? { ...(JSON.parse(raw) as WidgetProps), dark, themeStyle } : { ...SIGNED_OUT, dark, themeStyle };
   } catch {
     return { ...SIGNED_OUT, dark, themeStyle };
@@ -94,13 +94,13 @@ export async function fetchFreshWidgetProps(fallbackOrg: string): Promise<Widget
   try {
     const bundle = await api<WidgetBundleResponse>('/mobile/widget-bundle');
     const fresh = bundleToWidgetProps(bundle, org, dark, themeStyle);
-    await setItem(KEY_WIDGET, JSON.stringify(fresh));
+    await setFileCache(KEY_WIDGET, JSON.stringify(fresh));
     return fresh;
   } catch {
     try {
       const inflow = await api<Inflow>('/mobile/inflow', { query: { period: 'today' } });
       const fresh = widgetProps(inflow, org, dark, themeStyle);
-      await setItem(KEY_WIDGET, JSON.stringify(fresh));
+      await setFileCache(KEY_WIDGET, JSON.stringify(fresh));
       return fresh;
     } catch {
       return null;

@@ -1,6 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -49,22 +51,44 @@ export default function PaymentResultScreen() {
     accountHolder?: string;
   }>();
 
+  const pollsRef = useRef(0);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
+
   const statusQuery = useQuery({
     queryKey: ['checkout', 'status', checkoutId],
     queryFn: () => fetchCheckoutStatus(String(checkoutId)),
     enabled: !!checkoutId,
     refetchInterval: (query) => {
       const st = query.state.data?.status;
-      if (!st || st === 'pending') return 2500;
-      return false;
+      // processing: ödeme alındı, bağışlar işleniyor; birkaç saniyede paid olur.
+      if (st && st !== 'pending' && st !== 'processing') return false;
+      if (pollsRef.current >= 60) return false;
+      pollsRef.current += 1;
+      return 2500;
     },
   });
+
+  useEffect(() => {
+    const st = statusQuery.data?.status;
+    if (pollsRef.current >= 60 && (!st || st === 'pending' || st === 'processing')) setPollTimedOut(true);
+  }, [statusQuery.data, statusQuery.dataUpdatedAt]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      router.replace('/(vitrin)' as Href);
+      return true;
+    });
+    return () => sub.remove();
+  }, [router]);
 
   const data = statusQuery.data;
   const orderStatus = (data?.status || (outcome === 'transfer' ? 'awaiting_transfer' : '')).toLowerCase();
   const isPaid = orderStatus === 'paid';
   const isTransfer = orderStatus === 'awaiting_transfer' || outcome === 'transfer';
   const isFailed = orderStatus === 'failed' || orderStatus === 'cancelled' || (outcome === 'fail' && !isPaid && !isTransfer);
+  // review: tutar/sağlayıcı yanıtı uyuşmadı, kurum elle kontrol eder; yoklamaya gerek yok.
+  const isReview = orderStatus === 'review';
   const isPending = !isPaid && !isTransfer && !isFailed;
 
   useEffect(() => {
@@ -97,17 +121,29 @@ export default function PaymentResultScreen() {
     >
       {isPending ? (
         <View style={styles.heroCard}>
-          <ActivityIndicator size="large" color={primary} />
-          <Text style={styles.heroTitle}>Ödemeniz Doğrulanıyor...</Text>
+          {isReview ? <AlertCircle size={44} color="#D97706" /> : <ActivityIndicator size="large" color={primary} />}
+          <Text style={styles.heroTitle}>
+            {isReview ? 'Ödemeniz İnceleniyor' : pollTimedOut ? 'Ödeme Sonucu Hâlâ Bekleniyor' : 'Ödemeniz Doğrulanıyor...'}
+          </Text>
           <Text style={styles.heroSub}>
-            Banka onayı kontrol ediliyor, lütfen birkaç saniye bekleyin.
+            {isReview
+              ? 'Bankadan gelen yanıt kurum tarafından kontrol ediliyor. Tekrar ödeme yapmayın; sonuç size bildirilecek.'
+              : pollTimedOut
+              ? 'Banka yanıtı gecikti. Aşağıdaki düğmeden durumu yeniden kontrol edebilir veya bağışlarım ekranından takip edebilirsiniz.'
+              : 'Banka onayı kontrol ediliyor, lütfen birkaç saniye bekleyin.'}
           </Text>
           <Pressable
-            onPress={() => statusQuery.refetch()}
+            onPress={() => {
+              pollsRef.current = 0;
+              setPollTimedOut(false);
+              statusQuery.refetch();
+            }}
             style={[styles.outlineBtn, { borderColor: primary }]}
           >
             <RefreshCw size={16} color={primary} />
-            <Text style={[styles.outlineBtnText, { color: primary }]}>Durumu Yenile</Text>
+            <Text style={[styles.outlineBtnText, { color: primary }]}>
+              {pollTimedOut ? 'Tekrar Kontrol Et' : 'Durumu Yenile'}
+            </Text>
           </Pressable>
         </View>
       ) : isPaid ? (

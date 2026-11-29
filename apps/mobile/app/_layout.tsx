@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Lock, WifiOff } from 'lucide-react-native';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -12,9 +13,47 @@ import { ToastHost } from '@/components/toast';
 import { Btn, Loading } from '@/components/ui';
 import { ForcePassword } from '@/components/ForcePassword';
 import { authenticate, biometricEnabled } from '@/lib/biometric';
-import { isWhiteLabel } from '@/config/tenant';
-import { setupNotificationHandler } from '@/lib/notifications';
+import { ACTIVE_TENANT, isWhiteLabel } from '@/config/tenant';
+import { claimNotification, useLastNotificationData } from '@/lib/lastNotification';
+import { openNotificationTarget } from '@/lib/notificationRoute';
+import { registerPush, setupNotificationHandler, watchPushTokenRefresh } from '@/lib/notifications';
+import { getItem, setItem } from '@/lib/storage';
 import { font, space, ThemeProvider, useTheme } from '@/theme';
+
+const KEY_DONOR_ASKED = 'einfak_donor_push_asked';
+
+/** Bağışçı oturumunda HAKDER vitrininden çıkılmadan da push kaydı ve tıklama yönlendirmesi çalışsın. */
+function DonorPushEffect() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { donorMe } = useAuth();
+  const last = useLastNotificationData();
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || donorMe?.push_opt_out) return;
+    (async () => {
+      const asked = await getItem(KEY_DONOR_ASKED);
+      await registerPush(!asked, 'donor').catch(() => undefined);
+      if (!asked) await setItem(KEY_DONOR_ASKED, '1');
+    })();
+    const stopTokenWatch = watchPushTokenRefresh('donor');
+    const received = Notifications.addNotificationReceivedListener(() => {
+      queryClient.invalidateQueries({ queryKey: ['donor'] });
+    });
+    return () => {
+      stopTokenWatch();
+      received.remove();
+    };
+  }, [queryClient, donorMe?.push_opt_out]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !last) return;
+    if (!claimNotification(last.id)) return;
+    openNotificationTarget(router, last.data, last.actionId, 'donor');
+  }, [last, router]);
+
+  return null;
+}
 
 // Açılış görseli, oturum ve kilit durumu belli olana kadar kalır; arada boş ekran görünmez.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -113,12 +152,14 @@ function Gate() {
     );
   }
   if (locked) {
+    const brandName = ACTIVE_TENANT?.name || 'e-İnfak';
     return (
       <View style={[styles.center, { backgroundColor: colors.bg }]}>
         <Lock size={44} color={colors.primary} />
-        <Text style={[styles.lockTitle, { color: colors.text }]}>e-İnfak kilitli</Text>
+        <Text style={[styles.lockTitle, { color: colors.text }]}>{brandName} kilitli</Text>
         <Text style={[styles.lockText, { color: colors.muted }]}>Devam etmek için kimliğinizi doğrulayın.</Text>
         <Btn title="Kilidi aç" onPress={unlock} />
+        <Btn title="Çıkış yap / Şifre ile gir" variant="ghost" onPress={() => signOut()} />
       </View>
     );
   }
@@ -126,26 +167,29 @@ function Gate() {
   const whiteLabel = isWhiteLabel();
   const showVitrin = (status === 'signedIn' && mode === 'donor') || (status !== 'signedIn' && whiteLabel);
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={status === 'signedIn' && mode === 'platform'}>
-        <Stack.Screen name="(platform)" />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'signedIn' && mode === 'tenant'}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
-      <Stack.Protected guard={showVitrin}>
-        <Stack.Screen name="(vitrin)" />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'signedIn' && mode === 'donor'}>
-        <Stack.Screen name="(donor)" />
-      </Stack.Protected>
-      <Stack.Protected guard={status !== 'signedIn'}>
-        <Stack.Screen
-          name="login"
-          options={whiteLabel ? { presentation: 'modal' } : undefined}
-        />
-      </Stack.Protected>
-    </Stack>
+    <>
+      {status === 'signedIn' && mode === 'donor' ? <DonorPushEffect /> : null}
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Protected guard={status === 'signedIn' && mode === 'platform'}>
+          <Stack.Screen name="(platform)" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'signedIn' && mode === 'tenant'}>
+          <Stack.Screen name="(app)" />
+        </Stack.Protected>
+        <Stack.Protected guard={showVitrin}>
+          <Stack.Screen name="(vitrin)" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'signedIn' && mode === 'donor'}>
+          <Stack.Screen name="(donor)" />
+        </Stack.Protected>
+        <Stack.Protected guard={status !== 'signedIn'}>
+          <Stack.Screen
+            name="login"
+            options={whiteLabel ? { presentation: 'modal' } : undefined}
+          />
+        </Stack.Protected>
+      </Stack>
+    </>
   );
 }
 

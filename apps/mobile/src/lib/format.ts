@@ -15,11 +15,18 @@ export function money(cents: number | null | undefined, currency = 'TRY'): strin
   }
 }
 
-/** "1.250,50" ya da "1250.5" → kuruş. Geçersizse null. */
+/** "1.250,50", "1.250" ya da "1250.5" → kuruş. Geçersizse null. */
 export function toCents(text: string): number | null {
-  let t = (text || '').trim().replace(/\s|₺/g, '');
+  let t = (text || '').trim().replace(/\s|[₺$€]|(?:TRY|USD|EUR|TL)$/gi, '');
   if (!t) return null;
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  if (t.includes(',')) {
+    t = t.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
+    // Türkçe binlik nokta ayracı ("1.250", "10.000"): ondalık değil tam sayıdır.
+    t = t.replace(/\./g, '');
+  } else if ((t.match(/\./g) || []).length > 1) {
+    return null;
+  }
   const value = Number(t);
   if (!Number.isFinite(value) || value < 0) return null;
   return Math.round(value * 100);

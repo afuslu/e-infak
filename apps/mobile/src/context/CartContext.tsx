@@ -66,7 +66,8 @@ type CartContextValue = {
   currency: SupportedCurrency;
   totalCents: number;
   totalCount: number;
-  setCurrency: (next: SupportedCurrency, ratesTry?: Record<string, number>) => void;
+  /** Başarıda null, değiştirilemezse kullanıcıya gösterilecek mesaj döner. */
+  setCurrency: (next: SupportedCurrency, ratesTry?: Record<string, number>) => string | null;
   addItem: (item: AddItemInput) => void;
   updateQuantity: (key: string, delta: number) => void;
   removeItem: (key: string) => void;
@@ -113,8 +114,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [currency, items, loadedKey, key]);
 
   const setCurrency = useCallback(
-    (next: SupportedCurrency, ratesTry?: Record<string, number>) => {
-      if (next === currency) return;
+    (next: SupportedCurrency, ratesTry?: Record<string, number>): string | null => {
+      if (next === currency) return null;
+      if (items.length === 0) {
+        setCurrencyState(next);
+        return null;
+      }
+      // Kampanyanın sabit fiyatı (ör. kurban hissesi) kurla çevrilirse backend tutarı reddeder.
+      if (items.some((item) => item.locked)) {
+        return 'Sepette sabit fiyatlı bağış var; para birimini değiştirmek için önce onu sepetten çıkarın.';
+      }
       const tryPer = (cur: SupportedCurrency): number | null => {
         if (cur === 'TRY') return 1;
         const r = ratesTry?.[cur];
@@ -122,18 +131,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       };
       const fromRate = tryPer(currency);
       const toRate = tryPer(next);
-      if (fromRate && toRate && items.length > 0) {
-        const factor = fromRate / toRate;
-        setItems((prev) =>
-          prev.filter((item) => !item.locked).map((item) => {
-            const converted = Math.max(100, Math.round((item.unit_amount_cents * factor) / 100) * 100);
-            return { ...item, unit_amount_cents: converted };
-          }),
-        );
-      }
+      // Kur verisi olmadan sepetteki tutarı başka para birimine çevirmek 35x–40x yanlış tutar üretir.
+      if (!fromRate || !toRate) return 'Kur bilgisi yüklenemediği için para birimi değiştirilemedi. Tekrar deneyin.';
+      const factor = fromRate / toRate;
+      setItems((prev) =>
+        prev.map((item) => {
+          const converted = Math.max(100, Math.round((item.unit_amount_cents * factor) / 100) * 100);
+          return { ...item, unit_amount_cents: converted };
+        }),
+      );
       setCurrencyState(next);
+      return null;
     },
-    [currency, items.length],
+    [currency, items],
   );
 
   const addItem = useCallback((input: AddItemInput) => {
