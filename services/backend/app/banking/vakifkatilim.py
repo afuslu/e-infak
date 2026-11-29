@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.banking import register
-from app.banking.base import BankConnector, BankConnectorError, BankMovement
+from app.banking.base import BankConnector, BankConnectorError, BankMovement, unreachable
 from app.banking.parsers import parse_description
 
 TZ = ZoneInfo("Europe/Istanbul")
@@ -360,8 +360,7 @@ class VakifKatilim(BankConnector):
         try:
             response = await client.post(endpoint, content=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise BankConnectorError(f"Vakıf Katılım servisine ulaşılamadı ({type(exc).__name__}); sunucu IP'si "
-                                     "bankada tanımlı mı?") from exc
+            raise unreachable("Vakıf Katılım", exc) from exc
         if response.status_code in (401, 403):
             raise BankConnectorError(ERRORS["NotAuthorized"])
         if response.status_code >= 400 and b"Fault" not in response.content:

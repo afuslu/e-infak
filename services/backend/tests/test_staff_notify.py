@@ -308,6 +308,66 @@ async def test_unmatched_transfers_reach_people_who_approve_them(db_session, pus
 
 
 @pytest.mark.asyncio
+async def test_bank_sync_alerts_wait_out_short_bank_outages(db_session, monkeypatch):
+    import httpx
+
+    from app.banking import sync
+    from app.banking.base import BankConnectorError, unreachable
+    from app.models.automation import BankAccount
+
+    org, *_ = await _setup(db_session)
+    now = datetime.now(timezone.utc)
+    account = BankAccount(organization_id=org.id, bank_key="fake", label="Vakıf 1", currency="TRY",
+                          last_synced_at=now - timedelta(minutes=20))
+    db_session.add(account)
+    await db_session.flush()
+    raised: list[Exception] = []
+
+    class Connector:
+        min_interval = None
+
+        def __init__(self, credentials):
+            pass
+
+        async def fetch(self, account, since, until):
+            raise raised[-1]
+
+    alerts = []
+
+    async def fake_alert(db, acc, text):
+        alerts.append(text)
+        return 1
+
+    async def no_credentials(*args, **kwargs):
+        return {}
+
+    monkeypatch.setitem(sync.CONNECTORS, "fake", Connector)
+    monkeypatch.setattr("app.services.tenant_credentials.get_credentials", no_credentials)
+    monkeypatch.setattr(svc, "notify_bank_sync_error", fake_alert)
+
+    # A night-time timeout right after a good sync: recorded on the account, nobody is woken up.
+    raised.append(unreachable("Vakıf Katılım", httpx.ConnectTimeout("timed out")))
+    result = await sync.sync_account(db_session, account, until=now)
+    assert "geçici bir kesinti" in result["error"] and "IP" not in result["error"]
+    assert account.last_error == result["error"] and alerts == []
+
+    # Still unreachable two hours after the last good sync: now staff hear about it.
+    await sync.sync_account(db_session, account, until=now + timedelta(hours=2))
+    assert len(alerts) == 1
+
+    # A refused connection hints at the IP allow-list.
+    raised.append(unreachable("Vakıf Katılım", httpx.ConnectError("refused")))
+    result = await sync.sync_account(db_session, account, until=now)
+    assert "IP" in result["error"]
+
+    # A real refusal (wrong password, bad answer) alerts at once.
+    alerts.clear()
+    raised.append(BankConnectorError("Vakıf Katılım bu işleme yetki vermedi"))
+    await sync.sync_account(db_session, account, until=now)
+    assert alerts == ["Vakıf Katılım bu işleme yetki vermedi"]
+
+
+@pytest.mark.asyncio
 async def test_bank_sync_queues_a_waiting_transfer_event(db_session, push_kicks, monkeypatch):
     from app.banking import sync
     from app.models.automation import BankAccount

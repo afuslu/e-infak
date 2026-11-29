@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 from app.banking import register
-from app.banking.base import BankConnector, BankConnectorError, BankMovement
+from app.banking.base import BankConnector, BankConnectorError, BankMovement, unreachable
 
 DEFAULT_TOKEN_URL = "https://idgateway.kuveytturk.com.tr/connect/token"
 DEFAULT_API_BASE = "https://gateway.kuveytturk.com.tr/v2"
@@ -99,6 +99,8 @@ class KuveytTurk(BankConnector):
                 payload = tx_resp.json()
         except BankConnectorError:
             raise
+        except httpx.TransportError as exc:
+            raise unreachable("Kuveyt Türk", exc) from exc
         except httpx.HTTPError as exc:
             raise BankConnectorError(f"Kuveyt Türk API bağlantı hatası: {exc}") from exc
 

@@ -4,10 +4,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable, Optional
 from uuid import UUID
 
+import httpx
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.banking import CONNECTORS, BankConnectorError, credential_key
+from app.banking.base import BankUnreachable
 from app.banking.matching import Matcher, analyse, approve
 from app.models.automation import BankAccount, BankTransaction, ReconciliationStatus
 from app.models.campaign import Campaign
@@ -16,6 +19,8 @@ from app.models.donation import Donor
 log = logging.getLogger(__name__)
 OVERLAP = timedelta(days=2)  # banks book late (FAST at night, weekends): always re-read the last two days
 FIRST_SYNC = timedelta(days=7)
+# a bank that only times out is alerted once it has been unreachable this long (short outages heal themselves)
+ALERT_AFTER_UNREACHABLE = timedelta(hours=2)
 
 
 async def process_transactions(db: AsyncSession, transactions: Iterable[BankTransaction], *,
@@ -59,6 +64,28 @@ def too_soon(account: BankAccount, now: Optional[datetime] = None) -> Optional[t
     return left if left > timedelta(0) else None
 
 
+def should_alert(account: BankAccount, *, transient: bool, now: datetime) -> bool:
+    """Tell staff about a sync failure? A refused login or bad answer: yes. A bank that is merely unreachable
+    (timeouts, often its night maintenance window): only once it has stayed so for ALERT_AFTER_UNREACHABLE."""
+    if not transient or not account.last_synced_at:
+        return True
+    return now - account.last_synced_at >= ALERT_AFTER_UNREACHABLE
+
+
+async def _failed(db: AsyncSession, account: BankAccount, error: str, *, transient: bool, now: datetime) -> dict:
+    account.last_error = error[:1000]
+    await db.commit()
+    if should_alert(account, transient=transient, now=now):
+        try:
+            from app.services import staff_notify
+
+            await staff_notify.notify_bank_sync_error(db, account, account.last_error)
+            await db.commit()
+        except Exception:  # noqa: BLE001
+            await db.rollback()
+    return {"error": account.last_error}
+
+
 async def sync_account(db: AsyncSession, account: BankAccount, *, until: Optional[datetime] = None) -> dict:
     """Fetch the account's movements since the last sync (with overlap), store new ones, match them. Commits."""
     from app.services.tenant_credentials import get_credentials
@@ -74,28 +101,13 @@ async def sync_account(db: AsyncSession, account: BankAccount, *, until: Optiona
         credentials = await get_credentials(db, account.organization_id, credential_key(account.bank_key)) or {}
         movements = await connector_cls(credentials).fetch(account, since, until)
     except BankConnectorError as exc:
-        account.last_error = str(exc)[:1000]
-        await db.commit()
-        try:
-            from app.services import staff_notify
-
-            await staff_notify.notify_bank_sync_error(db, account, account.last_error)
-            await db.commit()
-        except Exception:  # noqa: BLE001
-            await db.rollback()
-        return {"error": account.last_error}
-    except Exception as exc:  # network errors, unexpected bank responses
+        return await _failed(db, account, str(exc), transient=isinstance(exc, BankUnreachable), now=until)
+    except httpx.TransportError as exc:  # a connector that let a network error through
+        log.warning("bank sync network error for account %s: %r", account.id, exc)
+        return await _failed(db, account, f"Bankaya ulaşılamadı: {type(exc).__name__}", transient=True, now=until)
+    except Exception as exc:  # unexpected bank responses
         log.exception("bank sync failed for account %s", account.id)
-        account.last_error = f"Bankaya ulaşılamadı: {type(exc).__name__}"
-        await db.commit()
-        try:
-            from app.services import staff_notify
-
-            await staff_notify.notify_bank_sync_error(db, account, account.last_error)
-            await db.commit()
-        except Exception:  # noqa: BLE001
-            await db.rollback()
-        return {"error": account.last_error}
+        return await _failed(db, account, f"Bankaya ulaşılamadı: {type(exc).__name__}", transient=False, now=until)
 
     external_ids = [f"{account.bank_key}:{m.external_id}" for m in movements]
     known = set((await db.execute(select(BankTransaction.external_id).where(

@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.banking import register
-from app.banking.base import BankConnector, BankConnectorError, BankMovement
+from app.banking.base import BankConnector, BankConnectorError, BankMovement, unreachable
 from app.banking.parsers import parse_description
 
 TZ = ZoneInfo("Europe/Istanbul")
@@ -171,8 +171,7 @@ class ZiraatKatilim(BankConnector):
                 headers={"Accept": "application/json", "Accept-Encoding": "identity"},
                 json={"associationCode": code, "startDate": f"{start}T00:00:00", "endDate": f"{end}T23:59:59"})
         except httpx.HTTPError as exc:
-            raise BankConnectorError(f"Ziraat Katılım servisine ulaşılamadı ({type(exc).__name__}); sunucu IP'si "
-                                     "(31.97.159.228) bankada tanımlı mı?") from exc
+            raise unreachable("Ziraat Katılım", exc) from exc
         if response.status_code == 401:
             raise BankConnectorError("Ziraat Katılım kullanıcı adı ya da şifre hatalı (401)")
         if response.status_code == 403:
