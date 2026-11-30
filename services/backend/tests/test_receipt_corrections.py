@@ -136,7 +136,6 @@ async def test_corrections_are_refused(db_session):
     receipt = await _receipt(db_session, org, admin, ali, genel)
     for call, code in (
         (lambda: _remove(db_session, org, admin, online), 409),
-        (lambda: _move(db_session, org, admin, online, berna.id), 409),
         (lambda: _move(db_session, org, admin, receipt, ali.id), 422),
         (lambda: _move(db_session, org, admin, receipt, stranger.id), 404),
         (lambda: _remove(db_session, other_org, other_admin, receipt), 404),

@@ -928,12 +928,13 @@ def _donation_row(d: Donation, names: dict) -> dict:
         "is_manual": d.payment_provider in OFFLINE_PROVIDERS,
         # May be cancelled with POST /donations/{id}/remove; staff receipts can also move to another card.
         "removable": is_staff_receipt(d) and d.status in (DonationStatus.CONFIRMED, DonationStatus.PENDING),
-        "movable": is_staff_receipt(d),
+        "movable": is_staff_receipt(d) or d.status == DonationStatus.CONFIRMED,
         "bank_matched": bool((d.payment_details or {}).get("bank_transaction_id")),
         "source": d.payment_provider,
         "paid_at": d.paid_at or d.created_at,
         "quantity": (d.payment_details or {}).get("adet") or 1,
         "on_behalf_of": d.on_behalf_of,
+        "paid_by_name": (d.payment_details or {}).get("paid_by_name"),
         "intent": None,  # filled by list views, see receipt_lines.donation_intents
         "on_behalf_of_phone": (d.payment_details or {}).get("on_behalf_of_phone"),
         "donor_message": d.donor_message,
@@ -1711,13 +1712,16 @@ async def move_receipt(request: Request, donation_id: UUID, payload: MoveReceipt
     from app.models.kurban import KurbanShare
     from app.models.membership import MemberDue
     from app.models.orphan import OrphanSponsorship
+    from app.models.payment import PaymentOrder, PaymentOrderItem
     from app.models.sponsorship import PledgeInstallment, WellShare
+    from app.models.subscription import Subscription
 
     org_id = _org_id(request)
     ensure_capability(current_user, "receipts.cancel", "Makbuz taşıma yetkiniz yok")
     donation = await _staff_receipt(db, org_id, donation_id, current_user)
-    if not is_staff_receipt(donation):
-        raise HTTPException(status_code=409, detail="Online ödeme başka karta taşınamaz; kartları birleştirin")
+    online = not is_staff_receipt(donation)
+    if online and donation.status != DonationStatus.CONFIRMED:
+        raise HTTPException(status_code=409, detail="Yalnız başarılı online ödemeler başka karta taşınabilir")
     if payload.donor_id == donation.donor_id:
         raise HTTPException(status_code=422, detail="Makbuz zaten bu bağışçının kartında")
     locked = {d.id: d for d in (await db.execute(select(Donor).where(
@@ -1732,6 +1736,18 @@ async def move_receipt(request: Request, donation_id: UUID, payload: MoveReceipt
     for model in (PledgeInstallment, MemberDue, OrphanSponsorship):
         if (await db.execute(select(model.id).where(model.donation_id.in_(ids)).limit(1))).first():
             raise HTTPException(status_code=409, detail="Makbuz bir taksit veya aidata bağlı; tek başına taşınamaz, kartları birleştirin")
+
+    orders = []
+    if online:
+        item_ids = [line.payment_order_item_id for line in lines if line.payment_order_item_id]
+        order_ids = set((await db.execute(select(PaymentOrderItem.order_id).where(
+            PaymentOrderItem.id.in_(item_ids)))).scalars()) if item_ids else set()
+        if order_ids and (await db.execute(select(Subscription.id).where(
+                Subscription.source_order_id.in_(order_ids), Subscription.card_ref.isnot(None),
+                Subscription.status.in_(("active", "paused"))).limit(1))).first():
+            raise HTTPException(status_code=409, detail="Bu ödemeden kartlı düzenli bağış talimatı açıldı; önce talimatı iptal edin")
+        orders = list((await db.execute(select(PaymentOrder).where(
+            PaymentOrder.id.in_(order_ids), PaymentOrder.organization_id == org_id).with_for_update())).scalars())
 
     old_name = source.full_name
     shares = (await db.execute(select(KurbanShare).where(KurbanShare.donation_id.in_(ids)))).scalars().all()
@@ -1752,7 +1768,19 @@ async def move_receipt(request: Request, donation_id: UUID, payload: MoveReceipt
             remove_from_donor(source, line)
             target.total_donations = (target.total_donations or 0) + 1
             target.total_donated_cents = (target.total_donated_cents or 0) + added
+        if online and not (line.payment_details or {}).get("paid_by_donor_id"):
+            # Who actually paid stays on the receipt after it moves to the donor it was paid for.
+            line.payment_details = {**(line.payment_details or {}), "paid_by_donor_id": str(source.id),
+                                    "paid_by_name": old_name}
         line.donor = target
+    await db.flush()
+    for order in orders:
+        # The order follows its receipts once none of them is left on the payer's card.
+        left = (await db.execute(select(Donation.id).join(
+            PaymentOrderItem, Donation.payment_order_item_id == PaymentOrderItem.id).where(
+            PaymentOrderItem.order_id == order.id, Donation.donor_id != target.id).limit(1))).first()
+        if left is None:
+            order.donor_id = target.id
     await _refresh_donation_dates(db, source)
     await _refresh_donation_dates(db, target)
     transfer = await _matched_transfer(db, org_id, donation)
@@ -1764,3 +1792,65 @@ async def move_receipt(request: Request, donation_id: UUID, payload: MoveReceipt
     _audit(db, org_id, current_user, "makbuz_tasindi", {**details, "donor_id": str(target.id)})
     await db.commit()
     return _donation_row(donation, await _staff_names(db, org_id))
+
+
+class ReceiptStaffIn(BaseModel):
+    user_id: Optional[UUID] = None  # None: no staff member ("Web")
+
+
+@router.post("/donations/{donation_id}/staff")
+async def set_receipt_staff(request: Request, donation_id: UUID, payload: ReceiptStaffIn, db: AsyncSession = Depends(get_db),
+                            current_user: User = Depends(get_current_user)):
+    """STK PRO "personel olarak eşle": makbuzu kesen personeli değiştirir (bütün kalemleriyle)."""
+    org_id = _org_id(request)
+    ensure_capability(current_user, "receipts.for_others", "Makbuzun personelini değiştirme yetkiniz yok")
+    donation = await _staff_receipt(db, org_id, donation_id, current_user)
+    if payload.user_id is not None:
+        active = (await db.execute(select(User.id).where(
+            User.id == payload.user_id, User.organization_id == org_id, User.is_active.is_(True)))).scalar_one_or_none()
+        if active is None:
+            raise HTTPException(status_code=404, detail="Personel bulunamadı")
+    lines = await _receipt_lines(db, org_id, donation)
+    old = donation.issued_by_id
+    for line in lines:
+        line.issued_by_id = payload.user_id
+        if (line.payment_details or {}).get("auto_assigned_staff"):
+            line.payment_details = {k: v for k, v in line.payment_details.items() if k != "auto_assigned_staff"}
+    _audit(db, org_id, current_user, "makbuz_personel_degisti", {
+        "donation_id": str(donation.id), "receipt_number": donation.receipt_number, "donor_id": str(donation.donor_id),
+        "from_user_id": str(old) if old else None, "to_user_id": str(payload.user_id) if payload.user_id else None})
+    await db.commit()
+    return _donation_row(donation, await _staff_names(db, org_id))
+
+
+class OnlineReceiptSettingsIn(BaseModel):
+    auto_staff: bool
+
+
+@router.get("/donations-online-settings")
+async def get_online_receipt_settings(request: Request, db: AsyncSession = Depends(get_db),
+                                      current_user: User = Depends(get_current_user)):
+    from app.models.organization import Organization
+
+    org = await db.get(Organization, _org_id(request))
+    return {"auto_staff": online_auto_staff(org)}
+
+
+@router.put("/donations-online-settings")
+async def set_online_receipt_settings(request: Request, payload: OnlineReceiptSettingsIn, db: AsyncSession = Depends(get_db),
+                                      current_user: User = Depends(get_current_user)):
+    """Online kart makbuzları bağışçının temsilcisine otomatik yazılsın mı."""
+    from app.models.organization import Organization
+
+    org_id = _org_id(request)
+    ensure_capability(current_user, "settings.manage", "Kurum ayarlarını değiştirme yetkiniz yok")
+    org = await db.get(Organization, org_id)
+    org.settings = {**(org.settings or {}), "online_auto_staff": payload.auto_staff}
+    _audit(db, org_id, current_user, "online_temsilci_atama", {"auto_staff": payload.auto_staff})
+    await db.commit()
+    return {"auto_staff": payload.auto_staff}
+
+
+def online_auto_staff(org) -> bool:
+    """Off: online card receipts stay without a staff member until someone assigns one."""
+    return (getattr(org, "settings", None) or {}).get("online_auto_staff", True) is not False

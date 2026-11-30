@@ -1,9 +1,9 @@
 'use client'
 
 /** Receipt corrections on the donor card: remove a receipt with its bank match, move it, merge duplicate cards. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { adminSend, apiErrorMessage, formatMoney } from '../../../lib/admin-access'
+import { adminGet, adminSend, apiErrorMessage, formatMoney } from '../../../lib/admin-access'
 import { DonorPicker, type PickedDonor } from '../DonorPicker'
 import { inputClass } from '../FormKit'
 import { Modal, toast } from '../ui'
@@ -13,7 +13,9 @@ const ghost = 'rounded-lg border border-gray-200 px-4 py-2 text-[13px] font-semi
 const primary = 'rounded-lg bg-primary-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary-700 disabled:opacity-50'
 const danger = 'rounded-lg bg-rose-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50'
 
-const label = (d: DonorDonation) => `#${d.receipt_number} · ${formatMoney(d.amount_cents, d.currency)}`
+type ReceiptRef = Pick<DonorDonation, 'id' | 'receipt_number' | 'amount_cents' | 'currency'>
+
+const label = (d: ReceiptRef) => `#${d.receipt_number} · ${formatMoney(d.amount_cents, d.currency)}`
 
 export function RemoveReceiptDialog({ donation, onClose, onDone }: {
   donation: DonorDonation; onClose: () => void; onDone: () => void
@@ -59,8 +61,8 @@ export function RemoveReceiptDialog({ donation, onClose, onDone }: {
   )
 }
 
-export function MoveReceiptDialog({ donation, donorId, onClose, onDone }: {
-  donation: DonorDonation; donorId: string; onClose: () => void; onDone: () => void
+export function MoveReceiptDialog({ donation, donorId, online = false, onClose, onDone }: {
+  donation: ReceiptRef; donorId: string; online?: boolean; onClose: () => void; onDone: () => void
 }) {
   const [target, setTarget] = useState<PickedDonor | null>(null)
   const [busy, setBusy] = useState(false)
@@ -81,9 +83,13 @@ export function MoveReceiptDialog({ donation, donorId, onClose, onDone }: {
   }
 
   return (
-    <Modal title="Makbuzu Başka Karta Taşı" description={label(donation)} onClose={onClose}>
+    <Modal title={online ? 'Başka Bağışçıya Eşle' : 'Makbuzu Başka Karta Taşı'} description={label(donation)} onClose={onClose}>
       <div className="space-y-4">
-        <p className="text-[13px] text-gray-600">Makbuz numarası, tutar ve banka eşleşmesi aynı kalır. Çok kalemli makbuzun tüm kalemleri birlikte taşınır.</p>
+        <p className="text-[13px] text-gray-600">
+          {online
+            ? 'Kartla ödeme olduğu gibi kalır; makbuz ve tutar seçtiğiniz bağışçının kartına geçer. Ödemeyi yapan kişi makbuzda “ödeyen” olarak saklanır.'
+            : 'Makbuz numarası, tutar ve banka eşleşmesi aynı kalır.'} Çok kalemli makbuzun tüm kalemleri birlikte taşınır.
+        </p>
         <DonorPicker value={target} onChange={setTarget} label="Doğru bağışçı" />
         {same && <p className="text-[12px] font-semibold text-rose-600">Makbuz zaten bu kartta.</p>}
         <div className="flex justify-end gap-2">
@@ -126,6 +132,50 @@ export function MergeDonorDialog({ donorId, donorName, onClose }: { donorId: str
         <div className="flex justify-end gap-2">
           <button type="button" className={ghost} onClick={onClose}>Vazgeç</button>
           <button type="button" className={danger} disabled={busy || !target || same} onClick={submit}>{busy ? 'Birleştiriliyor…' : 'Birleştir'}</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** STK PRO "personel olarak eşle": who the receipt is written to; empty = no staff ("Web"). */
+export function ChangeStaffDialog({ donation, currentId, onClose, onDone }: {
+  donation: ReceiptRef; currentId: string | null; onClose: () => void; onDone: () => void
+}) {
+  const [staff, setStaff] = useState<{ id: string; first_name: string; last_name: string; is_active: boolean }[]>([])
+  const [value, setValue] = useState(currentId || '')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    adminGet<typeof staff>('/users').then((r) => setStaff(r.data.filter((s) => s.is_active))).catch(() => toast.error('Personel listesi yüklenemedi'))
+  }, [])
+
+  const submit = async () => {
+    setBusy(true)
+    try {
+      await adminSend('post', `/donations/${donation.id}/staff`, { user_id: value || null })
+      toast.ok('Makbuzun personeli güncellendi')
+      onClose()
+      onDone()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Personel değiştirilemedi'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Personel Değiştir" description={label(donation)} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-[13px] text-gray-600">Makbuz seçtiğiniz personelin kestiği makbuz olarak görünür ve personel raporlarına ona yazılır.</p>
+        <label className="block text-xs font-bold text-gray-600">Personel
+          <select autoFocus className={`${inputClass} mt-1`} value={value} onChange={(e) => setValue(e.target.value)}>
+            <option value="">Personel yok (Web)</option>
+            {staff.map((s) => <option key={s.id} value={s.id}>{`${s.first_name} ${s.last_name}`.trim()}</option>)}
+          </select>
+        </label>
+        <div className="flex justify-end gap-2">
+          <button type="button" className={ghost} onClick={onClose}>Vazgeç</button>
+          <button type="button" className={primary} disabled={busy || value === (currentId || '')} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
         </div>
       </div>
     </Modal>

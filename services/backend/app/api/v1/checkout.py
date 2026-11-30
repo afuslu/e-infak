@@ -230,6 +230,12 @@ async def _auto_staff_for_online_order(db: AsyncSession, order: PaymentOrder) ->
     """
     if order.payment_method != PaymentMethod.CREDIT_CARD.value:
         return None
+    from app.api.v1.crm import online_auto_staff
+    from app.models.organization import Organization
+
+    organization = await db.get(Organization, order.organization_id)
+    if not online_auto_staff(organization):
+        return None
     donor = order.donor
     if donor is None and order.donor_id:
         donor = (await db.execute(select(Donor).where(Donor.id == order.donor_id))).scalar_one_or_none()

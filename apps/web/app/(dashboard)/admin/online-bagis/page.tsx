@@ -3,17 +3,19 @@
 /** STK PRO "Online Bağış": card donations from the virtual POS, refreshed every 60 seconds. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, UserRound } from 'lucide-react'
-import { adminGet, apiErrorMessage, can, formatMoney, useAdminAccess, whatsappUrl } from '../../../../lib/admin-access'
+import { ArrowRightLeft, CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, UserCog, UserRound } from 'lucide-react'
+import { adminGet, adminSend, apiErrorMessage, can, formatMoney, useAdminAccess, whatsappUrl } from '../../../../lib/admin-access'
 import { toast } from '../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../components/admin/ListView'
 import { downloadReceiptPdf } from '../../../../components/admin/ManualReceiptForm'
 import { formatPhone } from '../../../../components/admin/donors/types'
+import { ChangeStaffDialog, MoveReceiptDialog } from '../../../../components/admin/donors/ReceiptActions'
 
 interface PosRow {
   id: string; receipt_number: string; receipt_seq: number | null; transaction_id: string | null; donor_id: string
   donor_name: string; donor_phone: string | null; amount_cents: number; currency: string; donor_message: string | null
   paid_at: string; status: string; source: string | null; campaign_title: string | null; on_behalf_of: string | null
+  issued_by_id: string | null; issued_by_name: string | null; paid_by_name: string | null; movable?: boolean
 }
 
 const REFRESH = 60
@@ -38,6 +40,26 @@ export default function OnlineDonationsPage() {
   const [showTotal, setShowTotal] = useState(false)
   const [countdown, setCountdown] = useState(REFRESH)
   const busy = useRef(false)
+  const [moving, setMoving] = useState<PosRow | null>(null)
+  const [staffing, setStaffing] = useState<PosRow | null>(null)
+  const [autoStaff, setAutoStaff] = useState<boolean | null>(null)
+  const canFix = can(access, 'receipts.cancel')
+  const canStaff = can(access, 'receipts.for_others')
+  const canSettings = can(access, 'settings.manage')
+
+  useEffect(() => {
+    adminGet<{ auto_staff: boolean }>('/donations-online-settings').then((r) => setAutoStaff(r.data.auto_staff)).catch(() => {})
+  }, [])
+  const toggleAutoStaff = async () => {
+    const next = !autoStaff
+    try {
+      const res = await adminSend<{ auto_staff: boolean }>('put', '/donations-online-settings', { auto_staff: next })
+      setAutoStaff(res.data.auto_staff)
+      toast.ok(next ? 'Online makbuzlar bağışçının temsilcisine yazılacak' : 'Online makbuzlar artık personele otomatik yazılmayacak')
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Ayar kaydedilemedi'))
+    }
+  }
 
   const params = useMemo(() => {
     const toCents = (v: string) => (v ? Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) || undefined : undefined)
@@ -81,7 +103,12 @@ export default function OnlineDonationsPage() {
     { key: 'order', header: 'Sipariş ID', render: (r) => <span className="whitespace-nowrap font-mono text-[12px] text-emerald-700">{r.transaction_id || r.receipt_number}</span> },
     {
       key: 'donor', header: 'Bağışçı', filter: { type: 'text', param: 'q', placeholder: 'Ad, telefon, makbuz' },
-      render: (r) => <Link href={`/admin/bagiscilar/${r.donor_id}`} className="whitespace-nowrap font-bold uppercase text-emerald-700 hover:underline">{r.donor_name}</Link>,
+      render: (r) => (
+        <div className="whitespace-nowrap">
+          <Link href={`/admin/bagiscilar/${r.donor_id}`} className="font-bold uppercase text-emerald-700 hover:underline">{r.donor_name}</Link>
+          {r.paid_by_name && <div className="text-[11px] text-gray-500">Ödeyen: {r.paid_by_name}</div>}
+        </div>
+      ),
     },
     { key: 'phone', header: 'Cep Telefon', render: (r) => <span className="whitespace-nowrap tabular-nums">{formatPhone(r.donor_phone) || '—'}</span> },
     {
@@ -94,6 +121,7 @@ export default function OnlineDonationsPage() {
       render: (r) => <span className="whitespace-nowrap tabular-nums">{new Date(r.paid_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'medium' })}</span>,
     },
     { key: 'receipt', header: 'Makbuz', render: (r) => <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[12px] font-semibold text-emerald-700">#{r.receipt_seq || r.receipt_number.slice(-6)}</span> },
+    { key: 'staff', header: 'Personel', render: (r) => <span className="whitespace-nowrap text-gray-700">{r.issued_by_name || 'Web'}</span> },
     { key: 'bank', header: 'Banka', render: (r) => <span className="whitespace-nowrap">{PROVIDER_LABEL[r.source || ''] || r.source || '—'}</span> },
     {
       key: 'status', header: 'Durum', filter: { type: 'select', param: 'status', options: Object.entries(STATUS).map(([k, [l]]) => ({ value: k, label: l })) },
@@ -138,6 +166,13 @@ export default function OnlineDonationsPage() {
             {lbl}
           </button>
         ))}
+        {autoStaff !== null && (
+          <label className={`ms-auto inline-flex items-center gap-2 text-xs font-semibold text-gray-600 ${canSettings ? 'cursor-pointer' : 'opacity-70'}`}
+            title={canSettings ? '' : 'Değiştirmek için kurum ayarları yetkisi gerekir'}>
+            <input type="checkbox" className="h-4 w-4 accent-primary-600" checked={autoStaff} disabled={!canSettings} onChange={toggleAutoStaff} />
+            Online makbuzları bağışçının temsilcisine otomatik yaz
+          </label>
+        )}
         {can(access, 'receipts.view_all') && (
           <Link href="/admin/basarisiz-odemeler" className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:border-rose-300">Banka hataları ve nedenleri →</Link>
         )}
@@ -180,11 +215,19 @@ export default function OnlineDonationsPage() {
               {!isFailedOrPending && (
                 <RowAction label="Makbuz PDF" icon={FileDown} tone="success" onClick={() => downloadReceiptPdf(r.id, r.receipt_number).catch(() => toast.error('PDF indirilemedi'))} />
               )}
+              {r.status === 'confirmed' && canFix && (
+                <RowAction label="Başka bağışçıya eşle" icon={ArrowRightLeft} onClick={() => setMoving(r)} />
+              )}
+              {r.status === 'confirmed' && canStaff && (
+                <RowAction label="Personel değiştir" icon={UserCog} onClick={() => setStaffing(r)} />
+              )}
               <RowAction label="Bağışçı kartı" icon={UserRound} href={`/admin/bagiscilar/${r.donor_id}`} />
             </>
           )
         }}
         empty="Online bağış yok" />
+      {moving && <MoveReceiptDialog donation={moving} donorId={moving.donor_id} online onClose={() => setMoving(null)} onDone={() => load()} />}
+      {staffing && <ChangeStaffDialog donation={staffing} currentId={staffing.issued_by_id} onClose={() => setStaffing(null)} onDone={() => load()} />}
     </div>
   )
 }
