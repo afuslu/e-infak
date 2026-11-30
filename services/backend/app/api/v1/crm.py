@@ -960,6 +960,7 @@ async def search_donations(
     on_behalf: Optional[bool] = None,
     q: Annotated[Optional[str], Query(max_length=100)] = None,
     sort: Literal["date_desc", "date_asc", "amount_desc", "amount_asc"] = "date_desc",
+    group: Annotated[bool, Query(description="Makbuz başına tek satır; kalemler 'lines' içinde (STK PRO sepet)")] = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=500)] = 50,
     db: AsyncSession = Depends(get_db),
@@ -971,6 +972,7 @@ async def search_donations(
     conditions = [Donation.organization_id == org_id]
     if not has_capability(current_user, "receipts.view_all"):
         conditions.append(Donation.issued_by_id == current_user.id)  # only receipts this staff member wrote
+    scope = list(conditions)
     lower, upper = _local_date_bounds(start, end)
     if lower:
         conditions.append(paid >= lower)
@@ -984,9 +986,9 @@ async def search_donations(
         conditions.append(Donation.payment_method == payment_method)
     if currency:
         conditions.append(Donation.currency == currency)
-    if min_amount_cents is not None:
+    if min_amount_cents is not None and not group:
         conditions.append(Donation.amount_cents >= min_amount_cents)
-    if max_amount_cents is not None:
+    if max_amount_cents is not None and not group:
         conditions.append(Donation.amount_cents <= max_amount_cents)
     if issued_by == "online":
         conditions.append(Donation.issued_by_id.is_(None))
@@ -1019,12 +1021,16 @@ async def search_donations(
         conditions.append(or_(
             Donation.receipt_number.ilike(like),
             Donation.official_receipt_no.ilike(like),
+            Donation.transaction_id.ilike(like),
             Donation.on_behalf_of.ilike(like),
             Donor.first_name.ilike(like), Donor.last_name.ilike(like), Donor.company_name.ilike(like),
             Donor.email.ilike(like), Donor.phone.ilike(like),
             (Donor.first_name + " " + func.coalesce(Donor.last_name, "")).ilike(like),
         ))
 
+    if group:
+        return await _grouped_donations(db, org_id, conditions, scope, sort, page, page_size,
+                                        min_amount_cents, max_amount_cents)
     filtered = query.where(*conditions)
     totals = (await db.execute(
         select(Donation.currency, func.count(Donation.id), func.coalesce(func.sum(Donation.amount_cents), 0))
@@ -1041,6 +1047,76 @@ async def search_donations(
         .order_by(order_col).offset((page - 1) * page_size).limit(page_size)
     )).scalars().all()
     items = await _serialize_donations(db, org_id, rows)
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": sum(int(t[1]) for t in totals),
+        "totals": [{"currency": t[0], "count": int(t[1]), "total_cents": int(t[2])} for t in totals],
+        "items": items,
+    }
+
+
+def _receipt_key_of(d: Donation) -> str:
+    """Python side of `_receipt_key()`."""
+    if d.receipt_seq is not None:
+        return str(d.receipt_seq)
+    return (d.payment_details or {}).get("receipt_group") or str(d.id)
+
+
+async def _grouped_donations(db: AsyncSession, org_id: UUID, conditions: list, scope: list, sort: str, page: int,
+                             page_size: int, min_cents: Optional[int], max_cents: Optional[int]) -> dict:
+    """One row per receipt like STK PRO "Online Bağış": an order's items share one Makbuz No and open as its basket.
+
+    A receipt is listed when one of its items matches the filters; the amount filters apply to its total and
+    the row then carries every item of the receipt (within what the user may see) in ``lines``.
+    """
+    paid = func.coalesce(Donation.paid_at, Donation.created_at)
+    key = _receipt_key().label("rkey")
+    grouped = (select(key, func.max(paid).label("paid_at"), func.sum(Donation.amount_cents).label("total_cents"),
+                      func.min(Donation.currency).label("currency"))
+               .join(Donor, Donor.id == Donation.donor_id).where(*conditions).group_by(key))
+    if min_cents is not None:
+        grouped = grouped.having(func.sum(Donation.amount_cents) >= min_cents)
+    if max_cents is not None:
+        grouped = grouped.having(func.sum(Donation.amount_cents) <= max_cents)
+    sub = grouped.subquery()
+    totals = (await db.execute(
+        select(sub.c.currency, func.count(), func.coalesce(func.sum(sub.c.total_cents), 0)).group_by(sub.c.currency)
+    )).all()
+    order = {
+        "date_desc": sub.c.paid_at.desc(), "date_asc": sub.c.paid_at.asc(),
+        "amount_desc": sub.c.total_cents.desc(), "amount_asc": sub.c.total_cents.asc(),
+    }[sort]
+    page_rows = (await db.execute(
+        select(sub.c.rkey).order_by(order, sub.c.rkey).offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    members: list[Donation] = []
+    if page_rows:
+        members = list((await db.execute(
+            select(Donation).options(selectinload(Donation.campaign), selectinload(Donation.donor))
+            .where(*scope, _receipt_key().in_(page_rows)).order_by(Donation.created_at, Donation.id)
+        )).scalars().all())
+    serialized = await _serialize_donations(db, org_id, members)
+    by_key: dict[str, list[dict]] = {}
+    for d, row in zip(members, serialized):
+        by_key.setdefault(_receipt_key_of(d), []).append(row)
+    items = []
+    for rkey in page_rows:
+        lines = by_key.get(rkey)
+        if not lines:
+            continue
+        # Items of one order are written in the same instant; list them by campaign, then by whose name.
+        lines.sort(key=lambda line: (line["campaign_title"] or "", line["on_behalf_of"] or ""))
+        first = lines[0]
+        messages = list(dict.fromkeys(m for m in (line.get("donor_message") for line in lines) if m))
+        items.append({
+            **first,
+            "amount_cents": sum(line["amount_cents"] for line in lines),
+            "paid_at": max(line["paid_at"] for line in lines),
+            "campaign_title": first["campaign_title"] if len(lines) == 1 else None,
+            "on_behalf_of": first["on_behalf_of"] if len(lines) == 1 else None,
+            "donor_message": " · ".join(messages) or None,
+            "lines": lines,
+        })
     return {
         "page": page,
         "page_size": page_size,
@@ -1551,8 +1627,23 @@ class CancelIn(BaseModel):
 
 
 async def _receipt_lines(db: AsyncSession, org_id: UUID, donation: Donation) -> list[Donation]:
-    """Every item of the donation's receipt (itself when the receipt has one item), locked."""
+    """Every item of the donation's receipt (itself when the receipt has one item), locked.
+
+    A staff receipt's items share ``receipt_group``; an online order's items share its payment order (and its
+    Makbuz No), so moving or re-assigning the receipt takes the whole basket along.
+    """
     group = (donation.payment_details or {}).get("receipt_group")
+    if not group and donation.payment_order_item_id is not None:
+        from app.models.payment import PaymentOrderItem
+
+        order_id = select(PaymentOrderItem.order_id).where(
+            PaymentOrderItem.id == donation.payment_order_item_id).scalar_subquery()
+        return list((await db.execute(
+            select(Donation).options(selectinload(Donation.campaign), selectinload(Donation.donor))
+            .join(PaymentOrderItem, Donation.payment_order_item_id == PaymentOrderItem.id)
+            .where(Donation.organization_id == org_id, PaymentOrderItem.order_id == order_id)
+            .order_by(Donation.created_at, Donation.id).with_for_update(of=Donation)
+        )).scalars().all()) or [donation]
     if not group:
         return [donation]
     return list((await db.execute(

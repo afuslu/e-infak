@@ -86,3 +86,74 @@ async def test_auto_staff_switch_and_recurring_card_order_stays(db_session):
     with pytest.raises(HTTPException) as exc:
         await crm.move_receipt(_request(org), donation.id, crm.MoveReceiptIn(donor_id=real.id), db_session, admin)
     assert exc.value.status_code == 409
+
+
+async def _basket_payment(db, org, donor, lines):
+    """A paid card order with several items: [(campaign, cents, on_behalf_of, message)]."""
+    total = sum(cents for _, cents, _, _ in lines)
+    order = PaymentOrder(organization_id=org.id, donor_id=donor.id, merchant_payment_id=f"T-{uuid.uuid4().hex}",
+                         idempotency_key=uuid.uuid4().hex, payment_method="credit_card",
+                         status=PaymentOrderStatus.PENDING, total_cents=total, currency="TRY")
+    db.add(order)
+    await db.flush()
+    for campaign, cents, behalf, message in lines:
+        db.add(PaymentOrderItem(order_id=order.id, campaign_id=campaign.id, quantity=1, unit_amount_cents=cents,
+                                total_amount_cents=cents, donor_message=message,
+                                metadata_json={"on_behalf_of": behalf} if behalf else {}))
+    attempt = PaymentAttempt(order_id=order.id, provider="vakifkatilim", pg_tran_id=uuid.uuid4().hex[:10], response_code="00")
+    db.add(attempt)
+    await db.flush()
+    order = (await db.execute(select(PaymentOrder).options(
+        selectinload(PaymentOrder.items).selectinload(PaymentOrderItem.campaign), selectinload(PaymentOrder.donor),
+    ).where(PaymentOrder.id == order.id))).scalar_one()
+    ids = await _finalize_paid_order(db, order, attempt, commit=False)
+    return order, attempt, [await db.get(Donation, uuid.UUID(i)) for i in ids]
+
+
+def _online_list(**overrides):
+    params = dict(start=None, end=None, campaign_id=None, status_filter=None, payment_method=None, currency=None,
+                  min_amount_cents=None, max_amount_cents=None, issued_by="pos", assigned=None, on_behalf=None,
+                  q=None, group=True, page=1, page_size=10)
+    params.update(overrides)
+    return params
+
+
+async def test_online_list_shows_a_basket_as_one_row_and_moves_it_whole(db_session):
+    """STK PRO "Online Bağış": the order is one row; Bağış Kalemi opens its basket, Bağış Notu is what the donor wrote."""
+    org, admin, rep, campaign, payer, real = await _base(db_session)
+    insaat = Campaign(organization_id=org.id, slug="insaat", title="Medrese İnşaatı", summary="s", target_cents=0)
+    db_session.add(insaat)
+    await db_session.flush()
+    order, attempt, items = await _basket_payment(db_session, org, payer, [
+        (insaat, 1_000, "Hüseyin Aydın", "Hayırlı olsun"),
+        (insaat, 1_000, "Mehmet Aydın", None),
+        (campaign, 500, None, "Hayırlı olsun"),
+    ])
+    _, _, single = await _basket_payment(db_session, org, payer, [(campaign, 700, None, None)])
+
+    listed = await crm.search_donations(_request(org), db=db_session, current_user=admin, **_online_list())
+    assert listed["total"] == 2 and listed["totals"][0]["total_cents"] == 3_200
+    rows = {row["transaction_id"]: row for row in listed["items"]}
+    basket = rows[attempt.pg_tran_id]
+    assert basket["amount_cents"] == 2_500 and len(basket["lines"]) == 3
+    assert basket["campaign_title"] is None and basket["donor_message"] == "Hayırlı olsun"
+    assert [line["on_behalf_of"] for line in basket["lines"]] == [None, "Hüseyin Aydın", "Mehmet Aydın"]
+    lone = rows[single[0].transaction_id]
+    assert lone["campaign_title"] == "Genel" and len(lone["lines"]) == 1
+
+    # The total filter looks at the whole basket; the Sipariş ID finds it.
+    big = await crm.search_donations(_request(org), db=db_session, current_user=admin,
+                                     **_online_list(min_amount_cents=2_000))
+    assert [row["transaction_id"] for row in big["items"]] == [attempt.pg_tran_id]
+    found = await crm.search_donations(_request(org), db=db_session, current_user=admin,
+                                       **_online_list(q=attempt.pg_tran_id))
+    assert found["total"] == 1 and len(found["items"][0]["lines"]) == 3
+
+    # Moving or re-assigning the receipt takes the whole basket along.
+    await crm.move_receipt(_request(org), items[0].id, crm.MoveReceiptIn(donor_id=real.id), db_session, admin)
+    await crm.set_receipt_staff(_request(org), items[0].id, crm.ReceiptStaffIn(user_id=admin.id), db_session, admin)
+    for item in (*items, order, real):
+        await db_session.refresh(item)
+    assert {item.donor_id for item in items} == {real.id} and order.donor_id == real.id
+    assert {item.issued_by_id for item in items} == {admin.id}
+    assert (real.total_donations, real.total_donated_cents) == (3, 2_500)

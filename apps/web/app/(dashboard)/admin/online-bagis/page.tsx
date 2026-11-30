@@ -3,9 +3,9 @@
 /** STK PRO "Online Bağış": card donations from the virtual POS, refreshed every 60 seconds. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRightLeft, CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, UserCog, UserRound } from 'lucide-react'
+import { ArrowRightLeft, CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, ShoppingBasket, UserCog, UserRound } from 'lucide-react'
 import { adminGet, adminSend, apiErrorMessage, can, formatMoney, useAdminAccess, whatsappUrl } from '../../../../lib/admin-access'
-import { toast } from '../../../../components/admin/ui'
+import { Modal, toast } from '../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../components/admin/ListView'
 import { downloadReceiptPdf } from '../../../../components/admin/ManualReceiptForm'
 import { formatPhone } from '../../../../components/admin/donors/types'
@@ -16,6 +16,9 @@ interface PosRow {
   donor_name: string; donor_phone: string | null; amount_cents: number; currency: string; donor_message: string | null
   paid_at: string; status: string; source: string | null; campaign_title: string | null; on_behalf_of: string | null
   issued_by_id: string | null; issued_by_name: string | null; paid_by_name: string | null; movable?: boolean
+  quantity?: number; intent?: string | null
+  /** Items of the receipt (an online order's basket); the row itself sums them. */
+  lines?: PosRow[]
 }
 
 const REFRESH = 60
@@ -42,6 +45,7 @@ export default function OnlineDonationsPage() {
   const busy = useRef(false)
   const [moving, setMoving] = useState<PosRow | null>(null)
   const [staffing, setStaffing] = useState<PosRow | null>(null)
+  const [basket, setBasket] = useState<PosRow | null>(null)
   const [autoStaff, setAutoStaff] = useState<boolean | null>(null)
   const canFix = can(access, 'receipts.cancel')
   const canStaff = can(access, 'receipts.for_others')
@@ -64,7 +68,7 @@ export default function OnlineDonationsPage() {
   const params = useMemo(() => {
     const toCents = (v: string) => (v ? Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) || undefined : undefined)
     return {
-      payment_method: 'credit_card', issued_by: 'pos', page, page_size: pageSize,
+      payment_method: 'credit_card', issued_by: 'pos', group: true, page, page_size: pageSize,
       q: filters.q || undefined, start: filters.start || undefined, end: filters.end || undefined,
       status: filters.status || undefined, min_amount_cents: toCents(filters.min), max_amount_cents: toCents(filters.max),
     }
@@ -115,7 +119,21 @@ export default function OnlineDonationsPage() {
       key: 'amount', header: 'Tutar', align: 'right', filter: { type: 'numberrange', min: 'min', max: 'max' },
       render: (r) => <span className="whitespace-nowrap font-bold tabular-nums text-emerald-700">{formatMoney(r.amount_cents, r.currency)}</span>,
     },
-    { key: 'note', header: 'Bağış Notu', render: (r) => <span className="line-clamp-1 max-w-[260px] text-gray-600">{r.donor_message || r.campaign_title || '—'}</span> },
+    {
+      key: 'campaign', header: 'Bağış Kalemi',
+      render: (r) => (r.lines?.length ?? 1) > 1 ? (
+        <button type="button" onClick={() => setBasket(r)}
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-100">
+          <ShoppingBasket className="h-3.5 w-3.5" aria-hidden="true" /> Sepet ({r.lines!.length} kalem)
+        </button>
+      ) : (
+        <div className="max-w-[240px]">
+          <span className="line-clamp-1 font-semibold text-gray-800">{r.campaign_title || '—'}</span>
+          {r.on_behalf_of && <div className="line-clamp-1 text-[11px] text-gray-500">Adına: {r.on_behalf_of}</div>}
+        </div>
+      ),
+    },
+    { key: 'note', header: 'Bağış Notu', render: (r) => <span title={r.donor_message || undefined} className="line-clamp-1 max-w-[260px] text-gray-600">{r.donor_message || '—'}</span> },
     {
       key: 'date', header: 'İşlem Tarihi', filter: { type: 'daterange', from: 'start', to: 'end' },
       render: (r) => <span className="whitespace-nowrap tabular-nums">{new Date(r.paid_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'medium' })}</span>,
@@ -193,6 +211,7 @@ export default function OnlineDonationsPage() {
           const isFailedOrPending = r.status === 'failed' || r.status === 'pending'
           const origin = typeof window !== 'undefined' ? window.location.origin : ''
           const amountStr = formatMoney(r.amount_cents, r.currency)
+          const isBasket = (r.lines?.length ?? 1) > 1
           const campStr = r.campaign_title ? ` (${r.campaign_title})` : ''
           const wa = r.donor_phone
             ? whatsappUrl(
@@ -212,7 +231,8 @@ export default function OnlineDonationsPage() {
                   onClick={() => window.open(wa, '_blank', 'noopener,noreferrer')}
                 />
               )}
-              {!isFailedOrPending && (
+              {isBasket && <RowAction label="Sepeti göster" icon={ShoppingBasket} onClick={() => setBasket(r)} />}
+              {!isFailedOrPending && !isBasket && (
                 <RowAction label="Makbuz PDF" icon={FileDown} tone="success" onClick={() => downloadReceiptPdf(r.id, r.receipt_number).catch(() => toast.error('PDF indirilemedi'))} />
               )}
               {r.status === 'confirmed' && canFix && (
@@ -227,6 +247,56 @@ export default function OnlineDonationsPage() {
         }}
         empty="Online bağış yok" />
       {moving && <MoveReceiptDialog donation={moving} donorId={moving.donor_id} online onClose={() => setMoving(null)} onDone={() => load()} />}
+      {basket && (
+        <Modal title={`Sepet — ${basket.transaction_id || `#${basket.receipt_seq ?? ''}`}`} size="lg" onClose={() => setBasket(null)}
+          description={`${basket.donor_name} · ${formatMoney(basket.amount_cents, basket.currency)}`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-gray-200 text-[12px] text-gray-500">
+                <tr>
+                  <th className="py-2 pe-3 font-semibold">Kampanya</th>
+                  <th className="py-2 pe-3 text-right font-semibold">Adet</th>
+                  <th className="py-2 pe-3 text-right font-semibold">Tutar</th>
+                  <th className="py-2 pe-3 font-semibold">Adına</th>
+                  <th className="py-2 pe-3 font-semibold">Bağış Notu</th>
+                  <th className="py-2"><span className="sr-only">Makbuz PDF</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {(basket.lines || []).map((l) => (
+                  <tr key={l.id}>
+                    <td className="py-2 pe-3 font-semibold text-gray-800">
+                      {l.campaign_title || '—'}
+                      {l.intent && <span className="ms-1 text-[11px] font-normal text-gray-500">({l.intent})</span>}
+                    </td>
+                    <td className="py-2 pe-3 text-right tabular-nums">{l.quantity || 1}</td>
+                    <td className="py-2 pe-3 text-right font-semibold tabular-nums text-emerald-700">{formatMoney(l.amount_cents, l.currency)}</td>
+                    <td className="py-2 pe-3 text-gray-700">{l.on_behalf_of || '—'}</td>
+                    <td className="py-2 pe-3 text-gray-600">{l.donor_message || '—'}</td>
+                    <td className="py-2 text-right">
+                      {l.status === 'confirmed' && (
+                        <button type="button" aria-label={`${l.campaign_title || 'Kalem'} makbuz PDF`}
+                          onClick={() => downloadReceiptPdf(l.id, l.receipt_number).catch(() => toast.error('PDF indirilemedi'))}
+                          className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50">
+                          <FileDown className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-gray-200">
+                <tr>
+                  <td className="py-2 pe-3 font-semibold text-gray-700">Toplam</td>
+                  <td />
+                  <td className="py-2 pe-3 text-right font-bold tabular-nums text-emerald-700">{formatMoney(basket.amount_cents, basket.currency)}</td>
+                  <td colSpan={3} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </Modal>
+      )}
       {staffing && <ChangeStaffDialog donation={staffing} currentId={staffing.issued_by_id} onClose={() => setStaffing(null)} onDone={() => load()} />}
     </div>
   )
