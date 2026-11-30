@@ -12,6 +12,8 @@ campaign  a word rule of the organisation    -> high  (BankMatchRule kind=keywor
           the campaign title in the text     -> high
           a category word (kurban, zekat…)   -> medium
           the account's default campaign     -> low
+          The donor's history and what is popular lately only rank campaigns the
+          note already points at; on their own they never pick a campaign.
 
 Approving a suggestion (by a person, or automatically when the account allows
 it and donor >= 0.85 with a high/medium campaign) records a confirmed
@@ -159,9 +161,12 @@ class Matcher:
             reasons = []
             if matched:
                 reasons.append("açıklamada: " + ", ".join(matched))
-            if _category(campaign) in categories:
+            category_hit = _category(campaign) in categories
+            if category_hit:
                 score += 0.3
                 reasons.append(f"'{_category(campaign)}' kelimesi")
+            if not matched and not category_hit:
+                continue  # history and popularity only rank what the note supports; alone they guessed wrong (Gazze yemek -> keçi)
             share = history.get(campaign.id, 0) / history_total
             if share:
                 score += 0.3 * share  # history is a weak hint: donors follow the season (kurban, Ramazan…)

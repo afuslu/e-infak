@@ -190,8 +190,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
   const [accountFilter, setAccountFilter] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState({ q: '', amountMin: '', amountMax: '' });
   const [showFilters, setShowFilters] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkBusy, setBulkBusy] = useState(false);
   const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
   const [accounts, setAccounts] = useState<BankAccountOption[]>([]);
   const [books, setBooks] = useState<ReceiptBookOption[]>([]);
@@ -238,7 +236,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
       const tot = res.data.total || 0;
       setTotal(tot);
       setDuplicateGroups(res.data.duplicate_groups || 0);
-      setSelectedIds(new Set());
       const isUnfilteredUnmatched =
         statusTab === 'unmatched' &&
         !debouncedQuery.q.trim() &&
@@ -354,76 +351,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
     });
   };
 
-  const quickApprove = async (t: Transfer) => {
-    const donorId = t.suggestion.donor?.id;
-    const campaignId = t.suggestion.campaign?.id;
-    if (!donorId || !campaignId) {
-      setActive(t);
-      return;
-    }
-    setBusyId(t.id);
-    try {
-      const res = await api.post(`/admin/incoming-transfers/${t.id}/approve`, {
-        donor_id: donorId,
-        campaign_id: campaignId,
-        on_behalf_of: t.suggestion.on_behalf_of,
-        kurban_type: t.suggestion.kurban_type,
-      });
-      flash('ok', `Makbuz kesildi ve Gelir/Gider listesine işlendi: ${res.data.official_receipt_no || res.data.receipt_number}`);
-      setItems((prev) => prev.filter((x) => x.id !== t.id));
-      decrementTotal();
-      onDataChanged?.();
-    } catch (e: any) {
-      flash('err', e?.response?.data?.detail || 'Onaylanamadı');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const canQuickApprove = (t: Transfer) => Boolean(t.suggestion.donor?.id && t.suggestion.campaign?.id);
-
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const selectAllReady = () => {
-    const ready = items.filter(canQuickApprove).map((t) => t.id);
-    setSelectedIds((prev) => (prev.size === ready.length ? new Set() : new Set(ready)));
-  };
-
-  const bulkApprove = async () => {
-    const targets = items.filter((t) => selectedIds.has(t.id) && canQuickApprove(t));
-    if (!targets.length) return;
-    setBulkBusy(true);
-    let ok = 0;
-    let fail = 0;
-    for (const t of targets) {
-      try {
-        await api.post(`/admin/incoming-transfers/${t.id}/approve`, {
-          donor_id: t.suggestion.donor!.id,
-          campaign_id: t.suggestion.campaign!.id,
-          on_behalf_of: t.suggestion.on_behalf_of,
-          kurban_type: t.suggestion.kurban_type,
-        });
-        ok += 1;
-      } catch {
-        fail += 1;
-      }
-    }
-    setBulkBusy(false);
-    flash(
-      fail ? 'err' : 'ok',
-      `${ok} havale onaylandı ve Gelir/Gider listesine eklendi${fail ? `, ${fail} havale onaylanamadı` : ''}`,
-    );
-    load();
-    onDataChanged?.();
-  };
-
   const ignore = async (t: Transfer) => {
     setBusyId(t.id);
     try {
@@ -506,8 +433,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
     }
   };
 
-  const readyItems = items.filter(canQuickApprove);
-  const readyTotalLabel = formatMultiCurrencyTotals(readyItems);
   const totalViewLabel = formatMultiCurrencyTotals(items);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -567,7 +492,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
         </div>
 
         {viewMode !== 'sanal-pos' ? (
-        <div className="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-3">
           <GlobalStatCard
             id="bekleyen"
             title="Listelenen Hareket"
@@ -578,29 +503,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
             onClick={() => {
               setViewMode('havaleler');
               setStatusTab('unmatched');
-            }}
-          />
-          <GlobalStatCard
-            id="hazir"
-            title="Tek Tıkla Onaya Hazır"
-            value={readyItems.length}
-            subtitle={readyTotalLabel}
-            icon={<Sparkles className="h-5 w-5" />}
-            gradient="from-blue-500 to-cyan-600"
-            onClick={() => {
-              const ready = readyItems;
-              const max = Math.max(1, ...ready.map((t) => t.amount_cents));
-              setStatModal({
-                title: 'Tek Tıkla Onaya Hazır Havaleler',
-                subtitle: `${ready.length} adet havale · Toplam ${readyTotalLabel}`,
-                items: ready.slice(0, 15).map((t) => ({
-                  label: t.sender_name || t.suggestion.donor?.name || 'Gönderen',
-                  value: formatMoney(t.amount_cents, t.currency),
-                  sub: `${t.suggestion.campaign?.title || 'Genel'} · ${formatDateTime(t.booked_at)}`,
-                  color: 'blue' as const,
-                  percent: Math.round((t.amount_cents / max) * 100),
-                })),
-              });
             }}
           />
           <GlobalStatCard
@@ -813,30 +715,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
               ))}
             </div>
 
-            {(statusTab === 'unmatched' || statusTab === 'ambiguous') && items.some(canQuickApprove) ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={selectAllReady}
-                  className="cursor-pointer rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
-                >
-                  {selectedIds.size === items.filter(canQuickApprove).length
-                    ? 'Seçimi Kaldır'
-                    : `Hazır Olanları Seç (${items.filter(canQuickApprove).length})`}
-                </button>
-                {selectedIds.size > 0 ? (
-                  <button
-                    type="button"
-                    onClick={bulkApprove}
-                    disabled={bulkBusy}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                  >
-                    {bulkBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                    Seçilen {selectedIds.size} Havaleyi Onayla
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
           </div>
 
           {loading ? (
@@ -871,20 +749,11 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
             <div className="divide-y divide-slate-200">
               {items.map((t) => {
                 const s = t.suggestion || {};
-                const ready = Boolean(s.donor?.id && s.campaign?.id);
                 const busy = busyId === t.id;
                 const bankAcc = t.bank_account_id ? accounts.find((a) => a.id === t.bank_account_id) : null;
                 return (
                   <div key={t.id} className="grid grid-cols-1 gap-4 p-4 hover:bg-slate-50/70 lg:grid-cols-12 lg:items-center">
                     <div className="flex items-start gap-3 lg:col-span-5">
-                      {(statusTab === 'unmatched' || statusTab === 'ambiguous') && ready ? (
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(t.id)}
-                          onChange={() => toggleSelect(t.id)}
-                          className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                        />
-                      ) : null}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-base font-black text-emerald-700">
@@ -954,7 +823,15 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
                           <div className="flex items-center gap-2 text-xs">
                             <span className="w-16 shrink-0 text-slate-400">Kalem:</span>
                             {s.campaign ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-0.5 font-semibold text-sky-800">
+                              <span
+                                title={s.campaign.reason || undefined}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold ${
+                                  s.campaign.confidence === 'low' ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800'
+                                }`}
+                              >
+                                {s.campaign.confidence === 'low' ? (
+                                  <span className="rounded bg-amber-100 px-1.5 text-[10px] font-bold">Tahmin</span>
+                                ) : null}
                                 {s.campaign.title}
                                 {s.kurban_type ? (
                                   <span className="rounded bg-sky-100 px-1.5 text-[10px]">
@@ -975,17 +852,6 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
                     <div className="flex flex-wrap items-center justify-end gap-2 lg:col-span-3">
                       {t.status === 'unmatched' || t.status === 'ambiguous' ? (
                         <>
-                          {ready ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => quickApprove(t)}
-                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                            >
-                              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                              Hızlı Onayla
-                            </button>
-                          ) : null}
                           <button
                             type="button"
                             disabled={busy}
@@ -993,7 +859,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
                             className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                           >
                             <Layers className="h-3.5 w-3.5 text-slate-500" />
-                            {ready ? 'Makbuz Ekle / Böl' : 'Makbuz Ekle'}
+                            Makbuz Ekle
                           </button>
                           <button
                             type="button"
@@ -1164,10 +1030,10 @@ function ApproveDialog({
   const [newPhone, setNewPhone] = useState(s.sender_phone || '');
   const [lines, setLines] = useState<SplitLine[]>([
     {
-      campaign_id: s.campaign?.id || campaigns[0]?.id || '',
+      campaign_id: s.campaign?.id || '',
       amount: totalLira,
       on_behalf_of: s.on_behalf_of || '',
-      kurban_type: intentFor(s.campaign?.id || campaigns[0]?.id, s.kurban_type),
+      kurban_type: intentFor(s.campaign?.id, s.kurban_type),
       kurban_names: '',
     },
   ]);
@@ -1298,10 +1164,10 @@ function ApproveDialog({
     setLines((prev) => [
       ...prev,
       {
-        campaign_id: campaigns[0]?.id || '',
+        campaign_id: '',
         amount: remaining > 0 ? (remaining / 100).toFixed(2) : '',
         on_behalf_of: s.on_behalf_of || '',
-        kurban_type: intentFor(campaigns[0]?.id),
+        kurban_type: '',
         kurban_names: '',
       },
     ]);
@@ -1523,6 +1389,12 @@ function ApproveDialog({
                             </option>
                           ))}
                         </select>
+                        {idx === 0 && s.campaign?.confidence === 'low' && line.campaign_id === s.campaign.id ? (
+                          <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                            Tahmin: açıklamada bu kalem açıkça yazmıyor, kontrol edin.
+                            {s.campaign.reason ? <span className="font-normal"> ({s.campaign.reason})</span> : null}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-1.5 sm:col-span-5">
                         <input

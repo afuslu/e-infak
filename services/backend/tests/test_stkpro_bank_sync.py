@@ -11,7 +11,7 @@ from app.banking.parsers import categories_in, is_pos_settlement, kurban_intent,
 from app.banking.sync import sync_account
 from app.models.automation import BankAccount, BankMatchRule, BankTransaction, ReconciliationStatus
 from app.models.campaign import Campaign, CampaignCategory, CampaignStatus
-from app.models.donation import Donation, Donor, PaymentMethod
+from app.models.donation import Donation, DonationStatus, Donor, PaymentMethod
 from app.models.kurban import KurbanShare
 from app.models.organization import Organization
 from app.models.user import User, UserRole
@@ -185,6 +185,28 @@ async def test_matcher_suggests_donor_and_campaign_and_approval_learns(db_sessio
     await db_session.flush()
     await analyse(db_session, again, matcher)
     assert again.suggestion["donor"]["id"] == str(new_donor.id) and again.suggestion["donor"]["confidence"] == 0.95
+
+
+async def test_history_and_popularity_alone_do_not_pick_a_campaign(db_session):
+    """A donor who gave for sheep, and sheep popular lately, must not turn an unclear note into sheep."""
+    org, admin, kurban, gazze, genel, ali, berna = await _bank_setup(db_session)
+    for _ in range(3):
+        db_session.add(Donation(organization_id=org.id, donor_id=ali.id, campaign_id=kurban.id, amount_cents=100_000,
+                                receipt_number=f"T-{uuid.uuid4().hex[:10]}", currency="TRY",
+                                status=DonationStatus.CONFIRMED,
+                                payment_method=PaymentMethod.BANK_TRANSFER,
+                                paid_at=datetime.now(timezone.utc) - timedelta(days=3)))
+    unclear = _tx(org, "Amir- ALİ GÜNDEM Aciklama- hayirli olsun")
+    written = _tx(org, "Amir- ALİ GÜNDEM Aciklama- gazze yemek")
+    db_session.add_all([unclear, written])
+    await db_session.flush()
+
+    matcher = Matcher(db_session, org.id)
+    await analyse(db_session, unclear, matcher)
+    await analyse(db_session, written, matcher)
+
+    assert unclear.suggestion["campaign"] is None
+    assert written.suggestion["campaign"]["id"] == str(gazze.id)
 
 
 class _FakeBank(BankConnector):
