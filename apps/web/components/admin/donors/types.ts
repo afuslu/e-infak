@@ -33,6 +33,8 @@ export interface DonorDonation {
   status: string; payment_method_label: string; paid_at: string; on_behalf_of: string | null; is_manual: boolean
   issued_by_name?: string | null; intent?: string | null
   removable?: boolean; movable?: boolean; bank_matched?: boolean
+  /** Paid by card on the site: cancelling the receipt does not refund the money. */
+  online?: boolean
 }
 
 export interface DonorPledge {

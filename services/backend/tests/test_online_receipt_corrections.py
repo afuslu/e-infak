@@ -157,3 +157,51 @@ async def test_online_list_shows_a_basket_as_one_row_and_moves_it_whole(db_sessi
     assert {item.donor_id for item in items} == {real.id} and order.donor_id == real.id
     assert {item.issued_by_id for item in items} == {admin.id}
     assert (real.total_donations, real.total_donated_cents) == (3, 2_500)
+
+
+async def test_card_receipt_is_cancelled_without_refund_basket_whole(db_session):
+    """STK PRO "Makbuz Sil": the card receipt (whole basket) is cancelled; the money stays at the bank, no refund."""
+    from app.models.audit_log import AuditLog
+    from app.models.donation import DonationStatus
+
+    org, admin, rep, campaign, payer, real = await _base(db_session)
+    order, attempt, items = await _basket_payment(db_session, org, payer, [
+        (campaign, 1_000, None, None), (campaign, 500, "Ali", None),
+    ])
+    await db_session.refresh(payer)
+    assert (payer.total_donations, payer.total_donated_cents) == (2, 1_500)
+
+    row = await crm.remove_receipt(_request(org), items[0].id, crm.CancelIn(reason="Banka panelinden iade edildi"),
+                                   db_session, admin)
+    assert row["transfer_id"] is None
+    for item in (*items, payer, order, campaign):
+        await db_session.refresh(item)
+    assert {item.status for item in items} == {DonationStatus.CANCELLED}
+    assert (payer.total_donations, payer.total_donated_cents) == (0, 0)
+    assert order.status == PaymentOrderStatus.PAID  # para iade edilmedi; sipariş ödenmiş kalır
+    log = (await db_session.execute(select(AuditLog).where(
+        AuditLog.organization_id == org.id, AuditLog.action == "makbuz_iptal"))).scalars().one()
+    assert log.details["online"] is True and log.details["lines"] == 2
+
+    with pytest.raises(HTTPException) as exc:  # ikinci kez iptal edilmez
+        await crm.remove_receipt(_request(org), items[1].id, crm.CancelIn(reason="Tekrar"), db_session, admin)
+    assert exc.value.status_code == 409
+
+
+async def test_card_receipt_cancel_is_refused_with_open_card_instruction_or_without_right(db_session):
+    org, admin, rep, campaign, payer, real = await _base(db_session)
+    order, donation = await _card_payment(db_session, org, campaign, payer)
+    assert crm._donation_row(donation, {})["removable"] is True
+
+    with pytest.raises(HTTPException) as exc:  # temsilcinin makbuz iptal yetkisi yok
+        await crm.remove_receipt(_request(org), donation.id, crm.CancelIn(reason="Deneme ödemesi"), db_session, rep)
+    assert exc.value.status_code == 403
+
+    db_session.add(Subscription(organization_id=org.id, donor_id=payer.id, campaign_id=campaign.id, amount_cents=100,
+                                currency="TRY", status="active", mode="card", day_of_month=1, card_ref="x",
+                                next_charge_date=datetime.now(timezone.utc), source_order_id=order.id,
+                                manage_token=uuid.uuid4().hex))
+    await db_session.flush()
+    with pytest.raises(HTTPException) as exc:
+        await crm.remove_receipt(_request(org), donation.id, crm.CancelIn(reason="Deneme ödemesi"), db_session, admin)
+    assert exc.value.status_code == 409

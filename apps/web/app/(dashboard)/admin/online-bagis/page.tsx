@@ -3,19 +3,20 @@
 /** STK PRO "Online Bağış": card donations from the virtual POS, refreshed every 60 seconds. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRightLeft, CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, ShoppingBasket, UserCog, UserRound } from 'lucide-react'
+import { ArrowRightLeft, Ban, CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, ShoppingBasket, UserCog, UserRound } from 'lucide-react'
 import { adminGet, adminSend, apiErrorMessage, can, formatMoney, useAdminAccess, whatsappUrl } from '../../../../lib/admin-access'
 import { Modal, toast } from '../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../components/admin/ListView'
 import { downloadReceiptPdf } from '../../../../components/admin/ManualReceiptForm'
 import { formatPhone } from '../../../../components/admin/donors/types'
-import { ChangeStaffDialog, MoveReceiptDialog } from '../../../../components/admin/donors/ReceiptActions'
+import { ChangeStaffDialog, MoveReceiptDialog, RemoveReceiptDialog } from '../../../../components/admin/donors/ReceiptActions'
 
 interface PosRow {
   id: string; receipt_number: string; receipt_seq: number | null; transaction_id: string | null; donor_id: string
   donor_name: string; donor_phone: string | null; amount_cents: number; currency: string; donor_message: string | null
   paid_at: string; status: string; source: string | null; campaign_title: string | null; on_behalf_of: string | null
   issued_by_id: string | null; issued_by_name: string | null; paid_by_name: string | null; movable?: boolean
+  removable?: boolean; online?: boolean; bank_matched?: boolean
   quantity?: number; intent?: string | null
   /** Items of the receipt (an online order's basket); the row itself sums them. */
   lines?: PosRow[]
@@ -46,6 +47,7 @@ export default function OnlineDonationsPage() {
   const [moving, setMoving] = useState<PosRow | null>(null)
   const [staffing, setStaffing] = useState<PosRow | null>(null)
   const [basket, setBasket] = useState<PosRow | null>(null)
+  const [removing, setRemoving] = useState<PosRow | null>(null)
   const [autoStaff, setAutoStaff] = useState<boolean | null>(null)
   const canFix = can(access, 'receipts.cancel')
   const canStaff = can(access, 'receipts.for_others')
@@ -231,7 +233,7 @@ export default function OnlineDonationsPage() {
                   onClick={() => window.open(wa, '_blank', 'noopener,noreferrer')}
                 />
               )}
-              {isBasket && <RowAction label="Sepeti göster" icon={ShoppingBasket} onClick={() => setBasket(r)} />}
+              <RowAction label="Sepeti göster" icon={ShoppingBasket} onClick={() => setBasket(r)} />
               {!isFailedOrPending && !isBasket && (
                 <RowAction label="Makbuz PDF" icon={FileDown} tone="success" onClick={() => downloadReceiptPdf(r.id, r.receipt_number).catch(() => toast.error('PDF indirilemedi'))} />
               )}
@@ -242,6 +244,9 @@ export default function OnlineDonationsPage() {
                 <RowAction label="Personel değiştir" icon={UserCog} onClick={() => setStaffing(r)} />
               )}
               <RowAction label="Bağışçı kartı" icon={UserRound} href={`/admin/bagiscilar/${r.donor_id}`} />
+              {r.status === 'confirmed' && r.removable && canFix && (
+                <RowAction label="Makbuzu iptal et (para iade edilmez)" icon={Ban} tone="danger" onClick={() => setRemoving(r)} />
+              )}
             </>
           )
         }}
@@ -263,7 +268,7 @@ export default function OnlineDonationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {(basket.lines || []).map((l) => (
+                {(basket.lines?.length ? basket.lines : [basket]).map((l) => (
                   <tr key={l.id}>
                     <td className="py-2 pe-3 font-semibold text-gray-800">
                       {l.campaign_title || '—'}
@@ -296,6 +301,10 @@ export default function OnlineDonationsPage() {
             </table>
           </div>
         </Modal>
+      )}
+      {removing && (
+        <RemoveReceiptDialog donation={removing} lineCount={removing.lines?.length || 1}
+          onClose={() => setRemoving(null)} onDone={() => load()} />
       )}
       {staffing && <ChangeStaffDialog donation={staffing} currentId={staffing.issued_by_id} onClose={() => setStaffing(null)} onDone={() => load()} />}
     </div>

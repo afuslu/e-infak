@@ -17,12 +17,15 @@ type ReceiptRef = Pick<DonorDonation, 'id' | 'receipt_number' | 'amount_cents' |
 
 const label = (d: ReceiptRef) => `#${d.receipt_number} · ${formatMoney(d.amount_cents, d.currency)}`
 
-export function RemoveReceiptDialog({ donation, onClose, onDone }: {
-  donation: DonorDonation; onClose: () => void; onDone: () => void
+export function RemoveReceiptDialog({ donation, lineCount = 1, onClose, onDone }: {
+  donation: ReceiptRef & Pick<DonorDonation, 'bank_matched' | 'online'>
+  /** Items in the online order's basket; all of them are cancelled together. */
+  lineCount?: number
+  onClose: () => void; onDone: () => void
 }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const title = donation.bank_matched ? 'Makbuz ve Eşleştirme Sil' : 'Makbuzu Sil'
+  const title = donation.online ? 'Makbuzu İptal Et' : donation.bank_matched ? 'Makbuz ve Eşleştirme Sil' : 'Makbuzu Sil'
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,7 +48,9 @@ export function RemoveReceiptDialog({ donation, onClose, onDone }: {
       <form onSubmit={submit} className="space-y-4">
         <p className="text-[13px] text-gray-600">
           Makbuz iptal edilir, tutar toplamlardan düşer.
-          {donation.bank_matched
+          {donation.online
+            ? ` Kartla alınan para iade edilmez, bankada kalır. Parayı bağışçıya geri göndermek için İade kullanın.${lineCount > 1 ? ` Sepetteki ${lineCount} kalemin hepsi iptal olur.` : ''}`
+            : donation.bank_matched
             ? ' Banka hareketi “Eşleşmedi” durumuna döner; Banka Hareketleri\'nden doğru bağışçıya yeniden makbuz ekleyebilirsiniz. Havale birden çok kaleme bölündüyse hepsi iptal olur.'
             : ' Bu makbuza bağlı banka hareketi yok. Makbuz yalnızca yanlış karttaysa silmek yerine “Başka karta taşı” kullanın.'}
         </p>

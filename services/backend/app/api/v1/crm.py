@@ -927,7 +927,10 @@ def _donation_row(d: Donation, names: dict) -> dict:
         "receipt_group": (d.payment_details or {}).get("receipt_group"),
         "is_manual": d.payment_provider in OFFLINE_PROVIDERS,
         # May be cancelled with POST /donations/{id}/remove; staff receipts can also move to another card.
-        "removable": is_staff_receipt(d) and d.status in (DonationStatus.CONFIRMED, DonationStatus.PENDING),
+        # Paid by card on the site: cancelling it does not refund the money (see remove_receipt).
+        "online": not is_staff_receipt(d),
+        "removable": d.status == DonationStatus.CONFIRMED or (
+            is_staff_receipt(d) and d.status == DonationStatus.PENDING),
         "movable": is_staff_receipt(d) or d.status == DonationStatus.CONFIRMED,
         "bank_matched": bool((d.payment_details or {}).get("bank_transaction_id")),
         "source": d.payment_provider,
@@ -1661,7 +1664,8 @@ async def _refresh_donation_dates(db: AsyncSession, donor: Donor) -> None:
             Donation.donor_id == donor.id, Donation.status == DonationStatus.CONFIRMED))).one()
 
 
-async def _cancel_receipt(db: AsyncSession, org_id: UUID, donation: Donation, reason: str, user: User) -> None:
+async def _cancel_receipt(db: AsyncSession, org_id: UUID, donation: Donation, reason: str, user: User,
+                          *, online: bool = False) -> None:
     """Cancel the whole receipt, undoing its side effects; the caller commits."""
     from sqlalchemy import update
 
@@ -1693,6 +1697,7 @@ async def _cancel_receipt(db: AsyncSession, org_id: UUID, donation: Donation, re
     _audit(db, org_id, user, "makbuz_iptal", {
         "donation_id": str(donation.id), "receipt_number": donation.receipt_number, "reason": reason,
         "donor_id": str(donation.donor_id), "lines": len(lines), **undone,
+        **({"online": True, "iade_yapilmadi": True} if online else {}),
     })
 
 
@@ -1741,6 +1746,25 @@ async def _staff_receipt(db: AsyncSession, org_id: UUID, donation_id: UUID, user
     return donation
 
 
+async def _online_orders(db: AsyncSession, org_id: UUID, lines: list[Donation], *, lock: bool = False) -> list:
+    """The paid card orders behind an online receipt's items; 409 when a card standing order was opened from them.
+
+    A card instruction keeps charging the order's card; the receipt cannot leave (move or cancel) while it is open.
+    """
+    from app.models.payment import PaymentOrder, PaymentOrderItem
+    from app.models.subscription import Subscription
+
+    item_ids = [line.payment_order_item_id for line in lines if line.payment_order_item_id]
+    order_ids = set((await db.execute(select(PaymentOrderItem.order_id).where(
+        PaymentOrderItem.id.in_(item_ids)))).scalars()) if item_ids else set()
+    if order_ids and (await db.execute(select(Subscription.id).where(
+            Subscription.source_order_id.in_(order_ids), Subscription.card_ref.isnot(None),
+            Subscription.status.in_(("active", "paused"))).limit(1))).first():
+        raise HTTPException(status_code=409, detail="Bu ödemeden kartlı düzenli bağış talimatı açıldı; önce talimatı iptal edin")
+    query = select(PaymentOrder).where(PaymentOrder.id.in_(order_ids), PaymentOrder.organization_id == org_id)
+    return list((await db.execute(query.with_for_update() if lock else query)).scalars())
+
+
 async def _matched_transfer(db: AsyncSession, org_id: UUID, donation: Donation):
     """The bank transfer this receipt was made from, when it is still matched."""
     from app.models.automation import BankTransaction, ReconciliationStatus
@@ -1757,21 +1781,28 @@ async def _matched_transfer(db: AsyncSession, org_id: UUID, donation: Donation):
 @router.post("/donations/{donation_id}/remove")
 async def remove_receipt(request: Request, donation_id: UUID, payload: CancelIn, db: AsyncSession = Depends(get_db),
                          current_user: User = Depends(get_current_user)):
-    """"Makbuz ve Eşleştirme Sil": makbuz iptal edilir, bağlı banka hareketi yeniden eşleşme bekler."""
+    """"Makbuz ve Eşleştirme Sil": makbuz iptal edilir, bağlı banka hareketi yeniden eşleşme bekler.
+
+    Online (kartla ödenmiş) makbuz da iptal edilir, para iade EDİLMEZ: bankada kalır. İade bankanın panelinden
+    yapıldığında, deneme ödemesinde ya da itirazda makbuzu düşürmenin yolu budur; karta geri ödeme İade'dir.
+    """
     from app.banking.matching import Matcher, analyse, unmatch
     from app.models.automation import BankAccount
 
     org_id = _org_id(request)
     ensure_capability(current_user, "receipts.cancel", "Makbuz iptal yetkiniz yok")
     donation = await _staff_receipt(db, org_id, donation_id, current_user)
-    if not is_staff_receipt(donation):
-        raise HTTPException(status_code=409, detail="Online ödemeler silinemez; iade işlemi kullanılmalıdır")
-    if donation.status not in (DonationStatus.CONFIRMED, DonationStatus.PENDING):
-        raise HTTPException(status_code=409, detail="Makbuz zaten iptal edilmiş")
+    online = not is_staff_receipt(donation)
+    allowed = (DonationStatus.CONFIRMED,) if online else (DonationStatus.CONFIRMED, DonationStatus.PENDING)
+    if donation.status not in allowed:
+        raise HTTPException(status_code=409, detail="Makbuz zaten iptal edilmiş" if donation.status in (
+            DonationStatus.CANCELLED, DonationStatus.REFUNDED) else "Yalnız başarılı online ödemenin makbuzu iptal edilir")
     reason = sanitize_public_text(payload.reason)
-    transfer = await _matched_transfer(db, org_id, donation)
+    if online:
+        await _online_orders(db, org_id, await _receipt_lines(db, org_id, donation))
+    transfer = None if online else await _matched_transfer(db, org_id, donation)
     if transfer is None:
-        await _cancel_receipt(db, org_id, donation, reason, current_user)
+        await _cancel_receipt(db, org_id, donation, reason, current_user, online=online)
     else:
         ensure_capability(current_user, "bank.unmatch", "Banka eşleştirmesini kaldırma yetkiniz yok")
         try:
@@ -1787,7 +1818,20 @@ async def remove_receipt(request: Request, donation_id: UUID, payload: CancelIn,
             "receipts": [d.receipt_number for d in cancelled], "reason": reason,
         })
     await db.commit()
-    return {**_donation_row(donation, await _staff_names(db, org_id)), "transfer_id": str(transfer.id) if transfer else None}
+    result = {**_donation_row(donation, await _staff_names(db, org_id)), "transfer_id": str(transfer.id) if transfer else None}
+    if online:
+        # Kartla alınmış paranın makbuzu düştü; yöneticiler haberdar olur. Bildirim hatası iptali geri almaz.
+        try:
+            from app.services import staff_notify
+
+            await staff_notify.notify_receipt_cancelled(db, org_id, donation, current_user, reason)
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001
+            await db.rollback()
+            import logging
+
+            logging.getLogger(__name__).warning("Receipt cancel notification failed for %s: %s", donation_id, exc)
+    return result
 
 
 class MoveReceiptIn(BaseModel):
@@ -1803,9 +1847,8 @@ async def move_receipt(request: Request, donation_id: UUID, payload: MoveReceipt
     from app.models.kurban import KurbanShare
     from app.models.membership import MemberDue
     from app.models.orphan import OrphanSponsorship
-    from app.models.payment import PaymentOrder, PaymentOrderItem
+    from app.models.payment import PaymentOrderItem
     from app.models.sponsorship import PledgeInstallment, WellShare
-    from app.models.subscription import Subscription
 
     org_id = _org_id(request)
     ensure_capability(current_user, "receipts.cancel", "Makbuz taşıma yetkiniz yok")
@@ -1828,17 +1871,7 @@ async def move_receipt(request: Request, donation_id: UUID, payload: MoveReceipt
         if (await db.execute(select(model.id).where(model.donation_id.in_(ids)).limit(1))).first():
             raise HTTPException(status_code=409, detail="Makbuz bir taksit veya aidata bağlı; tek başına taşınamaz, kartları birleştirin")
 
-    orders = []
-    if online:
-        item_ids = [line.payment_order_item_id for line in lines if line.payment_order_item_id]
-        order_ids = set((await db.execute(select(PaymentOrderItem.order_id).where(
-            PaymentOrderItem.id.in_(item_ids)))).scalars()) if item_ids else set()
-        if order_ids and (await db.execute(select(Subscription.id).where(
-                Subscription.source_order_id.in_(order_ids), Subscription.card_ref.isnot(None),
-                Subscription.status.in_(("active", "paused"))).limit(1))).first():
-            raise HTTPException(status_code=409, detail="Bu ödemeden kartlı düzenli bağış talimatı açıldı; önce talimatı iptal edin")
-        orders = list((await db.execute(select(PaymentOrder).where(
-            PaymentOrder.id.in_(order_ids), PaymentOrder.organization_id == org_id).with_for_update())).scalars())
+    orders = await _online_orders(db, org_id, lines, lock=True) if online else []
 
     old_name = source.full_name
     shares = (await db.execute(select(KurbanShare).where(KurbanShare.donation_id.in_(ids)))).scalars().all()
