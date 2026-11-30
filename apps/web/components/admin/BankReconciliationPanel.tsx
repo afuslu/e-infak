@@ -12,6 +12,7 @@ import {
 } from '../../lib/admin-access'
 import { Notice, ghostButton, inputClass, primaryButton } from './FormKit'
 import { ExportButtons, PageHeader, StatCard, TBody, THead, Table, Td, Th, Tr, confirmDialog } from './ui'
+import { foldTr } from '../../lib/search'
 
 interface BankTransaction {
   id: string
@@ -138,13 +139,13 @@ export function BankReconciliationPanel({ onBackToTransfers }: { onBackToTransfe
   }, [filterStatus])
 
   const filteredTransactions = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = foldTr(search.trim())
     if (!q) return transactions
     return transactions.filter(
       (t) =>
-        (t.sender_name || '').toLowerCase().includes(q) ||
-        (t.description || '').toLowerCase().includes(q) ||
-        (t.external_id || '').toLowerCase().includes(q),
+        foldTr(t.sender_name).includes(q) ||
+        foldTr(t.description).includes(q) ||
+        foldTr(t.external_id).includes(q),
     )
   }, [transactions, search])
 

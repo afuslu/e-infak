@@ -7,6 +7,7 @@ import { Label, Notice, TextInput, ghostButton, inputClass, primaryButton } from
 import { ImageField } from '../../../../components/admin/ImageField'
 import { TranslationEditor, type Translations } from '../../../../components/admin/TranslationEditor'
 import { PageHeader, confirmDialog } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface GalleryItem {
   id: string
@@ -125,11 +126,11 @@ export default function AdminGalleryPage() {
   }
 
   const albums = Array.from(new Set(items.map((i) => i.album?.trim()).filter((a): a is string => !!a))).sort((a, b) => a.localeCompare(b, 'tr'))
-  const q = query.trim().toLocaleLowerCase('tr')
+  const q = foldTr(query.trim())
   const visible = items.filter((i) => {
     if (filter !== 'all' && i.kind !== filter) return false
     if (albumFilter && (i.album || '') !== albumFilter) return false
-    return !q || `${i.title} ${i.album || ''}`.toLocaleLowerCase('tr').includes(q)
+    return !q || foldTr(`${i.title} ${i.album || ''}`).includes(q)
   })
 
   return (

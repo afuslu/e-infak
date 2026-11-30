@@ -8,6 +8,7 @@ import { adminGet, apiErrorMessage } from '../../../../../lib/admin-access'
 import { toast } from '../../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../../components/admin/ListView'
 import { CAMPAIGN_TYPE_LABEL } from '../../../../../components/admin/campaigns/CampaignEditor'
+import { foldTr } from '../../../../../lib/search'
 
 interface PageRow {
   id: string; title: string; display_name: string; slug: string; campaign_type: string; status: string
@@ -24,9 +25,9 @@ export default function CampaignPagesPage() {
     adminGet<PageRow[]>('/campaign-pages').then((r) => setRows(r.data)).catch((err) => toast.error(apiErrorMessage(err, 'Yüklenemedi'))).finally(() => setLoading(false))
   }, [])
   const filtered = useMemo(() => rows.filter((r) => {
-    const q = filters.title.toLocaleLowerCase('tr')
+    const q = foldTr(filters.title)
     const day = r.updated_at.slice(0, 10)
-    return (!q || r.title.toLocaleLowerCase('tr').includes(q) || r.slug.includes(q))
+    return (!q || foldTr(r.title).includes(q) || r.slug.includes(q))
       && (!filters.page || String(r.has_page) === filters.page)
       && (!filters.from || day >= filters.from) && (!filters.to || day <= filters.to)
   }), [rows, filters])

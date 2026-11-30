@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import declarative_base
 from app.core.config import settings
+from app.core import search_fold  # noqa: F401  Turkish-aware ILIKE for every query
 
 # Create async engine
 engine = create_async_engine(

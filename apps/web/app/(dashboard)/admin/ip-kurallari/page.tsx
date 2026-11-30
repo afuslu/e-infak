@@ -7,6 +7,7 @@ import { adminGet, adminSend, apiErrorMessage } from '../../../../lib/admin-acce
 import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { AppPageHeader, GlobalStatCard } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
 import { EmptyState, TBody, THead, Table, Tabs, Td, Th, Tr, confirmDialog, toast } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 type Kind = 'allow' | 'block'
 interface Rule {
@@ -81,10 +82,10 @@ export default function IpRulesPage() {
   const rows = kind === 'allow' ? allowRows : blockRows
 
   const filteredRows = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = foldTr(query.trim())
     if (!q) return rows
     return rows.filter((r) =>
-      `${r.network} ${r.note || ''} ${r.user_name || ''} ${r.created_by || ''}`.toLowerCase().includes(q),
+      foldTr(`${r.network} ${r.note || ''} ${r.user_name || ''} ${r.created_by || ''}`).includes(q),
     )
   }, [rows, query])
 

@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Printer, RefreshCw, Search, TrendingDo
 import { Card } from '@e-infak/ui'
 import { adminGet, apiErrorMessage, downloadFile, formatMoney, hasFeature, useAdminAccess } from '../../../../lib/admin-access'
 import { ExportButtons, Modal, PageHeader, StatCard, type StatCardDetail, TBody, THead, Table, Td, Th, Tr } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 type ReportKey = 'monthly' | 'daily' | 'yearly' | 'campaigns' | 'staff' | 'donors' | 'recurring' | 'channels' | 'sources' | 'types' | 'bank' | 'wells'
 
@@ -396,8 +397,8 @@ function SortableReportTable({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const base = q ? rows.filter((r) => r.searchText.toLowerCase().includes(q)) : rows
+    const q = foldTr(query.trim())
+    const base = q ? rows.filter((r) => foldTr(r.searchText).includes(q)) : rows
     if (!sortBy) return base
     return [...base].sort((a, b) => {
       const av = a.sortValues[sortBy] ?? 0

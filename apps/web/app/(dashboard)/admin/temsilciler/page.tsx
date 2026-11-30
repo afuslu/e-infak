@@ -7,6 +7,7 @@ import { Users2 } from 'lucide-react'
 import { adminGet, apiErrorMessage, formatMoney } from '../../../../lib/admin-access'
 import { toast } from '../../../../components/admin/ui'
 import { type ListColumn, ListView, usePageSize } from '../../../../components/admin/ListView'
+import { foldTr } from '../../../../lib/search'
 
 interface Rep { id: string; name: string; email: string; is_active: boolean; donor_count: number; total_donated_cents: number }
 
@@ -17,7 +18,7 @@ export default function RepresentativesPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = usePageSize('representatives', 25)
   useEffect(() => { adminGet<Rep[]>('/representatives').then((r) => setRows(r.data)).catch((err) => toast.error(apiErrorMessage(err, 'Yüklenemedi'))).finally(() => setLoading(false)) }, [])
-  const filtered = useMemo(() => rows.filter((r) => (!filters.name || r.name.toLocaleLowerCase('tr').includes(filters.name.toLocaleLowerCase('tr')))
+  const filtered = useMemo(() => rows.filter((r) => (!filters.name || foldTr(r.name).includes(foldTr(filters.name)))
     && (!filters.status || String(r.is_active) === filters.status)), [rows, filters])
   const columns: ListColumn<Rep>[] = [
     { key: 'name', header: 'Temsilci', filter: { type: 'text', param: 'name' }, render: (r) => <span className="font-bold text-gray-900">{r.name}</span> },

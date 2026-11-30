@@ -7,6 +7,7 @@ import { adminGet, adminSend, apiErrorMessage } from '../../../../../lib/admin-a
 import { Label, inputClass } from '../../../../../components/admin/FormKit'
 import { Modal, confirmDialog, toast } from '../../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../../components/admin/ListView'
+import { foldTr } from '../../../../../lib/search'
 
 interface Tab {
   id: string; name: string; slug: string; parent_id: string | null; parent_name: string | null; is_active: boolean
@@ -37,7 +38,7 @@ export default function CampaignTabsPage() {
   useEffect(() => { load() }, [load])
 
   const filtered = useMemo(() => tabs.filter((t) =>
-    (!filters.name || t.name.toLocaleLowerCase('tr').includes(filters.name.toLocaleLowerCase('tr')))
+    (!filters.name || foldTr(t.name).includes(foldTr(filters.name)))
     && (!filters.parent || (filters.parent === 'root' ? !t.parent_id : t.parent_id === filters.parent))
     && (!filters.active || String(t.is_active) === filters.active)), [tabs, filters])
   const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { getBankLogoOrIcon } from './hesapGorunum';
+import { foldTr } from '../../../lib/search'
 
 interface BankField {
   key: string;
@@ -674,15 +675,15 @@ export const BankaEntegrasyonPanel: React.FC<BankaEntegrasyonPanelProps> = ({ on
               </div>
 
               {(() => {
-                const needle = ruleSearch.trim().toLocaleLowerCase('tr-TR');
+                const needle = foldTr(ruleSearch.trim());
                 const visibleKw =
                   ruleKindFilter === 'sender'
                     ? []
                     : rules.filter(
                         (r) =>
                           !needle ||
-                          r.pattern.toLocaleLowerCase('tr-TR').includes(needle) ||
-                          (r.campaign_title || '').toLocaleLowerCase('tr-TR').includes(needle),
+                          foldTr(r.pattern).includes(needle) ||
+                          foldTr(r.campaign_title).includes(needle),
                       );
                 const visibleSn =
                   ruleKindFilter === 'keyword'
@@ -690,8 +691,8 @@ export const BankaEntegrasyonPanel: React.FC<BankaEntegrasyonPanelProps> = ({ on
                     : senderRules.filter(
                         (r) =>
                           !needle ||
-                          r.pattern.toLocaleLowerCase('tr-TR').includes(needle) ||
-                          (r.donor_name || '').toLocaleLowerCase('tr-TR').includes(needle),
+                          foldTr(r.pattern).includes(needle) ||
+                          foldTr(r.donor_name).includes(needle),
                       );
                 return (
                   <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">

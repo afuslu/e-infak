@@ -24,6 +24,7 @@ import { adminApiBase, adminAuthHeaders, adminGet, adminSend, apiErrorMessage, f
 import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { ExportButtons, Modal, TBody, THead, Table, Tabs, Td, Th, Tr, WhatsAppIcon, confirmDialog, toast } from '../../../../components/admin/ui'
 import { AppPageHeader, GlobalStatCard, MuhasebeStatModal, ResponsiveDataToolbar } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
+import { foldTr } from '../../../../lib/search'
 
 type Degree = 'critical' | 'high' | 'medium' | 'low'
 type Review = 'applied' | 'inspecting' | 'approved' | 'rejected'
@@ -386,10 +387,10 @@ function SocialAidAndKumanyaInner() {
   }, [packages])
 
   const filteredDistributions = useMemo(() => {
-    const query = distQuery.trim().toLowerCase()
+    const query = foldTr(distQuery.trim())
     if (!query) return distributions
     return distributions.filter((d) =>
-      `${d.recipient_name || ''} ${d.recipient_phone || ''} ${d.recipient_address || ''} ${d.package_name}`.toLowerCase().includes(query),
+      foldTr(`${d.recipient_name || ''} ${d.recipient_phone || ''} ${d.recipient_address || ''} ${d.package_name}`).includes(query),
     )
   }, [distributions, distQuery])
 
@@ -875,8 +876,8 @@ function SocialAidAndKumanyaInner() {
               .filter((p) => {
                 if (pkgFilter === 'active' && !p.is_active) return false
                 if (pkgFilter === 'deficit' && p.planned <= p.stock) return false
-                const q = pkgQuery.trim().toLowerCase()
-                if (q && !`${p.name} ${p.contents || ''}`.toLowerCase().includes(q)) return false
+                const q = foldTr(pkgQuery.trim())
+                if (q && !foldTr(`${p.name} ${p.contents || ''}`).includes(q)) return false
                 return true
               })
               .map((p) => {

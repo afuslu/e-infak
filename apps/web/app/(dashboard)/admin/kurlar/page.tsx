@@ -7,6 +7,7 @@ import { adminGet, adminSend, apiErrorMessage, useAdminAccess, can } from '../..
 import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { AppPageHeader, GlobalStatCard } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
 import { EmptyState, TBody, THead, Table, Td, Th, Tr, toast } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface Rates {
   currencies: { code: string; name: string; rate: number; fetched_at: string }[]
@@ -67,9 +68,9 @@ export default function RatesPage() {
 
   const filteredCurrencies = useMemo(() => {
     const list = rates?.currencies || []
-    const q = query.trim().toLowerCase()
+    const q = foldTr(query.trim())
     if (!q) return list
-    return list.filter((c) => `${c.code} ${c.name}`.toLowerCase().includes(q))
+    return list.filter((c) => foldTr(`${c.code} ${c.name}`).includes(q))
   }, [rates, query])
 
   const unitOptions = useMemo(() => {

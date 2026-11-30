@@ -7,6 +7,7 @@ import { adminGet, adminSend, apiErrorMessage } from '../../../../lib/admin-acce
 import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { Modal, confirmDialog, toast } from '../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../components/admin/ListView'
+import { foldTr } from '../../../../lib/search'
 
 interface Template { id: string; name: string; subject: string; body: string; is_active: boolean; updated_at: string }
 
@@ -22,7 +23,7 @@ export default function MailTemplatesPage() {
     try { setRows((await adminGet<Template[]>('/mail/templates')).data) } catch (err) { toast.error(apiErrorMessage(err, 'Şablonlar yüklenemedi')) } finally { setLoading(false) }
   }, [])
   useEffect(() => { load() }, [load])
-  const filtered = rows.filter((t) => !filters.name || `${t.name} ${t.subject}`.toLocaleLowerCase('tr').includes(filters.name.toLocaleLowerCase('tr')))
+  const filtered = rows.filter((t) => !filters.name || foldTr(`${t.name} ${t.subject}`).includes(foldTr(filters.name)))
   const columns: ListColumn<Template>[] = [
     { key: 'name', header: 'Şablon Adı', filter: { type: 'text', param: 'name' }, render: (t) => <span className="font-bold text-gray-900">{t.name}</span> },
     { key: 'subject', header: 'Konu', render: (t) => t.subject },

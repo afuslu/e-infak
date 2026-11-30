@@ -28,6 +28,7 @@ import { Button, Card, Input } from '@e-infak/ui'
 import { adminGet, adminSend, apiErrorMessage, useAdminAccess, can } from '../../../../lib/admin-access'
 import { Label, TextArea, TextInput, inputClass } from '../../../../components/admin/FormKit'
 import { ExportButtons, Modal, PageHeader, StatCard, confirmDialog, toast } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface TaskComment {
   id: string
@@ -476,15 +477,15 @@ export default function TasksPage() {
   }
 
   const filteredTasks = useMemo(() => {
-    const term = search.trim().toLowerCase()
+    const term = foldTr(search.trim())
     if (!term) return tasks
     return tasks.filter(
       (t) =>
-        t.title.toLowerCase().includes(term) ||
-        (t.description || '').toLowerCase().includes(term) ||
-        (t.category || '').toLowerCase().includes(term) ||
-        (t.assigned_to_name || '').toLowerCase().includes(term) ||
-        (t.donor_name || '').toLowerCase().includes(term),
+        foldTr(t.title).includes(term) ||
+        foldTr(t.description).includes(term) ||
+        foldTr(t.category).includes(term) ||
+        foldTr(t.assigned_to_name).includes(term) ||
+        foldTr(t.donor_name).includes(term),
     )
   }, [tasks, search])
 

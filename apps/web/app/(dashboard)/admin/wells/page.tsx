@@ -9,6 +9,7 @@ import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { DonorPicker, type PickedDonor } from '../../../../components/admin/DonorPicker'
 import { ExportButtons, Modal, Tabs, confirmDialog, toast } from '../../../../components/admin/ui'
 import { AppPageHeader, GlobalStatCard, MuhasebeStatModal, ResponsiveDataToolbar } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
+import { foldTr } from '../../../../lib/search'
 
 interface Well {
   id: string
@@ -113,12 +114,12 @@ export default function WellsPage() {
   )
 
   const filteredWells = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = foldTr(query.trim())
     return wells.filter((w) => {
       if (statusFilter && w.status !== statusFilter) return false
       if (countryFilter && w.country !== countryFilter) return false
       if (modelFilter && w.funding_model !== modelFilter) return false
-      if (q && !`${w.name} ${w.location_name} ${w.country || ''}`.toLowerCase().includes(q)) return false
+      if (q && !foldTr(`${w.name} ${w.location_name} ${w.country || ''}`).includes(q)) return false
       return true
     })
   }, [wells, statusFilter, countryFilter, modelFilter, query])

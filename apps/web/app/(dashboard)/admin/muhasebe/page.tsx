@@ -68,6 +68,7 @@ import {
   type HesapGorunumTercihleri,
   type HesapTuru,
 } from '@/components/admin/muhasebe/hesapGorunum';
+import { foldTr } from '../../../../lib/search'
 const GelenHavalelerTab = dynamic(
   () => import('@/components/admin/muhasebe/GelenHavalelerTab').then((m) => m.GelenHavalelerTab),
   { ssr: false, loading: () => <div className="p-8 text-center text-sm text-slate-500">Gelen havaleler yükleniyor...</div> },
@@ -2384,7 +2385,7 @@ function OnMuhasebeInner() {
       .reduce((sum, b) => sum + Number(b.balance_cents || 0), 0);
     const toplamVarlikCents = toplamKasaCents + toplamBankaCents;
 
-    const q = kbFilters.search.trim().toLowerCase();
+    const q = foldTr(kbFilters.search.trim());
     const minCents = kbFilters.minTutar ? Math.round(Number(kbFilters.minTutar) * 100) : null;
     const maxCents = kbFilters.maxTutar ? Math.round(Number(kbFilters.maxTutar) * 100) : null;
 
@@ -2395,7 +2396,7 @@ function OnMuhasebeInner() {
         if (kbFilters.durum === 'pasif' && k.is_active) return false;
         if (minCents !== null && !Number.isNaN(minCents) && k.balance_cents < minCents) return false;
         if (maxCents !== null && !Number.isNaN(maxCents) && k.balance_cents > maxCents) return false;
-        if (q && !`${k.name || ''}`.toLowerCase().includes(q)) return false;
+        if (q && !foldTr(`${k.name || ''}`).includes(q)) return false;
         return true;
       })
       .sort((a, b) => {
@@ -2413,7 +2414,7 @@ function OnMuhasebeInner() {
         if (kbFilters.durum === 'pasif' && b.is_active) return false;
         if (minCents !== null && !Number.isNaN(minCents) && b.balance_cents < minCents) return false;
         if (maxCents !== null && !Number.isNaN(maxCents) && b.balance_cents > maxCents) return false;
-        if (q && !`${b.name || ''} ${b.bank_name || ''} ${b.iban || ''}`.toLowerCase().includes(q)) return false;
+        if (q && !foldTr(`${b.name || ''} ${b.bank_name || ''} ${b.iban || ''}`).includes(q)) return false;
         return true;
       })
       .sort((a, b) => {

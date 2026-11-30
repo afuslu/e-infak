@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Check, Link2, Plus, Trash2, Upload } from 'lucide-react'
 import { adminGet, adminSend, apiErrorMessage } from '../../../../lib/admin-access'
 import { Modal, toast } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface Redirect { from: string; to: string }
 
@@ -20,7 +21,7 @@ export default function RedirectsPage() {
       .catch((err) => toast.error(apiErrorMessage(err, 'Yönlendirmeler yüklenemedi')))
   }, [])
   const dirty = JSON.stringify(rows) !== JSON.stringify(saved)
-  const shown = useMemo(() => rows.map((r, i) => [r, i] as const).filter(([r]) => !q || `${r.from} ${r.to}`.toLowerCase().includes(q.toLowerCase())), [rows, q])
+  const shown = useMemo(() => rows.map((r, i) => [r, i] as const).filter(([r]) => !q || foldTr(`${r.from} ${r.to}`).includes(foldTr(q))), [rows, q])
   const set = (i: number, key: keyof Redirect, value: string) => setRows((list) => list.map((r, j) => (j === i ? { ...r, [key]: value } : r)))
   const save = async () => {
     setBusy(true)

@@ -21,6 +21,7 @@ import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { DonorPicker, type PickedDonor } from '../../../../components/admin/DonorPicker'
 import { ExportButtons, Modal, TBody, THead, Table, Tabs, Td, Th, Tr, WhatsAppIcon, confirmDialog, toast } from '../../../../components/admin/ui'
 import { AppPageHeader, GlobalStatCard, MuhasebeStatModal, ResponsiveDataToolbar } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
+import { foldTr } from '../../../../lib/search'
 
 function calcAge(birthDate: string | null): number | null {
   if (!birthDate) return null
@@ -825,11 +826,11 @@ function PledgesTab({ canEdit, refreshTick, presetBeneficiary, onChanged, onClea
   }, [presetBeneficiary])
 
   const filteredRows = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = foldTr(query.trim())
     if (!q) return rows
     return rows.filter((p) =>
       [p.donor_name, p.donor_phone, p.beneficiary_name, p.title, p.campaign_title]
-        .some((v) => v?.toLowerCase().includes(q)),
+        .some((v) => foldTr(v).includes(q)),
     )
   }, [rows, query])
 

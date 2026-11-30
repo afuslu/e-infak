@@ -23,6 +23,7 @@ import { adminGet, adminSend, apiErrorMessage, useAdminAccess, whatsappUrl, type
 import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { AppPageHeader, GlobalStatCard } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
 import { EmptyState, ExportButtons, Modal, TBody, THead, Table, Tabs, Td, Th, Tr, WhatsAppIcon, confirmDialog, toast } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface StaffUser {
   id: string
@@ -274,7 +275,7 @@ function UsersTab({
   }
 
   const filteredUsers = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = foldTr(query.trim())
     return users.filter((u) => {
       if (statusFilter === 'active' && !u.is_active) return false
       if (statusFilter === 'inactive' && u.is_active) return false
@@ -1087,10 +1088,10 @@ function RolesTab({
   }
 
   const filteredCatalog = useMemo(() => {
-    const q = capQuery.trim().toLowerCase()
+    const q = foldTr(capQuery.trim())
     if (!q) return catalog
     return catalog.filter(
-      (g) => g.label.toLowerCase().includes(q) || g.capabilities.some((c) => c.label.toLowerCase().includes(q)),
+      (g) => foldTr(g.label).includes(q) || g.capabilities.some((c) => foldTr(c.label).includes(q)),
     )
   }, [catalog, capQuery])
 

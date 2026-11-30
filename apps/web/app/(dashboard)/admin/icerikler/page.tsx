@@ -9,6 +9,7 @@ import {
 import { ImageField } from '../../../../components/admin/ImageField'
 import { TranslationEditor, type Translations } from '../../../../components/admin/TranslationEditor'
 import { PageHeader, confirmDialog } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface Post {
   id: string
@@ -167,12 +168,12 @@ export default function AdminContentPage() {
     }
   }
 
-  const q = query.trim().toLocaleLowerCase('tr')
+  const q = foldTr(query.trim())
   const visible = posts.filter((p) => {
     if (filter && p.kind !== filter) return false
     if (statusFilter === 'active' && !p.is_active) return false
     if (statusFilter === 'draft' && p.is_active) return false
-    return !q || `${p.title} ${p.summary || ''} ${p.slug || ''}`.toLocaleLowerCase('tr').includes(q)
+    return !q || foldTr(`${p.title} ${p.summary || ''} ${p.slug || ''}`).includes(q)
   })
   const wordCount = form.body.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).filter(Boolean).length
   const readMins = Math.max(1, Math.ceil(wordCount / 200))

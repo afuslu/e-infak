@@ -41,6 +41,7 @@ import { TranslationEditor, type Translations } from '../../../../components/adm
 import { GlobalStatCard, MuhasebeStatModal, type MuhasebeStatModalProps } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
 import { adminGet, adminSend, apiErrorMessage, v1Get } from '../../../../lib/admin-access'
 import { CATEGORY_ICON_OPTIONS, resolveCategoryIcon } from '../../../../lib/donation-category-icons'
+import { foldTr } from '../../../../lib/search'
 
 interface DonationCategory {
   id: string
@@ -421,7 +422,7 @@ export default function AdminDonationCategoriesPage() {
   }
 
   const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase()
+    const term = foldTr(q.trim())
     return categories.filter((c) => {
       if (statusFilter === 'active' && !c.is_active) return false
       if (statusFilter === 'inactive' && c.is_active) return false
@@ -429,9 +430,9 @@ export default function AdminDonationCategoriesPage() {
       if (linkFilter === 'unlinked' && Boolean(c.campaign_id)) return false
       if (!term) return true
       return (
-        c.title.toLowerCase().includes(term) ||
-        c.description.toLowerCase().includes(term) ||
-        (c.campaign_title || '').toLowerCase().includes(term)
+        foldTr(c.title).includes(term) ||
+        foldTr(c.description).includes(term) ||
+        foldTr(c.campaign_title).includes(term)
       )
     })
   }, [categories, q, statusFilter, linkFilter])

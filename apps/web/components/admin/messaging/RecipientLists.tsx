@@ -10,6 +10,7 @@ import { Modal, confirmDialog, toast } from '../ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../ListView'
 import { formatPhone } from '../donors/types'
 import { MailComposer } from './MailComposer'
+import { foldTr } from '../../../lib/search'
 
 export interface RecipientList { id: string; channel: 'sms' | 'mail'; name: string; description: string | null; member_count: number; created_by: string | null; created_at: string; updated_at: string }
 
@@ -30,7 +31,7 @@ export function RecipientListsPage({ channel }: { channel: 'sms' | 'mail' }) {
   }, [channel])
   useEffect(() => { load() }, [load])
 
-  const filtered = lists.filter((l) => !filters.name || l.name.toLocaleLowerCase('tr').includes(filters.name.toLocaleLowerCase('tr')))
+  const filtered = lists.filter((l) => !filters.name || foldTr(l.name).includes(foldTr(filters.name)))
   const columns: ListColumn<RecipientList>[] = [
     { key: 'name', header: 'Liste Adı', filter: { type: 'text', param: 'name' }, render: (l) => <span className="font-bold text-gray-900">{l.name}</span> },
     { key: 'desc', header: 'Açıklama', render: (l) => l.description || '—' },

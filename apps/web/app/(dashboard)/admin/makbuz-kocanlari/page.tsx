@@ -31,6 +31,7 @@ import {
   confirmDialog,
   toast,
 } from '../../../../components/admin/ui'
+import { foldTr } from '../../../../lib/search'
 
 interface Book {
   id: string
@@ -172,7 +173,7 @@ export default function ReceiptBooksPage() {
   }, [books])
 
   const filteredBooks = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = foldTr(search.trim())
     return books.filter((b) => {
       if (statusFilter === 'active' && b.status !== 'active') return false
       if (statusFilter === 'closed' && b.status !== 'closed') return false
@@ -189,11 +190,11 @@ export default function ReceiptBooksPage() {
 
   const filteredSheets = useMemo(() => {
     if (!sheets) return []
-    const q = sheetSearch.trim().toLowerCase()
+    const q = foldTr(sheetSearch.trim())
     return sheets.sheets.filter((s) => {
       if (sheetStateFilter !== 'all' && s.state !== sheetStateFilter) return false
       if (!q) return true
-      return `${s.label} ${s.receipt_number || ''} ${s.donor_name || ''} ${s.reason || ''}`.toLowerCase().includes(q)
+      return foldTr(`${s.label} ${s.receipt_number || ''} ${s.donor_name || ''} ${s.reason || ''}`).includes(q)
     })
   }, [sheets, sheetSearch, sheetStateFilter])
 
