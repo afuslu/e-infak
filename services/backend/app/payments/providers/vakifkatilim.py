@@ -319,6 +319,8 @@ class VakifKatilimProvider(PaymentProvider):
                 code=(browser or {}).get("ResponseCode") or top.get("ResponseCode") or "NOTFOUND",
                 message=fix_text((browser or {}).get("ResponseMessage")) or "Banka bu siparişi bulamadı",
                 safe_response={**safe, "bank": {"ResponseCode": top.get("ResponseCode")}},
+                # "NonResult" is the lookup's own "no such order" answer; an error code there proves nothing.
+                no_attempt=not browser and not orders and top.get("ResponseCode") == "NonResult",
             )
         approved = top.get("ResponseCode") == "00" and order_succeeded(order)
         card = order.get("CardNumber") or ""

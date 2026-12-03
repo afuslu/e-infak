@@ -79,6 +79,8 @@ class PaymentResult:
     safe_response: dict[str, Any] = field(default_factory=dict)
     # Provider reference of a card the donor chose to save (never the card number); kept encrypted.
     card_ref: Optional[dict[str, str]] = None
+    # The bank says outright it has no try at all for this order: the donor left its page before entering a card.
+    no_attempt: bool = False
 
 
 @dataclass

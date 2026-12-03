@@ -135,17 +135,18 @@ async def test_staff_member_hears_about_their_donors_but_not_their_own_receipt(d
     db_session.add(own)
     await db_session.flush()
     await svc._donation_paid(db_session, org.id, {"donation_id": str(own.id)})
-    users = {n.user_id for n in (await db_session.execute(select(StaffNotification).where(
-        StaffNotification.organization_id == org.id))).scalars().all()}
-    assert users == {admin.id}  # the person who wrote it is not told about it
-    assert "kesen: Can Temsilci" in pushes[0]["body"]
+    notes = (await db_session.execute(select(StaffNotification).where(
+        StaffNotification.organization_id == org.id))).scalars().all()
+    assert {n.user_id for n in notes} == {admin.id}  # the person who wrote it is not told about it
+    assert "Makbuzu kesen: Can Temsilci" in notes[0].body and "Makbuz no: " in notes[0].body
+    assert "Makbuzu kesen: Can Temsilci" in pushes[0]["body"] and "Makbuz no" not in pushes[0]["body"]
 
     other = _donation(org, campaign, donor, provider="money_box", details={"money_box_code": "KMB-7"}, issued_by=admin.id)
     db_session.add(other)
     await db_session.flush()
     await svc._donation_paid(db_session, org.id, {"donation_id": str(other.id)})
     last = (await db_session.execute(select(StaffNotification).where(StaffNotification.user_id == crm.id))).scalars().all()
-    assert len(last) == 1 and last[0].channel == "money_box" and "kumbara KMB-7" in last[0].body
+    assert len(last) == 1 and last[0].channel == "money_box" and "Kumbara: KMB-7" in last[0].body
 
 
 @pytest.mark.asyncio
@@ -435,23 +436,87 @@ async def test_online_card_payment_message(db_session, pushes):
     await db_session.flush()
     await svc._payment_paid(db_session, org.id, {"order_id": str(order.id)})
     assert pushes[0]["title"] == "₺500 · Online bağış (sanal POS)"
-    assert pushes[0]["body"] == "Ali Veli · Su Kuyusu\nVisa ••4242 · iyzico · “Annem için”"
+    assert pushes[0]["body"] == "Ali Veli · Su Kuyusu\nVisa ••4242 (iyzico)\nNotu: “Annem için”"
     assert pushes[0]["data"]["donation_id"] == str(donation.id)
+    note = (await db_session.execute(select(StaffNotification).where(
+        StaffNotification.organization_id == org.id, StaffNotification.kind == "online"))).scalars().first()
+    assert note.body == pushes[0]["body"] + f"\nMakbuz no: {donation.receipt_number}"
 
 
 @pytest.mark.asyncio
-async def test_declined_card_payment_is_reported(db_session, pushes):
+async def test_pos_setup_error_is_urgent(db_session, pushes):
     from app.models.payment import PaymentOrderStatus
 
     org, admin, crm, campaign, donor = await _setup(db_session)
     order, _item = await _order(db_session, org, campaign, donor, status=PaymentOrderStatus.FAILED, cents=30000)
+    order.failure_code, order.failure_message = "MerchantNotDefined", "Uye isyeri kullanici tanimi bulunamadi."
     await svc._payment_failed(db_session, org.id, {"order_id": str(order.id)})
-    assert pushes[0]["title"] == "Başarısız ödeme · ₺300" and "Yetersiz bakiye" in pushes[0]["body"]
+    assert pushes[0]["title"] == "Ödeme alınamadı · ₺300"
+    assert "Bankanın mesajı: Uye isyeri kullanici tanimi bulunamadi." in pushes[0]["body"]
+    assert "sanal POS ayarlarından" in pushes[0]["body"]
     assert pushes[0]["tokens"][0].startswith("ExponentPushToken[admin-")
+    assert pushes[0]["channel_id"] == "urgent"
 
     order.status = PaymentOrderStatus.PAID  # paid by a later retry: no stale warning
     await svc._payment_failed(db_session, org.id, {"order_id": str(order.id)})
     assert len(pushes) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code,message,expected", [
+    ("51", "Yetersiz bakiye", "kartta yeterli bakiye ya da limit yok"),
+    ("82", "Hata Kodu82", "banka kartı reddetti (bankanın mesajı: Hata Kodu82)"),
+])
+async def test_refused_card_is_an_ordinary_push_with_plain_words(db_session, pushes, code, message, expected):
+    from app.models.payment import PaymentOrderStatus
+
+    org, admin, crm, campaign, donor = await _setup(db_session)
+    order, _item = await _order(db_session, org, campaign, donor, status=PaymentOrderStatus.FAILED, cents=30000)
+    order.failure_code, order.failure_message = code, message
+    await svc._payment_failed(db_session, org.id, {"order_id": str(order.id)})
+    assert pushes[0]["title"] == "Kart reddedildi · ₺300" and pushes[0]["channel_id"] == "default"
+    assert f"Ali Veli, ₺300 bağış yapmak istedi ama {expected}. Karttan para çekilmedi." in pushes[0]["body"]
+    assert "arayıp" in pushes[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_checkout_left_before_a_card_is_a_calm_follow_up(db_session, pushes):
+    from app.models.payment import PaymentOrderStatus
+
+    org, admin, crm, campaign, donor = await _setup(db_session)
+    order, _item = await _order(db_session, org, campaign, donor, status=PaymentOrderStatus.FAILED, cents=250000)
+    order.failure_code = "NonResult"
+    await svc._payment_failed(db_session, org.id, {"order_id": str(order.id)})
+    assert pushes[0]["title"] == "Yarıda kalan bağış · ₺2.500" and pushes[0]["channel_id"] == "default"
+    assert "kart bilgisi girmeden ayrıldı. Karttan para çekilmedi." in pushes[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_payment_under_review_stays_urgent(db_session, pushes):
+    from app.models.payment import PaymentOrderStatus
+
+    org, admin, crm, campaign, donor = await _setup(db_session)
+    order, _item = await _order(db_session, org, campaign, donor, status=PaymentOrderStatus.REVIEW, cents=30000)
+    await svc._payment_failed(db_session, org.id, {"order_id": str(order.id)})
+    assert pushes[0]["title"] == "İncelenecek ödeme · ₺300" and pushes[0]["channel_id"] == "urgent"
+    assert "tekrar ödeme istemeden önce" in pushes[0]["body"]
+
+
+@pytest.mark.parametrize("code,declined", [("05", True), ("51", True), ("00", False), ("NonResult", False),
+                                           ("MerchantNotDefined", False), (None, False)])
+def test_card_declined(code, declined):
+    assert svc.card_declined(code) is declined
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("Ziraat Katılım kullanıcı adı ya da şifre hatalı (401)", "giriş bilgilerini kabul etmedi"),
+    ("Ziraat Katılım erişimi reddetti (403); sunucu IP'si bankada tanımlı mı?", "IP adresinin"),
+    ("Bankaya ulaşılamadı: ReadTimeout", "ulaşılamıyor"),
+    ("Ziraat Katılım'ın cevabı okunamadı (JSON değil)", "cevabı okunamadı"),
+    ("Müşteri no yalnızca rakam olmalı", "Müşteri no yalnızca rakam olmalı"),
+])
+def test_bank_error_text(raw, expected):
+    assert expected in svc.bank_error_text(raw)
 
 
 @pytest.mark.asyncio
@@ -517,7 +582,8 @@ async def test_campaign_milestone_donor_push_and_operational_alerts(db_session, 
     await db_session.flush()
     assert await svc.notify_bank_sync_error(db_session, acc, "Zaman aşımı") == 1
     assert await svc.notify_bank_sync_error(db_session, acc, "Zaman aşımı") == 0
-    assert "Banka senkron hatası · Ziraat Ana" in pushes[0]["title"]
+    assert "Banka hareketleri alınamadı · Ziraat Ana" in pushes[0]["title"]
+    assert "ulaşılamıyor" in pushes[0]["body"] and "Zaman aşımı" not in pushes[0]["body"]
 
     # Low SMS balance alert fires once per day when org's own SMS account is low:
     pushes.clear()

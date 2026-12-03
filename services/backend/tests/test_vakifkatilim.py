@@ -287,6 +287,19 @@ async def test_query_tells_staff_the_card_and_how_often_it_was_tried(monkeypatch
     assert vk.card_summary({"CardNumber": "", "CardHolderName": None}, 1) == {"attempts": 1}
 
 
+async def test_query_knows_when_no_card_was_ever_entered(monkeypatch):
+    p = _provider()
+    none = (b'<?xml version="1.0" encoding="utf-16"?><VPosTransactionResponseContract><VPosOrderData />'
+            b"<ResponseCode>NonResult</ResponseCode></VPosTransactionResponseContract>")
+    _fake_bank(monkeypatch, [none])
+    assert (await p.query("EINF1", 25_000, "TRY")).no_attempt
+    # A lookup the bank refused proves nothing about the donor.
+    _fake_bank(monkeypatch, [none.replace(b"NonResult", b"HashDataError")])
+    assert not (await p.query("EINF1", 25_000, "TRY")).no_attempt
+    _fake_bank(monkeypatch, [_order_xml("EINF1", tx_status="2", code="05")])
+    assert not (await p.query("EINF1", 25_000, "TRY")).no_attempt
+
+
 # --- refund ------------------------------------------------------------------
 
 REFUND_OK = (b'<?xml version="1.0" encoding="UTF-8"?><VPosTransactionResponseContract><ResponseCode>00</ResponseCode>'

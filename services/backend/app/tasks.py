@@ -315,6 +315,9 @@ def _review_reason(result) -> str:
             f" içinde kendiliğinden düşer. Emin olmak için {where} bakın.")
 
 
+ABANDONED_MESSAGE = "Bağışçı bankanın ödeme sayfasından kart bilgisi girmeden ayrıldı; karttan para çekilmedi."
+
+
 def _hold_for_review(session, order, attempt) -> None:
     from app.models.payment import PaymentOrderStatus
     from app.services import staff_notify
@@ -354,6 +357,7 @@ async def _reconcile_pending_ziraat_payments():
 
     paid = 0
     reviewed = 0
+    abandoned = 0
     for order_id in order_ids:
         async with AsyncSessionLocal() as session:
             order = await _load_order(session, order_id)
@@ -372,6 +376,19 @@ async def _reconcile_pending_ziraat_payments():
                     apply_result(attempt, result)
                     await _finalize_paid_order(session, order, attempt, commit=False)
                     paid += 1
+                elif order.query_attempts >= 8 and result is not None and result.no_attempt:
+                    # Kart hiç girilmemiş: para çekilmiş olamaz, personeli alarma geçirmeden kapatılır.
+                    _note_query_result(attempt, result)
+                    order.status = PaymentOrderStatus.FAILED
+                    order.failure_code = (result.code or "")[:64] or None
+                    order.failure_message = ABANDONED_MESSAGE
+                    order.query_next_at = None
+                    # Alarm değil: "Yarıda kalan bağış" olarak normal bildirim, arayıp yardım etmek için.
+                    from app.services import staff_notify
+                    staff_notify.queue(session, order.organization_id, "push.payment.failed", "payment_order",
+                                       order.id, {"order_id": str(order.id),
+                                                  "attempt_id": str(attempt.id) if attempt else None})
+                    abandoned += 1
                 elif order.query_attempts >= 8:
                     if result is not None:
                         _note_query_result(attempt, result)
@@ -401,10 +418,12 @@ async def _reconcile_pending_ziraat_payments():
                 if current != PaymentOrderStatus.PENDING:
                     if order.status == PaymentOrderStatus.REVIEW:
                         reviewed -= 1
+                    elif order.failure_message == ABANDONED_MESSAGE:
+                        abandoned -= 1
                     await session.rollback()
                     continue
             await session.commit()
-    return {"checked": len(order_ids), "paid": paid, "review": reviewed}
+    return {"checked": len(order_ids), "paid": paid, "review": reviewed, "abandoned": abandoned}
 
 
 @celery_app.task(name="app.tasks.reconcile_pending_ziraat_payments_task")

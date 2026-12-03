@@ -107,6 +107,37 @@ async def test_inquiry_keeps_reason_and_notifies_once(db_session, monkeypatch, t
 
 
 @pytest.mark.asyncio
+async def test_checkout_left_before_a_card_closes_without_review(db_session, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app import tasks
+    from app.api.v1 import checkout
+
+    org, admin, crm, campaign, donor = await _setup(db_session)
+    order = await _order(db_session, org, donor, campaign, PaymentOrderStatus.PENDING, query_attempts=7,
+                         query_next_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+    await db_session.commit()
+
+    class Provider:
+        async def query(self, *_):
+            return PaymentResult(approved=False, merchant_payment_id=order.merchant_payment_id, code="NonResult",
+                                 message="Banka bu siparişi bulamadı", no_attempt=True)
+
+    async def provider(*_):
+        return Provider()
+
+    monkeypatch.setattr(checkout, "attempt_provider", provider)
+    monkeypatch.setattr(tasks, "AsyncSessionLocal", async_sessionmaker(db_session.bind, expire_on_commit=False))
+    out = await tasks._reconcile_pending_ziraat_payments()
+
+    await db_session.refresh(order)
+    assert out["abandoned"] == 1 and out["review"] == 0
+    assert order.status == PaymentOrderStatus.FAILED and order.failure_code == "NonResult"
+    assert order.failure_message == tasks.ABANDONED_MESSAGE and order.query_next_at is None
+    queued = (await db_session.execute(select(OutboxEvent).where(OutboxEvent.aggregate_id == order.id))).scalars().all()
+    assert len(queued) == 1  # a calm "Yarıda kalan bağış" note, not a review alarm
+
+
+@pytest.mark.asyncio
 async def test_donor_segment_list_matches_its_count(db_session):
     from app.api.v1 import reports
 

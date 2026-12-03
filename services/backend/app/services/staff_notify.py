@@ -164,6 +164,19 @@ def money(cents: int, currency: str = "TRY") -> str:
     return f"{sign}{symbol}{text}" if symbol else f"{sign}{text} {currency}"
 
 
+PROVIDER_NAMES = {"vakifkatilim": "Vakıf Katılım", "ziraatpay": "Ziraat", "paytr": "PayTR", "iyzico": "iyzico",
+                  "nestpay": "Banka sanal POS"}
+
+
+def _lines(head: str, details: list[str], *more: Optional[str]) -> str:
+    """Notification text: who and what, then the details, one readable line each."""
+    out = [head]
+    if details:
+        out.append(" · ".join(details))
+    out.extend(m for m in more if m)
+    return "\n".join(out)
+
+
 def _donor_name(donor: Optional[Donor], anonymous: bool = False) -> str:
     name = (donor.full_name if donor else None) or "İsimsiz bağışçı"
     return f"{name} (gizli)" if anonymous else name
@@ -274,8 +287,13 @@ async def _unread(db: AsyncSession, user_id: UUID) -> int:
 
 async def deliver(db: AsyncSession, organization_id: UUID, recipients: list[User], *, kind: str, title: str,
                   body: str, setting: str, amount_cents: Optional[int] = None, currency: Optional[str] = None,
-                  channel: Optional[str] = None, data: Optional[dict] = None) -> int:
-    """Write an inbox line for every recipient; push to those whose settings allow it. Returns pushes."""
+                  channel: Optional[str] = None, data: Optional[dict] = None, push_body: Optional[str] = None,
+                  urgent: Optional[bool] = None) -> int:
+    """Write an inbox line for every recipient; push to those whose settings allow it. Returns pushes.
+
+    `push_body` is the text sent to the phone when it differs from the inbox `body`. `urgent` overrides the
+    channel the setting would pick: False sends an alert the staff cannot act on at once as an ordinary one.
+    """
     from app.services.push_service import forget_tokens, push_messages
 
     if not recipients:
@@ -311,7 +329,9 @@ async def deliver(db: AsyncSession, organization_id: UUID, recipients: list[User
             wanted = False
         if not wanted or not tokens.get(user.id):
             continue
-        if is_large or kind == "whatsapp_call" or setting in {"payment_failed", "system_alert", "recurring_failed"}:
+        if urgent is False and not is_large:
+            push_channel = "default"
+        elif is_large or kind == "whatsapp_call" or setting in {"payment_failed", "system_alert", "recurring_failed"}:
             push_channel = "urgent"
         elif setting in {"online", "transfer", "transfer_waiting", "offline", "refund", "campaign_milestone"}:
             push_channel = "money_in"
@@ -337,7 +357,7 @@ async def deliver(db: AsyncSession, organization_id: UUID, recipients: list[User
         accepted, dead = await push_messages(
             tokens[user.id],
             push_title,
-            body,
+            push_body or body,
             payload,
             badge=await _unread(db, user.id),
             channel_id=push_channel,
@@ -377,20 +397,19 @@ async def _donation_paid(db: AsyncSession, organization_id: UUID, payload: dict)
 
     extra: list[str] = []
     if channel == "transfer":
-        extra.append("otomatik eşleşti" if details.get("automatic") else "eşleştirildi")
+        extra.append("Bağışçıyla otomatik eşleşti" if details.get("automatic") else "Bağışçıyla eşleştirildi")
         if details.get("bank_account_label"):
-            extra.append(str(details["bank_account_label"]))
+            extra.append(f"Hesap: {details['bank_account_label']}")
         if details.get("sender") and details.get("sender") != (donation.donor.full_name if donation.donor else None):
-            extra.append(f"gönderen: {details['sender']}")
+            extra.append(f"Gönderen: {details['sender']}")
     elif channel == "money_box" and details.get("money_box_code"):
-        extra.append(f"kumbara {details['money_box_code']}")
+        extra.append(f"Kumbara: {details['money_box_code']}")
     elif channel == "dues" and details.get("member_no"):
-        extra.append(f"üye no {details['member_no']}")
+        extra.append(f"Üye no: {details['member_no']}")
     elif channel == "sms" and details.get("operator"):
-        extra.append(str(details["operator"]))
+        extra.append(f"Operatör: {details['operator']}")
     if donation.on_behalf_of:
         extra.append(f"{donation.on_behalf_of} adına")
-    extra.append(f"makbuz {donation.receipt_number}")
 
     staff = await _staff(db, organization_id)
     issuer = donation.issued_by_id if not (details.get("automatic") or details.get("auto_assigned_staff")) else None
@@ -404,14 +423,17 @@ async def _donation_paid(db: AsyncSession, organization_id: UUID, payload: dict)
         issuer_user = next((u for u in staff if u.id == donation.issued_by_id), None)
         issuer_name = f"{issuer_user.first_name} {issuer_user.last_name}".strip() if issuer_user else None
     if issuer_name:
-        extra.append(f"kesen: {issuer_name}")
+        extra.append(f"Makbuzu kesen: {issuer_name}")
 
     label = CHANNEL_LABELS.get(channel, "Bağış")
     await deliver(
         db, organization_id, recipients, kind="donation", channel=channel,
         setting=CHANNEL_SETTING.get(channel, "offline"),
         title=f"{money(total, donation.currency)} · {label}",
-        body=f"{_donor_name(donation.donor, donation.is_anonymous)} · {what}\n" + " · ".join(extra),
+        body=_lines(f"{_donor_name(donation.donor, donation.is_anonymous)} · {what}", extra,
+                    f"Makbuz no: {donation.receipt_number}"),
+        # Telefonda tam ayrıntı; yalnız uzun makbuz numarası gelen kutusunda kalır.
+        push_body=_lines(f"{_donor_name(donation.donor, donation.is_anonymous)} · {what}", extra),
         amount_cents=total, currency=donation.currency,
         data={"donation_id": str(donation.id), "receipt_number": donation.receipt_number,
               "donor_id": str(donation.donor_id), "route": "donation"},
@@ -456,19 +478,20 @@ async def _payment_paid(db: AsyncSession, organization_id: UUID, payload: dict) 
         what += f" (+{len(donations) - 1} kalem)"
     extra = []
     if attempt and attempt.card_last_4:
-        extra.append(f"{attempt.card_brand or 'Kart'} ••{attempt.card_last_4}")
-    if attempt and attempt.provider:
-        extra.append(attempt.provider)
+        card = f"{attempt.card_brand or 'Kart'} ••{attempt.card_last_4}"
+        bank = PROVIDER_NAMES.get(attempt.provider or "", attempt.provider)
+        extra.append(f"{card} ({bank})" if bank else card)
     if first.on_behalf_of:
         extra.append(f"{first.on_behalf_of} adına")
-    if first.donor_message:
-        extra.append(f"“{first.donor_message[:80]}”")
+    note = f"Notu: “{first.donor_message[:160]}”" if first.donor_message else None
     staff = await _staff(db, organization_id)
     recipients = [u for u in staff if _can(u, "receipts.view_all") or (order.donor and order.donor.assigned_user_id == u.id)]
     await deliver(
         db, organization_id, recipients, kind="online", channel=channel, setting=CHANNEL_SETTING[channel],
         title=f"{money(order.total_cents, order.currency)} · {CHANNEL_LABELS[channel]}",
-        body=f"{_donor_name(order.donor, first.is_anonymous)} · {what}" + (f"\n{' · '.join(extra)}" if extra else ""),
+        body=_lines(f"{_donor_name(order.donor, first.is_anonymous)} · {what}", extra, note,
+                    f"Makbuz no: {first.receipt_number}"),
+        push_body=_lines(f"{_donor_name(order.donor, first.is_anonymous)} · {what}", extra, note),
         amount_cents=order.total_cents, currency=order.currency,
         data={"donation_id": str(first.id), "receipt_number": first.receipt_number, "donor_id": str(order.donor_id),
               "order_id": str(order.id), "route": "donation"},
@@ -489,6 +512,35 @@ async def _payment_paid(db: AsyncSession, organization_id: UUID, payload: dict) 
         )
 
 
+# Bankaların kart reddi kodları (ISO 8583) bağışçının anlayacağı dille; bilinmeyende bankanın kendi mesajı.
+DECLINE_REASONS = {
+    "05": "banka işlemi onaylamadı",
+    "12": "banka işlemi geçersiz saydı",
+    "14": "kart numarası geçersiz",
+    "33": "kartın süresi dolmuş",
+    "51": "kartta yeterli bakiye ya da limit yok",
+    "54": "kartın süresi dolmuş",
+    "55": "kart şifresi yanlış girildi",
+    "57": "kart internetten ödemeye kapalı",
+    "58": "kart bu işleme kapalı",
+    "61": "kartın harcama limiti aşıldı",
+    "62": "kart kısıtlanmış",
+    "65": "kartın günlük işlem sayısı doldu",
+    "91": "kartın bankasına ulaşılamadı",
+}
+
+
+def card_declined(code: Optional[str]) -> bool:
+    """A bank's own refusal of the donor's card (ISO 8583 two-digit answer: 05, 51, 57…), not a setup error."""
+    code = (code or "").strip()
+    return len(code) == 2 and code.isdigit() and code != "00"
+
+
+def checkout_abandoned(order: Any) -> bool:
+    """The bank has no try at all for the order: the donor left its page before entering a card."""
+    return getattr(order.status, "value", order.status) == "failed" and order.failure_code == "NonResult"
+
+
 async def _payment_failed(db: AsyncSession, organization_id: UUID, payload: dict) -> None:
     from app.models.payment import PaymentOrder, PaymentOrderStatus
 
@@ -497,13 +549,38 @@ async def _payment_failed(db: AsyncSession, organization_id: UUID, payload: dict
     if not order or order.status == PaymentOrderStatus.PAID:
         return
     review = order.status == PaymentOrderStatus.REVIEW
-    reason = order.failure_message or "Banka ödemeyi onaylamadı"
+    abandoned = not review and checkout_abandoned(order)
+    declined = not review and not abandoned and card_declined(order.failure_code)
+    who = _donor_name(order.donor)
+    amount = money(order.total_cents, order.currency)
+    reason = (order.failure_message or "").strip().rstrip(".")
+    phone = f"\nTelefon: {order.donor.phone}" if order.donor and order.donor.phone else ""
+    if review:
+        # Para çekilmiş olabilir: kurum bakmadan bağışçıdan yeniden ödeme istenmemeli.
+        title, urgent = "İncelenecek ödeme", None
+        body = (f"{who}, {amount} bağış yaptı ama sonucu kesinleşmedi.\n{reason or 'Banka sonucu bildirmedi'}.\n"
+                "Bağışçıdan tekrar ödeme istemeden önce Başarısız ödemeler ekranından kontrol edin.")
+    elif abandoned:
+        title, urgent = "Yarıda kalan bağış", False
+        body = (f"{who}, {amount} bağış için ödeme sayfasını açtı ama kart bilgisi girmeden ayrıldı. "
+                f"Karttan para çekilmedi.\nİsterseniz arayıp bağışını tamamlamasına yardımcı olabilirsiniz.{phone}")
+    elif declined:
+        title, urgent = "Kart reddedildi", False
+        why = DECLINE_REASONS.get(order.failure_code.strip()) or (
+            f"banka kartı reddetti (bankanın mesajı: {reason})" if reason else "banka kartı reddetti")
+        body = (f"{who}, {amount} bağış yapmak istedi ama {why}. Karttan para çekilmedi.\n"
+                f"İsterseniz arayıp başka bir kartla ya da havaleyle bağış yapmasına yardımcı olabilirsiniz.{phone}")
+    else:
+        # Bağışçıdan değil, kurumun sanal POS ayarından gelen hata: ödemeler durmuş olabilir, acil.
+        title, urgent = "Ödeme alınamadı", None
+        body = (f"{who}, {amount} bağış yapmak istedi ama ödeme başlamadı. Karttan para çekilmedi.\n"
+                f"Bankanın mesajı: {reason or 'yok'}.\n"
+                "Bu hata genelde sanal POS ayarlarından kaynaklanır; ayarları kontrol edin, sürerse bankayı arayın.")
     staff = await _staff(db, organization_id)
     recipients = [u for u in staff if _can(u, "receipts.view_all")]
     await deliver(
         db, organization_id, recipients, kind="payment_failed", channel="online", setting="payment_failed",
-        title=f"{'İncelenecek ödeme' if review else 'Başarısız ödeme'} · {money(order.total_cents, order.currency)}",
-        body=f"{_donor_name(order.donor)} · {reason[:160]}",
+        title=f"{title} · {amount}", body=body, urgent=urgent,
         amount_cents=order.total_cents, currency=order.currency,
         data={"order_id": str(order.id), "donor_id": str(order.donor_id), "route": "failed_payments"},
     )
@@ -854,11 +931,11 @@ async def notify_campaign_milestone(db: AsyncSession, campaign: Campaign) -> int
 
 
 async def notify_system_alert(db: AsyncSession, organization_id: UUID, title: str, body: str,
-                              data: Optional[dict[str, Any]] = None) -> int:
+                              data: Optional[dict[str, Any]] = None, push_body: Optional[str] = None) -> int:
     staff = [u for u in await _staff(db, organization_id) if _can(u, "settings.manage") or _can(u, "receipts.view_all")]
     return await deliver(
         db, organization_id, staff, kind="system_alert", setting="system_alert",
-        title=title, body=body, data=data or {},
+        title=title, body=body, data=data or {}, push_body=push_body,
     )
 
 
@@ -892,6 +969,22 @@ async def notify_receipt_cancelled(db: AsyncSession, organization_id: UUID, dona
     )
 
 
+def bank_error_text(raw: Optional[str]) -> str:
+    """What staff should do about a bank sync failure, in plain words; the bank's own text stays in the inbox."""
+    text = (raw or "").strip()
+    low = text.lower()
+    if any(k in low for k in ("şifre hatalı", "(401)", "access_token", "kullanici tanimi", "unauthorized")):
+        return "Banka giriş bilgilerini kabul etmedi. Banka hesabı ayarlarından kullanıcı adı ve şifreyi kontrol edin."
+    if "(403)" in low or "ip'si" in low or "ip izni" in low:
+        return "Banka bu sunucudan bağlanmaya izin vermedi. Sunucu IP adresinin bankada tanımlı olduğunu bankaya sorun."
+    if any(k in low for k in ("ulaşılamadı", "bağlantı hatası", "timeout", "zaman aşımı")):
+        return "Bankaya bir süredir ulaşılamıyor; banka bakımda olabilir. Sürerse banka hesabı ayarlarını kontrol edin."
+    if "okunamadı" in low or "http " in low or "json" in low:
+        return "Bankanın cevabı okunamadı. Çoğu zaman kendiliğinden düzelir; yarın da sürerse teknik desteğe bildirin."
+    # Eksik/yanlış ayar mesajları zaten ne yapılacağını söylüyor.
+    return text or "Banka hareketleri çekilemedi."
+
+
 async def notify_bank_sync_error(db: AsyncSession, account: Any, error_text: str,
                                  now: Optional[datetime] = None) -> int:
     """Alert staff at most once per day per bank account when automatic bank sync fails."""
@@ -905,11 +998,14 @@ async def notify_bank_sync_error(db: AsyncSession, account: Any, error_text: str
     ).limit(1))).first()
     if already:
         return 0
+    raw = (error_text or "").strip()
+    plain = bank_error_text(raw)
     return await notify_system_alert(
         db,
         account.organization_id,
-        title=f"Banka senkron hatası · {account.label}",
-        body=(error_text or "Banka hareketleri çekilemedi")[:200],
+        title=f"Banka hareketleri alınamadı · {account.label}",
+        body=plain + (f"\nBankanın mesajı: {raw[:200]}" if raw and raw != plain else ""),
+        push_body=plain,
         data={"route": "transfers", "bank_account_id": str(account.id), "alert_key": alert_key},
     )
 
