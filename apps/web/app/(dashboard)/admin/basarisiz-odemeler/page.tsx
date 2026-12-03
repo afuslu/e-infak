@@ -130,7 +130,7 @@ function Detail({ payment: p, onClose, onDone }: { payment: Payment; onClose: ()
       </>}>
       <div className="max-h-[60vh] space-y-3 overflow-y-auto text-sm">
         {p.retried_paid && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">Bağışçı daha sonra aynı tutarı başarıyla ödedi.</p>}
-        {p.status === 'review' && <p className="rounded-lg bg-amber-50 p-3 text-amber-800">Sonuç doğrulanamadı; para çekilmiş olabilir. Sipariş numarasıyla banka panelinden kontrol edin, kontrol etmeden tekrar ödeme istemeyin.</p>}
+        {p.status === 'review' && <p className="rounded-lg bg-amber-50 p-3 text-amber-800">Banka bu ödemeyi onaylamadı ama sonuç kesin değil. Bağışçıdan tekrar ödeme istemeden önce banka panelinden kontrol edin.</p>}
         {p.status === 'failed' && <p className="rounded-lg bg-red-50 p-3 text-red-700">Banka ödemeyi onaylamadı; bağış kaydı oluşmadı.</p>}
         {note !== null && (
           <div className="flex gap-2">

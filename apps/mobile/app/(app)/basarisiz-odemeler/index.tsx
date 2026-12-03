@@ -88,7 +88,7 @@ export default function FailedPayments() {
           <>
             {p.retried_paid ? <Notice text="Bağışçı daha sonra aynı tutarı başarıyla ödedi. Tekrar aramanız gerekmeyebilir." /> : null}
             {isReview(p) ? (
-              <Notice tone="warn" text="Sonuç doğrulanamadı; para çekilmiş olabilir. Sipariş numarasıyla banka panelinden kontrol edin, kontrol etmeden tekrar ödeme istemeyin." />
+              <Notice tone="warn" text="Banka bu ödemeyi onaylamadı ama sonuç kesin değil. Bağışçıdan tekrar ödeme istemeden önce banka panelinden kontrol edin." />
             ) : p.status === 'failed' ? <Notice tone="danger" text="Banka ödemeyi onaylamadı; bağış kaydı oluşmadı." /> : null}
             <Row label="Neden" value={reason(p)} />
             <Row label="Banka kodu" value={p.failure_code || attempt?.response_code || 'Kaydedilmemiş'} />

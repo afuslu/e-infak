@@ -204,20 +204,25 @@ def test_salaries_need_the_finance_module():
         assert can_reach(_staff(ticks=["finance.manage"]), f"/api/v1/admin-features/acc/{part}", write=True)
 
 
+
 @pytest.mark.parametrize("result,expected", [
-    (None, ""),
+    (None, "Bağışçı ödeme sonrası siteye dönmedi ve banka satışı onaylamadı. "
+           "Sipariş numarasıyla banka panelinden kontrol edin."),
     (PaymentResult(approved=False, merchant_payment_id="x", code="NOTFOUND", message="Banka bu siparişi bulamadı"),
-     " Banka yanıtı: Banka bu siparişi bulamadı"),
-    (PaymentResult(approved=False, merchant_payment_id="x", safe_response={"bank": {}}), ""),
+     "Bağışçı ödeme sonrası siteye dönmedi ve banka satışı onaylamadı. Bankanın cevabı: Banka bu siparişi bulamadı."),
+    (PaymentResult(approved=False, merchant_payment_id="x", safe_response={"bank": {}}),
+     "Bağışçı ödeme sonrası siteye dönmedi ve banka satışı onaylamadı. "
+     "Sipariş numarasıyla banka panelinden kontrol edin."),
 ])
 def test_review_reason_from_bank_answer(result, expected):
     from app import tasks
-    assert tasks._bank_state(result) == expected
+    assert tasks._review_reason(result) == expected
 
 
 def test_review_reason_names_an_unfinished_bank_record():
     from app import tasks
     result = PaymentResult(approved=False, merchant_payment_id="x",
                            safe_response={"bank": {"OrderId": "15001234", "OrderStatus": "0"}})
-    text = tasks._bank_state(result)
-    assert "tamamlanmamış" in text and "OrderId 15001234, OrderStatus 0." in text
+    assert tasks._review_reason(result) == (
+        "Ödeme bankanın sayfasında yarıda kaldı, satış tamamlanmadı. Kartta görünen provizyon birkaç iş günü"
+        " içinde kendiliğinden düşer. Emin olmak için banka panelinde 15001234 numaralı işleme bakın.")
