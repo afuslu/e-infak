@@ -299,6 +299,20 @@ def _note_query_result(attempt, result) -> None:
     attempt.response_message = (result.message or "")[:500] or attempt.response_message
 
 
+def _bank_state(result) -> str:
+    """What the bank's own order record says, for staff reviewing an order the bank never approved."""
+    if result is None:
+        return ""
+    if result.message:
+        return f" Banka yanıtı: {result.message}"
+    bank = (result.safe_response or {}).get("bank") or {}
+    if not any(bank.get(k) for k in ("OrderId", "OrderStatus", "TransactionStatus")):
+        return ""
+    details = ", ".join(f"{k} {bank[k]}" for k in ("OrderId", "OrderStatus", "TransactionStatus") if bank.get(k))
+    return (" Bankada sonuç kodu olmayan, tamamlanmamış bir işlem kaydı var (ödeme sayfasında yarıda kalmış olabilir;"
+            f" kartta görünen provizyon genelde kendiliğinden düşer). Banka kaydı: {details}.")
+
+
 def _hold_for_review(session, order, attempt) -> None:
     from app.models.payment import PaymentOrderStatus
     from app.services import staff_notify
@@ -360,7 +374,7 @@ async def _reconcile_pending_ziraat_payments():
                     if result is not None:
                         _note_query_result(attempt, result)
                         order.failure_code = (result.code or "")[:64] or None
-                    reason = f" Banka yanıtı: {result.message}" if result is not None and result.message else ""
+                    reason = _bank_state(result)
                     order.failure_message = f"Bağışçı bankadan dönmedi, banka onayı bulunamadı; elle kontrol gerekli.{reason}"
                     _hold_for_review(session, order, attempt)
                     reviewed += 1
