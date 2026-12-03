@@ -17,7 +17,8 @@ interface Payment {
   items: { campaign_title: string; quantity: number; total_amount_cents: number }[]
   attempts: {
     id: string; provider: string; response_code: string | null; response_message: string | null
-    card_brand: string | null; card_last_4: string | null; created_at: string; completed_at: string | null
+    card_brand: string | null; card_last_4: string | null; card_first_4?: string | null
+    card_holder?: string | null; bank_attempts?: number | null; created_at: string; completed_at: string | null
   }[]
 }
 type Period = 'today' | 'week' | 'month'
@@ -112,7 +113,9 @@ function Detail({ payment: p, onClose, onDone }: { payment: Payment; onClose: ()
     ...p.items.map((i): [string, string] => [`${i.campaign_title}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`, formatMoney(i.total_amount_cents, p.currency)]),
     ['Tarih', when(p.created_at)],
     ['Sipariş no', p.merchant_payment_id],
-    ...(attempt?.card_last_4 ? [['Kart', `${attempt.card_brand || ''} •••• ${attempt.card_last_4}`.trim()] as [string, string]] : []),
+    ...(attempt?.card_last_4 ? [['Kart', `${attempt.card_brand || ''} ${attempt.card_first_4 || ''} •••• ${attempt.card_last_4}`.replace(/\s+/g, ' ').trim()] as [string, string]] : []),
+    ...(attempt?.card_holder ? [['Kart sahibi', attempt.card_holder] as [string, string]] : []),
+    ...(attempt?.bank_attempts ? [['Bankadaki deneme', `${attempt.bank_attempts} kez`] as [string, string]] : []),
     ...p.later_payments.map((l): [string, string] => [`Sonraki ödeme · ${when(l.created_at)}`, formatMoney(l.total_cents, l.currency)]),
     ...p.attempts.map((a): [string, string] => [
       `Deneme · ${when(a.created_at)} · ${PROVIDER[a.provider] || a.provider}`,

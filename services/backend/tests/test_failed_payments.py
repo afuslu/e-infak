@@ -173,6 +173,21 @@ async def test_requery_records_a_paid_order_once(db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_requery_keeps_what_the_bank_says_about_the_card(db_session, monkeypatch):
+    card = {"first_4": "5218", "holder": "Ali Veli", "attempts": 3}
+    declined = PaymentResult(approved=False, merchant_payment_id=None, code="05", message="Red-Onaylanmadı",
+                             card_last_4="1234", card_brand="MasterCard",
+                             safe_response={"bank": {"ResponseCode": "05"}, "card": card})
+    org, admin, _, order = await _held(db_session, monkeypatch, declined)
+    await api.requery_payment(order.id, _request(org), db=db_session, current_user=admin)
+    out = await api.failed_payments(_request(org), period="today", order_id=order.id, db=db_session, current_user=admin)
+    attempt = out["items"][0]["attempts"][0]
+    assert (attempt["card_brand"], attempt["card_first_4"], attempt["card_last_4"]) == ("MasterCard", "5218", "1234")
+    assert attempt["card_holder"] == "Ali Veli" and attempt["bank_attempts"] == 3
+    assert attempt["response_code"] == "05"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("result,status", [
     (PaymentResult(approved=False, merchant_payment_id=None, code="NOTFOUND", message="yok"), None),
     (PaymentResult(approved=True, merchant_payment_id=None, amount_cents=999, currency="TRY", code="00"), 409),

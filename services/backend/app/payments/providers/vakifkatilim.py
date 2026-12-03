@@ -124,6 +124,18 @@ def card_brand(number: str) -> Optional[str]:
     return None
 
 
+def card_summary(order: dict, attempts: int) -> dict[str, Any]:
+    """What staff may see about the card: the bank only gives first 4 + last 4 digits and the holder's name."""
+    digits = re.sub(r"\D", "", (order.get("CardNumber") or "")[:4])
+    out: dict[str, Any] = {"attempts": attempts}
+    if len(digits) == 4:
+        out["first_4"] = digits
+    holder = fix_text(order.get("CardHolderName"))
+    if holder:
+        out["holder"] = holder.replace("\x00", "").strip()[:120] or None
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def sha1_b64(text: str) -> str:
     """Doc §4.4 ComputeHash: SHA1 over ISO-8859-9 bytes, Base64. Unmappable characters become '?' as in .NET."""
     return base64.b64encode(hashlib.sha1(text.encode("iso-8859-9", errors="replace")).digest()).decode()
@@ -295,8 +307,10 @@ class VakifKatilimProvider(PaymentProvider):
             orders, key=lambda o: (o.get("OrderDate") or "", o.get("OrderId") or ""))
 
     def _result(self, merchant_order_id: str, top: dict, order: Optional[dict],
-                browser: Optional[dict] = None) -> PaymentResult:
+                browser: Optional[dict] = None, orders: Optional[list[dict]] = None) -> PaymentResult:
         safe: dict[str, Any] = {}
+        if orders:
+            safe["card"] = card_summary(order or self._pick(orders), len(orders))
         if browser:
             safe["browser"] = {k: browser[k] for k in CALLBACK_FIELDS if browser.get(k)}
         if order is None:
@@ -383,7 +397,7 @@ class VakifKatilimProvider(PaymentProvider):
             return PaymentResult(approved=False, merchant_payment_id=ctx.merchant_payment_id,
                                  code=top.get("ResponseCode") or "NOTFOUND", message=message,
                                  safe_response={"bank": {"ResponseCode": top.get("ResponseCode")}})
-        result = self._result(ctx.merchant_payment_id, lookup_top, order)
+        result = self._result(ctx.merchant_payment_id, lookup_top, order, orders=orders)
         result.approved = result.approved and result.amount_cents == ctx.total_cents
         return result
 
@@ -407,11 +421,11 @@ class VakifKatilimProvider(PaymentProvider):
         if order is None and claims_success:
             # A success the bank does not know: leave the order pending for the reconciler.
             raise PaymentProviderError("Ödeme bankada doğrulanamadı")
-        return self._result(merchant_order_id, top, order, browser=data)
+        return self._result(merchant_order_id, top, order, browser=data, orders=orders)
 
     async def query(self, merchant_payment_id: str, total_cents: int, currency: str) -> Optional[PaymentResult]:
         top, orders = await self.lookup(merchant_payment_id)
-        result = self._result(merchant_payment_id, top, self._pick(orders))
+        result = self._result(merchant_payment_id, top, self._pick(orders), orders=orders)
         result.approved = result.approved and result.amount_cents == total_cents and result.currency == currency
         return result
 

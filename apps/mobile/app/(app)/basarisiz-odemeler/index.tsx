@@ -100,7 +100,9 @@ export default function FailedPayments() {
             ))}
             <Row label="Tarih" value={dateTime(p.created_at)} />
             <Row label="Sipariş no" value={p.merchant_payment_id} />
-            {attempt?.card_last_4 ? <Row label="Kart" value={`${attempt.card_brand || ''} •••• ${attempt.card_last_4}`.trim()} /> : null}
+            {attempt?.card_last_4 ? <Row label="Kart" value={`${attempt.card_brand || ''} ${attempt.card_first_4 || ''} •••• ${attempt.card_last_4}`.replace(/\s+/g, ' ').trim()} /> : null}
+            {attempt?.card_holder ? <Row label="Kart sahibi" value={attempt.card_holder} /> : null}
+            {attempt?.bank_attempts ? <Row label="Bankadaki deneme" value={`${attempt.bank_attempts} kez`} /> : null}
             {p.later_payments.length ? <SectionTitle>Sonraki ödemeleri</SectionTitle> : null}
             {p.later_payments.map((l) => <Row key={l.created_at} label={dateTime(l.created_at)} value={money(l.total_cents, l.currency)} />)}
             {p.attempts.length ? <SectionTitle>Deneme geçmişi</SectionTitle> : null}

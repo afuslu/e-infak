@@ -44,7 +44,8 @@ export type FailedPayment = {
   items: { campaign_title: string; quantity: number; total_amount_cents: number }[];
   attempts: {
     id: string; provider: string; response_code: string | null; response_message: string | null; card_brand: string | null;
-    card_last_4: string | null; bank_transaction_id: string | null; created_at: string; completed_at: string | null;
+    card_last_4: string | null; card_first_4?: string | null; card_holder?: string | null;
+    bank_attempts?: number | null; bank_transaction_id: string | null; created_at: string; completed_at: string | null;
   }[];
 };
 

@@ -328,11 +328,19 @@ async def failed_payments(
             "attempts": [{
                 "id": str(a.id), "provider": a.provider, "response_code": a.response_code,
                 "response_message": a.response_message, "card_brand": a.card_brand, "card_last_4": a.card_last_4,
+                "card_first_4": _card(a).get("first_4"), "card_holder": _card(a).get("holder"),
+                "bank_attempts": _card(a).get("attempts"),
                 "bank_transaction_id": a.pg_tran_id, "created_at": a.created_at, "completed_at": a.completed_at,
             } for a in sorted(o.attempts, key=lambda a: a.created_at, reverse=True)],
         }
 
     return {"period": period, "total": total, "items": [out(o) for o in orders]}
+
+
+def _card(attempt) -> dict:
+    """Card summary the bank gave (first 4 digits, holder name, how many tries it saw)."""
+    card = (attempt.safe_response or {}).get("card")
+    return card if isinstance(card, dict) else {}
 
 
 async def _review_order(request: Request, order_id: UUID, db: AsyncSession, current_user: User):
@@ -391,6 +399,11 @@ async def requery_payment(order_id: UUID, request: Request, db: AsyncSession = D
         return {"status": "paid", "message": "Banka ödemeyi onayladı; bağış kaydedildi."}
     attempt.response_code = (result.code or "")[:16] or attempt.response_code
     attempt.response_message = (result.message or "")[:500] or attempt.response_message
+    attempt.card_last_4 = result.card_last_4 or attempt.card_last_4
+    attempt.card_brand = (result.card_brand or "")[:32] or attempt.card_brand
+    card = (result.safe_response or {}).get("card")
+    if card:
+        attempt.safe_response = {**(attempt.safe_response or {}), "card": card}
     await db.commit()
     if _money_taken(result):
         return {"status": order.status.value, "message": "Bankada bu siparişe ait bir satış var ama tutar/para birimi uyuşmuyor. Banka panelinden kontrol edin."}

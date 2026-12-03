@@ -272,6 +272,21 @@ async def test_query_requires_matching_amount(monkeypatch):
     assert not (await p.query("EINF1", 25_000, "TRY")).approved
 
 
+async def test_query_tells_staff_the_card_and_how_often_it_was_tried(monkeypatch):
+    p = _provider()
+    two = _order_xml("EINF1", tx_status="2", code="05").replace(
+        b"</OrderContract>", b"<CardHolderName>Ali Veli&#x0;</CardHolderName></OrderContract>"
+        b"<OrderContract><OrderId>5002</OrderId><MerchantOrderId>EINF1</MerchantOrderId><TransactionStatus>2</TransactionStatus>"
+        b"<CardNumber>9792********0016</CardNumber><OrderDate>2026-11-10T09:00:00</OrderDate><ResponseCode>05</ResponseCode>"
+        b"</OrderContract>", 1)
+    _fake_bank(monkeypatch, [two])
+    result = await p.query("EINF1", 25_000, "TRY")
+    assert result.safe_response["card"] == {"first_4": "9792", "holder": "Ali Veli", "attempts": 2}
+    _fake_bank(monkeypatch, [EMPTY_XML])
+    assert "card" not in (await p.query("EINF1", 25_000, "TRY")).safe_response
+    assert vk.card_summary({"CardNumber": "", "CardHolderName": None}, 1) == {"attempts": 1}
+
+
 # --- refund ------------------------------------------------------------------
 
 REFUND_OK = (b'<?xml version="1.0" encoding="UTF-8"?><VPosTransactionResponseContract><ResponseCode>00</ResponseCode>'
