@@ -9,7 +9,7 @@ import {
   renderAndroidWidgetByName,
   resolveWidgetThemeStyle,
 } from './androidTask';
-import { SIGNED_OUT, type WidgetProps } from './data';
+import { mergeFallbackWithCache, SIGNED_OUT, type WidgetProps } from './data';
 import { KEY_WIDGET_THEME_STYLE, type WidgetThemeStyle } from './palette';
 
 /** Uygulamadaki son veriyi tüm Android widget'larına basar ve arka plan yenilemesi için saklar. */
@@ -29,6 +29,8 @@ export async function updateHomeWidgets(props: WidgetProps | null): Promise<void
       if (bundle) {
         data = { ...bundle, themeStyle };
       } else if (props.total && props.total !== SIGNED_OUT.total) {
+        const prev = await cachedProps();
+        data = mergeFallbackWithCache(data, prev);
         await setFileCache(KEY_WIDGET, JSON.stringify(data));
       } else {
         data = await cachedProps();

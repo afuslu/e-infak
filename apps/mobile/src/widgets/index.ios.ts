@@ -6,7 +6,14 @@ import InflowWidget from './InflowWidget.ios';
 import QuickActionsWidget from './QuickActionsWidget.ios';
 import TransfersWidget from './TransfersWidget.ios';
 import TasksGoalsWidget from './TasksGoalsWidget.ios';
-import { bundleToWidgetProps, SIGNED_OUT, type WidgetBundleResponse, type WidgetProps } from './data';
+import {
+  bundleToWidgetProps,
+  mergeFallbackWithCache,
+  refreshCachedUpdated,
+  SIGNED_OUT,
+  type WidgetBundleResponse,
+  type WidgetProps,
+} from './data';
 import { isValidWidgetThemeStyle, KEY_WIDGET_THEME_STYLE, type WidgetThemeStyle } from './palette';
 
 const KEY_IOS_CACHE = 'einfak_widget_props';
@@ -43,10 +50,13 @@ export async function updateHomeWidgets(props: WidgetProps | null): Promise<void
       const bundle = await api<WidgetBundleResponse>('/mobile/widget-bundle').catch(() => null);
       if (bundle) {
         data = bundleToWidgetProps(bundle, props.org, dark, themeStyle);
-      } else if (!props.total || props.total === SIGNED_OUT.total) {
+      } else {
         const raw = await getWidgetCache(KEY_IOS_CACHE);
-        if (raw) {
-          data = { ...(JSON.parse(raw) as WidgetProps), dark, themeStyle };
+        const cached = raw ? refreshCachedUpdated({ ...(JSON.parse(raw) as WidgetProps), dark, themeStyle }) : null;
+        if (!props.total || props.total === SIGNED_OUT.total) {
+          if (cached) data = cached;
+        } else {
+          data = mergeFallbackWithCache(data, cached);
         }
       }
     }
@@ -85,7 +95,9 @@ export async function setWidgetThemeAndRefresh(style: WidgetThemeStyle): Promise
   const dark = resolveFallbackDark(style);
   try {
     const raw = await getWidgetCache(KEY_IOS_CACHE);
-    const cached: WidgetProps = raw ? { ...(JSON.parse(raw) as WidgetProps), dark, themeStyle: style } : { ...SIGNED_OUT, dark, themeStyle: style };
+    const cached: WidgetProps = raw
+      ? refreshCachedUpdated({ ...(JSON.parse(raw) as WidgetProps), dark, themeStyle: style })
+      : { ...SIGNED_OUT, dark, themeStyle: style };
     await setFileCache(KEY_IOS_CACHE, JSON.stringify(cached));
     pushIosSnapshots(cached);
   } catch {

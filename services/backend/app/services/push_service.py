@@ -61,7 +61,7 @@ async def push_messages(tokens: Iterable[str], title: str, body: str, data: Opti
     messages = []
     for token in valid:
         message = {"to": token, "sound": "default", "title": title, "body": body, "data": data or {},
-                   "channelId": channel_id, "priority": "high"}
+                   "channelId": channel_id, "priority": "default" if channel_id == "summary" else "high"}
         if badge is not None:
             message["badge"] = badge
         if category_id:

@@ -304,8 +304,55 @@ async def test_unmatched_transfers_reach_people_who_approve_them(db_session, pus
     await svc._transfers_waiting(db_session, org.id, {"transaction_ids": [str(r.id) for r in rows]})
     assert len(pushes) == 1 and pushes[0]["tokens"][0].startswith("ExponentPushToken[admin-")  # CRM cannot approve transfers
     assert pushes[0]["title"] == "2 havale eşleşme bekliyor · ₺2.500"
-    assert pushes[0]["body"].startswith("En büyüğü: AYŞE KARA ₺2.000")
+    assert pushes[0]["body"].startswith("En büyüğü: Ayşe Kara ₺2.000")
     assert pushes[0]["data"]["route"] == "transfers"
+
+
+@pytest.mark.asyncio
+async def test_single_waiting_transfer_omits_sender_bank_and_duplicate_name(db_session, pushes):
+    from app.models.automation import BankAccount, BankTransaction, ReconciliationStatus
+
+    org, admin, crm, campaign, donor = await _setup(db_session)
+    account = BankAccount(organization_id=org.id, bank_key="ziraatkatilim", label="Ziraat Katılım TL", currency="TRY")
+    db_session.add(account)
+    await db_session.flush()
+
+    cases = [
+        (
+            200000,
+            "HALİL ŞANLI",
+            "Gelen FAST Gönderen:HALİL ŞANLI YAPI VE KREDİ BANKASI A.Ş.",
+            "Halil Şanlı\nZiraat Katılım TL",
+        ),
+        (
+            10000,
+            "NEBAHAT ŞEN",
+            "Gelen FAST Gönderen:NEBAHAT ŞEN TÜRKİYE CUMHURİYETİ ZİRAAT BANKASI A.Ş. NEBAHAT ŞEN",
+            "Nebahat Şen\nZiraat Katılım TL",
+        ),
+        (
+            50000,
+            "İSMAİL IŞIK",
+            "Gelen FAST Gönderen:İSMAİL IŞIK YAPI VE KREDİ BANKASI A.Ş. kurban bağışı",
+            "İsmail Işık · kurban bağışı\nZiraat Katılım TL",
+        ),
+        (
+            25000,
+            None,
+            "ATM NAKİT YATIRMA",
+            "Gönderen bilinmiyor · ATM NAKİT YATIRMA\nZiraat Katılım TL",
+        ),
+    ]
+    for idx, (cents, sender_name, description, expected_body) in enumerate(cases):
+        tx = BankTransaction(
+            organization_id=org.id, bank_account_id=account.id, source="api", external_id=f"zk:{idx}",
+            booked_at=datetime.now(timezone.utc), amount_cents=cents, currency="TRY",
+            sender_name=sender_name, description=description, status=ReconciliationStatus.UNMATCHED,
+        )
+        db_session.add(tx)
+        await db_session.flush()
+        await svc._transfers_waiting(db_session, org.id, {"transaction_ids": [str(tx.id)]})
+        assert pushes[-1]["body"] == expected_body
 
 
 @pytest.mark.asyncio

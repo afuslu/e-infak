@@ -12,7 +12,15 @@ import {
   AndroidTasksGoalsWidget,
   AndroidTransfersWidget,
 } from './AndroidInflowWidget';
-import { bundleToWidgetProps, SIGNED_OUT, widgetProps, type WidgetBundleResponse, type WidgetProps } from './data';
+import {
+  bundleToWidgetProps,
+  mergeFallbackWithCache,
+  refreshCachedUpdated,
+  SIGNED_OUT,
+  widgetProps,
+  type WidgetBundleResponse,
+  type WidgetProps,
+} from './data';
 import {
   isValidWidgetThemeStyle,
   KEY_WIDGET_THEME_STYLE,
@@ -45,7 +53,8 @@ export async function cachedProps(): Promise<WidgetProps> {
   const dark = await isWidgetDark(themeStyle);
   try {
     const raw = await getWidgetCache(KEY_WIDGET);
-    return raw ? { ...(JSON.parse(raw) as WidgetProps), dark, themeStyle } : { ...SIGNED_OUT, dark, themeStyle };
+    if (!raw) return { ...SIGNED_OUT, dark, themeStyle };
+    return refreshCachedUpdated({ ...(JSON.parse(raw) as WidgetProps), dark, themeStyle });
   } catch {
     return { ...SIGNED_OUT, dark, themeStyle };
   }
@@ -99,7 +108,8 @@ export async function fetchFreshWidgetProps(fallbackOrg: string): Promise<Widget
   } catch {
     try {
       const inflow = await api<Inflow>('/mobile/inflow', { query: { period: 'today' } });
-      const fresh = widgetProps(inflow, org, dark, themeStyle);
+      const prev = await cachedProps();
+      const fresh = mergeFallbackWithCache(widgetProps(inflow, org, dark, themeStyle), prev);
       await setFileCache(KEY_WIDGET, JSON.stringify(fresh));
       return fresh;
     } catch {

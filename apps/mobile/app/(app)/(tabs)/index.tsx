@@ -4,8 +4,8 @@ import { Href, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { af } from '@/lib/api';
-import { allowed, can } from '@/lib/access';
-import { dateTime, money, todayIso } from '@/lib/format';
+import { allowed } from '@/lib/access';
+import { compactAmount, dateTime, money, todayIso } from '@/lib/format';
 import { STATUS } from '@/api/types';
 import { useInflow } from '@/api/inflow';
 import { InflowCard } from '@/components/InflowCard';
@@ -72,7 +72,7 @@ export default function Dashboard() {
     : router.push({ pathname: '/bagislar', params: { currency, start: target === 'month' ? `${today.slice(0, 7)}-01` : today, end: today } });
 
   return (
-    <Screen onRefresh={() => { query.refetch(); inflow.refetch(); }} refreshing={query.isRefetching}>
+    <Screen onRefresh={() => { query.refetch(); inflow.refetch(); if (allowed(access, 'sms', 'sms')) sms.refetch(); }} refreshing={query.isRefetching}>
       <Text style={ui.title}>Merhaba, {me?.first_name}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
         {allowed(access, undefined, 'donors') ? (
@@ -105,26 +105,25 @@ export default function Dashboard() {
                 <View style={ui.wrapGap}>
                   <Stat label="Bugün" value={money(k.today_cents, data.currency)} sub={change(k.today_cents, k.yesterday_cents)} onPress={() => openInflow('today')} />
                   <Stat label="Bu ay" value={money(k.month_cents, data.currency)} sub={change(k.month_cents, k.last_month_to_date_cents)} onPress={() => openInflow('month')} />
-                  <Stat label="Bağışçı" value={String(k.donor_count)} sub={`Bu ay ${k.new_donors_this_month} yeni`} onPress={() => router.push('/bagiscilar')} />
-                  <Stat label="Aktif kampanya" value={String(k.active_campaigns)} onPress={() => router.push('/kampanyalar')} />
+                  <Stat label="Bağışçı" value={k.donor_count.toLocaleString('tr-TR')} sub={`Bu ay ${k.new_donors_this_month.toLocaleString('tr-TR')} yeni`} onPress={() => router.push('/bagiscilar')} />
+                  <Stat label="Aktif kampanya" value={k.active_campaigns.toLocaleString('tr-TR')} onPress={() => router.push('/kampanyalar')} />
                 </View>
               ) : null}
 
               {(data.pending_donations_count > 0 || failedSms > 0) ? (
-                <Card>
-                  <Text style={[styles.cardTitle, { color: colors.text }]}>Bekleyen işler</Text>
-                  {data.pending_donations_count > 0 ? (
-                    <ListItem title={`${data.pending_donations_count} bekleyen bağış`} subtitle="Ödemesi onaylanmamış makbuzlar" chevron
-                      onPress={() => router.push({ pathname: '/bagislar', params: { gorunum: 'bekleyen' } })} />
-                  ) : null}
-                  {failedSms > 0 ? (
-                    <ListItem title={`${failedSms} bekleyen / başarısız SMS`} chevron onPress={() => router.push('/sms/gonderimler')} />
-                  ) : null}
-                </Card>
-              ) : null}
-
-              {can(access, 'receipts.create') ? (
-                <Btn title="Elle makbuz kes" onPress={() => router.push('/makbuz-kes')} />
+                <>
+                  <SectionTitle>Bekleyen işler</SectionTitle>
+                  <View style={ui.listCard}>
+                    {data.pending_donations_count > 0 ? (
+                      <ListItem title={`${data.pending_donations_count.toLocaleString('tr-TR')} bekleyen bağış`} subtitle="Ödemesi onaylanmamış makbuzlar" chevron
+                        onPress={() => router.push({ pathname: '/bagislar', params: { gorunum: 'bekleyen' } })} />
+                    ) : null}
+                    {data.pending_donations_count > 0 && failedSms > 0 ? <View style={ui.separator} /> : null}
+                    {failedSms > 0 ? (
+                      <ListItem title={`${failedSms.toLocaleString('tr-TR')} bekleyen / başarısız SMS`} chevron onPress={() => router.push('/sms/gonderimler')} />
+                    ) : null}
+                  </View>
+                </>
               ) : null}
 
               {data.monthly_donations.length ? <>
@@ -133,9 +132,9 @@ export default function Dashboard() {
                 <View style={styles.bars}>
                   {data.monthly_donations.map((m) => (
                     <View key={m.month} style={styles.barCol}>
-                      <Text style={styles.barValue} numberOfLines={1}>{m.total_cents ? money(m.total_cents, data.currency).replace(/\s?₺/, '') : ''}</Text>
+                      <Text style={[styles.barValue, { color: colors.muted }]} numberOfLines={1}>{compactAmount(m.total_cents)}</Text>
                       <View style={[styles.bar, { height: Math.max(4, (m.total_cents / peak) * 90) }]} />
-                      <Text style={styles.barLabel}>{m.month.slice(0, 3)}</Text>
+                      <Text style={[styles.barLabel, { color: colors.muted }]}>{m.month.slice(0, 3)}</Text>
                     </View>
                   ))}
                 </View>
@@ -201,12 +200,11 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  cardTitle: { fontSize: font.md, fontWeight: '700' },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, height: 140 },
   barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
   bar: { width: '70%', backgroundColor: '#10B981', borderRadius: radius.sm },
-  barValue: { fontSize: 10, color: '#94A3B8' },
-  barLabel: { fontSize: font.xs, color: '#94A3B8' },
+  barValue: { fontSize: 10 },
+  barLabel: { fontSize: font.xs },
   line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md, paddingVertical: 4 },
   track: { height: 8, borderRadius: 4, overflow: 'hidden' },
   fill: { height: 8, borderRadius: 4 },

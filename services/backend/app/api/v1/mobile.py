@@ -86,8 +86,8 @@ async def test_push_notification(
     errors: List[str] = []
     sent, dead = await push_messages(
         tokens,
-        title="e-İnfak Bildirim Testi",
-        body="Push bildirim altyapısı başarıyla çalışıyor.",
+        title="Bildirimler çalışıyor",
+        body="Bağış, havale ve sistem bildirimleri bu telefona anında ulaşacak.",
         data={"type": "test"},
         errors=errors,
     )
@@ -616,13 +616,22 @@ async def widget_bundle(
         tx_rows = (await db.execute(
             select(BankTransaction).where(*base_tx).order_by(BankTransaction.booked_at.desc()).limit(5)
         )).scalars().all()
+        from app.banking.parsers import parse_description
+
+        def _widget_sender(tx: BankTransaction) -> str:
+            parsed = parse_description(tx.description, tx.sender_name)
+            raw = (parsed.sender or tx.sender_name or "").strip()
+            if raw:
+                return staff_notify._title_tr(raw)[:40]
+            return (parsed.note or tx.description or "Havale").strip()[:40] or "Havale"
+
         pending_transfers = {
             "count": int(row[0] or 0),
             "total_cents": int(row[1] or 0),
             "items": [
                 {
                     "id": str(t.id),
-                    "sender": (t.sender_name or t.description or "Havale")[:40],
+                    "sender": _widget_sender(t),
                     "amount_cents": t.amount_cents,
                     "booked_at": t.booked_at,
                     "status": t.status.value if hasattr(t.status, "value") else str(t.status),

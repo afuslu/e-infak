@@ -39,18 +39,18 @@ export function openNotificationTarget(
     switch (data?.route) {
       case 'platform_ticket':
         return data?.ticket_id
-          ? router.push({ pathname: '/talep/[id]', params: { id: data.ticket_id } } as unknown as Href)
-          : router.push('/(tabs)/talepler' as Href);
+          ? router.push({ pathname: '/(platform)/talep/[id]', params: { id: data.ticket_id } } as unknown as Href)
+          : router.push('/(platform)/(tabs)/talepler' as Href);
       case 'platform_tickets':
-        return router.push('/(tabs)/talepler' as Href);
+        return router.push('/(platform)/(tabs)/talepler' as Href);
       case 'platform_demos':
-        return router.push({ pathname: '/(tabs)/talepler', params: { tab: 'demos' } } as unknown as Href);
+        return router.push({ pathname: '/(platform)/(tabs)/talepler', params: { tab: 'demos' } } as unknown as Href);
       case 'platform_org':
         return data?.org_id
-          ? router.push({ pathname: '/kurum/[id]', params: { id: data.org_id } } as unknown as Href)
-          : router.push('/(tabs)/kurumlar' as Href);
+          ? router.push({ pathname: '/(platform)/kurum/[id]', params: { id: data.org_id } } as unknown as Href)
+          : router.push('/(platform)/(tabs)/kurumlar' as Href);
       default:
-        return router.push('/(tabs)/talepler' as Href);
+        return router.push('/(platform)/(tabs)/talepler' as Href);
     }
   }
 

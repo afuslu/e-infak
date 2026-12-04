@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
@@ -64,13 +64,15 @@ function usePushWiring() {
 function useWidgetSync() {
   const { access, site, simulatingOrg } = useAuth();
   const { dark } = useTheme();
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
   // Simülasyonda operatörün ana ekranına başka kurumun tutarları yazılmaz.
   const inflow = useInflow('today', Platform.OS !== 'web' && !simulatingOrg && allowed(access, undefined, 'receipts'));
   useEffect(() => {
     if (inflow.data && !simulatingOrg) {
-      updateHomeWidgets(widgetProps(inflow.data, site?.name || ACTIVE_TENANT?.name || 'e-İnfak', dark));
+      updateHomeWidgets(widgetProps(inflow.data, site?.name || ACTIVE_TENANT?.name || 'e-İnfak', darkRef.current));
     }
-  }, [inflow.data, site?.name, dark, simulatingOrg]);
+  }, [inflow.data, site?.name, simulatingOrg]);
 }
 
 /** Uygulama açılışında ve arka plandan dönünce çevrimdışı kuyruğu otomatik senkronize eder. */

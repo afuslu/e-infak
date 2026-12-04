@@ -397,11 +397,13 @@ async def _donation_paid(db: AsyncSession, organization_id: UUID, payload: dict)
 
     extra: list[str] = []
     if channel == "transfer":
+        from app.banking.parsers import fold
+
         extra.append("Bağışçıyla otomatik eşleşti" if details.get("automatic") else "Bağışçıyla eşleştirildi")
         if details.get("bank_account_label"):
             extra.append(f"Hesap: {details['bank_account_label']}")
-        if details.get("sender") and details.get("sender") != (donation.donor.full_name if donation.donor else None):
-            extra.append(f"Gönderen: {details['sender']}")
+        if details.get("sender") and fold(details["sender"]) != fold(donation.donor.full_name if donation.donor else ""):
+            extra.append(f"Gönderen: {_title_tr(str(details['sender']))}")
     elif channel == "money_box" and details.get("money_box_code"):
         extra.append(f"Kumbara: {details['money_box_code']}")
     elif channel == "dues" and details.get("member_no"):
@@ -618,7 +620,33 @@ async def _payment_refunded(db: AsyncSession, organization_id: UUID, payload: di
             logger.warning("Donor refund push failed for %s: %s", order.id, exc)
 
 
+def _lower_tr(value: str) -> str:
+    return value.replace("İ", "i").replace("I", "ı").lower()
+
+
+def _upper_tr(value: str) -> str:
+    return value.replace("i", "İ").replace("ı", "I").upper()
+
+
+def _title_tr(value: str) -> str:
+    """Turn ALL-CAPS bank sender names ('HALİL ŞANLI', 'İSMAİL IŞIK') into readable Turkish title case."""
+    text = " ".join(value.split())
+    if not text or (text != _upper_tr(text) and text != _lower_tr(text)):
+        return text
+
+    def _cap(part: str) -> str:
+        if not part:
+            return part
+        return _upper_tr(part[0]) + _lower_tr(part[1:])
+
+    return " ".join(
+        "-".join(".".join(_cap(p) for p in sub.split(".")) for sub in word.split("-"))
+        for word in text.split(" ")
+    )
+
+
 async def _transfers_waiting(db: AsyncSession, organization_id: UUID, payload: dict) -> None:
+    from app.banking.parsers import fold, parse_description
     from app.models.automation import BankAccount, BankTransaction, ReconciliationStatus
 
     ids = [UUID(i) for i in payload.get("transaction_ids") or []]
@@ -634,12 +662,22 @@ async def _transfers_waiting(db: AsyncSession, organization_id: UUID, payload: d
     total = sum(r.amount_cents for r in rows if r.currency == currency)
     account = await db.get(BankAccount, rows[0].bank_account_id) if rows[0].bank_account_id else None
     biggest = rows[0]
+    parsed = parse_description(biggest.description, biggest.sender_name)
+    sender_raw = (parsed.sender or biggest.sender_name or "").strip()
+    sender = _title_tr(sender_raw) if sender_raw else ""
     if len(rows) == 1:
         title = f"{money(biggest.amount_cents, biggest.currency)} havale eşleşme bekliyor"
-        body = f"{biggest.sender_name or 'Gönderen bilinmiyor'}" + (f" · {biggest.description[:90]}" if biggest.description else "")
+        note = (parsed.note or "").strip()
+        if sender_raw and note and fold(note) == fold(sender_raw):
+            note = ""
+        if sender:
+            body = f"{sender} · {note[:90]}" if note else sender
+        else:
+            fallback = (note or biggest.description or "").strip()[:90]
+            body = f"Gönderen bilinmiyor · {fallback}" if fallback else "Gönderen bilinmiyor"
     else:
         title = f"{len(rows)} havale eşleşme bekliyor · {money(total, currency)}"
-        body = f"En büyüğü: {biggest.sender_name or 'Gönderen bilinmiyor'} {money(biggest.amount_cents, biggest.currency)}"
+        body = f"En büyüğü: {sender or 'Gönderen bilinmiyor'} {money(biggest.amount_cents, biggest.currency)}"
     if account:
         body += f"\n{account.label}"
     staff = await _staff(db, organization_id)

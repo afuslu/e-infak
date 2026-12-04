@@ -15,6 +15,24 @@ export function money(cents: number | null | undefined, currency = 'TRY'): strin
   }
 }
 
+/** Grafik sütunları için kısa tutar (1.127.910 ₺ → "1,1M", 734.537 ₺ → "735B"). */
+export function compactAmount(cents: number | null | undefined): string {
+  const value = Math.abs(cents || 0) / 100;
+  if (!value) return '';
+  const sign = (cents || 0) < 0 ? '-' : '';
+  const fmt = (n: number, maxDecimals: number) =>
+    n.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: maxDecimals });
+  if (value >= 999_500) {
+    const m = value / 1_000_000;
+    return `${sign}${fmt(m, m >= 100 ? 0 : 1)}M`;
+  }
+  if (value >= 1_000) {
+    const k = value / 1_000;
+    return `${sign}${fmt(k, k >= 10 ? 0 : 1)}B`;
+  }
+  return `${sign}${fmt(Math.round(value), 0)}`;
+}
+
 /** "1.250,50", "1.250" ya da "1250.5" → kuruş. Geçersizse null. */
 export function toCents(text: string): number | null {
   let t = (text || '').trim().replace(/\s|[₺$€]|(?:TRY|USD|EUR|TL)$/gi, '');
