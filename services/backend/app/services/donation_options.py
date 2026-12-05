@@ -146,6 +146,33 @@ async def check_item(db: AsyncSession, campaign, item, currency: str) -> None:
     item.metadata = meta
 
 
+def price_mismatch(campaign, cents: int, currency: str) -> Optional[tuple[str, int]]:
+    """A TL amount staff record against a campaign (a bank transfer turned into a receipt) that does not
+    fit the campaign's own price: (mode, unit price in cents). None when it fits or any amount goes.
+
+    Same rules as check_item and the Gelen Havaleler screens; staff may still save it (partial payment).
+    """
+    if campaign is None or cents <= 0 or currency != "TRY":
+        return None
+    options = campaign.donation_options or {}
+    mode = options.get("mode") or ("fixed" if getattr(campaign, "fixed_amount", False) else None)
+    unit = int((campaign.reference_amounts or {}).get("TRY") or 0)
+    if mode == "packages":
+        amounts = [int(p.get("amount_cents") or 0) for p in options.get("packages") or []]
+        amounts = [a for a in amounts if a > 0]
+        return ("packages", 0) if amounts and cents not in amounts else None
+    if not unit:
+        return None
+    if mode == "fixed":
+        return None if cents == unit else ("fixed", unit)
+    if mode in ("quantity", "share"):
+        return None if cents >= unit and cents % unit == 0 else (mode, unit)
+    if mode == "duration":
+        allowed = {unit, *(unit * int(m) for m in options.get("durations") or [])}
+        return None if cents in allowed else ("duration", unit)
+    return None
+
+
 async def _is_installment(db: AsyncSession, campaign, item, currency: str) -> bool:
     from app.models.subscription import Subscription
 

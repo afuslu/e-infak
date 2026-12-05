@@ -1007,6 +1007,58 @@ async def notify_receipt_cancelled(db: AsyncSession, organization_id: UUID, dona
     )
 
 
+PRICE_WORDS = {
+    "fixed": ("bağış tutarı", None),
+    "share": ("hisse fiyatı", "tutar hisse fiyatının tam katı değil"),
+    "quantity": ("birim fiyatı", "tutar birim fiyatın tam katı değil"),
+    "duration": ("aylık tutarı", "tutar seçilebilir sürelerden birine uymuyor"),
+    "packages": (None, "tutar paketlerden hiçbirine uymuyor"),
+}
+
+
+def price_mismatch_line(title: str, mode: str, unit_cents: int, amount_cents: int, split: bool) -> str:
+    """'Bağış tutarı 1.500,00 ₺ olan "Su Kuyusu" kampanyasına kaydedildi.' (with the part amount when split)."""
+    label, tail = PRICE_WORDS.get(mode, (None, "tutar kampanyanın fiyatıyla uyuşmuyor"))
+    part = f"{money(amount_cents)} tutarındaki kalem, " if split else ""
+    head = f'{label} {money(unit_cents)} olan "{title}" kampanyasına' if label else f'"{title}" kampanyasına'
+    text = f"{part}{head} kaydedildi" + (f"; {tail}" if tail else "") + "."
+    return text[0].upper() + text[1:]
+
+
+async def notify_price_mismatch(db: AsyncSession, organization_id: UUID, transfer: Any, donor: Optional[Donor],
+                                donation: Donation, parts: list[tuple[str, str, int, int]],
+                                saved_by: Optional[User], bank_label: Optional[str] = None) -> int:
+    """Denetim: havale, fiyatına uymayan bir kampanyaya makbuzlandı (ör. 500 TL havale, 1.500 TL'lik kampanya).
+
+    `parts`: (kampanya adı, mod, birim fiyat, kalem tutarı). Kaydeden hariç havale onaylayan / tüm makbuzları
+    gören yöneticilere sakin bir bildirim; acil sesi çalmaz.
+    """
+    if not parts:
+        return 0
+    staff = [u for u in await _staff(db, organization_id)
+             if (_can(u, "bank.approve") or _can(u, "receipts.view_all"))
+             and (saved_by is None or u.id != saved_by.id)]
+    amount = money(transfer.amount_cents, transfer.currency or "TRY")
+    split = len(parts) > 1 or parts[0][3] != transfer.amount_cents
+    head = f"{_donor_name(donor)} · {amount} havale"
+    what = [price_mismatch_line(title, mode, unit, cents, split) for title, mode, unit, cents in parts]
+    who = (getattr(saved_by, "full_name", None) or getattr(saved_by, "email", None)) if saved_by else None
+    saver = f"Kaydeden: {who}" if who else None
+    booked = transfer.booked_at.astimezone(TZ).strftime("%d.%m.%Y") if getattr(transfer, "booked_at", None) else None
+    facts = " · ".join(x for x in (
+        f"Makbuz: {donation.official_receipt_no or donation.receipt_number}",
+        f"Havale tarihi: {booked}" if booked else None, bank_label) if x)
+    return await deliver(
+        db, organization_id, staff, kind="system_alert", setting="system_alert", urgent=False,
+        title=f"Tutar uyuşmuyor · {amount}",
+        body="\n".join(x for x in (head, *what, saver, facts,
+                                    "Yanlışsa makbuzu iptal edip havaleyi yeniden eşleştirebilirsiniz.") if x),
+        push_body="\n".join(x for x in (head, *what, saver) if x),
+        data={"route": "donation", "donation_id": str(donation.id), "receipt_number": donation.receipt_number,
+              "transaction_id": str(transfer.id)},
+    )
+
+
 def bank_error_text(raw: Optional[str]) -> str:
     """What staff should do about a bank sync failure, in plain words; the bank's own text stays in the inbox."""
     text = (raw or "").strip()

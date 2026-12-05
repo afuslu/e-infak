@@ -77,6 +77,8 @@ export type Campaign = {
   donation_options?: import('@/lib/donationOptions').DonationOptions | null;
   checkout_fields_schema?: { key?: string; options?: string[] }[] | null;
   type_details?: Record<string, unknown> | null;
+  reference_amounts?: Record<string, number>;
+  fixed_amount?: boolean;
 };
 
 export type StaffUser = {

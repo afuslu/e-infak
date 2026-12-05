@@ -27,7 +27,7 @@ import {
 import { api } from '@/lib/axios';
 import { KURBAN_INTENTS, campaignIntents, type IntentCampaign } from '@/lib/campaign-intents';
 import { adminGet, apiErrorMessage, can, useAdminAccess, whatsappUrl } from '@/lib/admin-access';
-import { WhatsAppIcon, toast } from '@/components/admin/ui';
+import { WhatsAppIcon, confirmDialog, toast } from '@/components/admin/ui';
 import { type SmsTemplate, renderClientSmsTemplate, smsAmount, templatizeSmsText, updateSmsTemplateBody } from '@/lib/sms';
 import { GlobalStatCard, MuhasebeStatModal, type MuhasebeStatModalProps, ResponsiveDataToolbar, formatMoney } from './OnMuhasebeUI';
 import { BankReconciliationPanel } from '@/components/admin/BankReconciliationPanel';
@@ -98,6 +98,8 @@ interface CampaignOption {
   checkout_fields_schema?: IntentCampaign['checkout_fields_schema'];
   type_details?: IntentCampaign['type_details'];
   price_per_share_cents?: number | null;
+  reference_amounts?: Record<string, number> | null;
+  fixed_amount?: boolean;
 }
 
 interface BankAccountOption {
@@ -141,6 +143,39 @@ const formatDateTime = (iso?: string | null) =>
         minute: '2-digit',
       })
     : '—';
+
+/**
+ * Says why a line amount does not fit the campaign's own price (same rules as the
+ * site checkout, services/donation_options.py), or null when it fits or the campaign
+ * takes any amount. Only a warning: staff may still record a partial payment.
+ */
+const priceMismatch = (c: CampaignOption | undefined, cents: number, currency: string): string | null => {
+  if (!c || cents <= 0 || currency !== 'TRY') return null;
+  const opts = (c.donation_options || {}) as Record<string, any>;
+  const mode: string | undefined = opts.mode || (c.fixed_amount ? 'fixed' : undefined);
+  const unit = Number(c.reference_amounts?.TRY || c.price_per_share_cents || 0);
+  const tl = (v: number) => formatMoney(v, 'TRY');
+  if (mode === 'packages') {
+    const amounts: number[] = (opts.packages || []).map((p: any) => Number(p.amount_cents)).filter((v: number) => v > 0);
+    if (!amounts.length || amounts.includes(cents)) return null;
+    return `Bu kampanyanın paketleri: ${amounts.map(tl).join(', ')}. Girilen ${tl(cents)} hiçbirine uymuyor.`;
+  }
+  if (!unit) return null;
+  if (mode === 'fixed') {
+    return cents === unit ? null : `Bu kampanyanın bağış tutarı ${tl(unit)}; girilen ${tl(cents)}.`;
+  }
+  if (mode === 'quantity' || mode === 'share') {
+    if (cents >= unit && cents % unit === 0) return null;
+    const what = mode === 'share' ? 'hisse' : 'birim';
+    return `Bu kampanyada ${what} fiyatı ${tl(unit)}; girilen ${tl(cents)} bunun tam katı değil.`;
+  }
+  if (mode === 'duration') {
+    const allowed = new Set<number>([unit, ...((opts.durations || []) as number[]).map((m) => unit * m)]);
+    if (allowed.has(cents)) return null;
+    return `Bu kampanyanın aylık tutarı ${tl(unit)}; girilen ${tl(cents)} seçilebilir sürelerden birine uymuyor.`;
+  }
+  return null;
+};
 
 const isKurban = (c?: CampaignOption) => c && ['kurban', 'adak', 'akika'].includes(c.category);
 
@@ -291,6 +326,8 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
             checkout_fields_schema: c.checkout_fields_schema,
             type_details: c.type_details,
             price_per_share_cents: c.price_per_share_cents,
+            reference_amounts: c.reference_amounts,
+            fixed_amount: c.fixed_amount,
           })),
         );
       })
@@ -1194,6 +1231,24 @@ function ApproveDialog({
       onError('Niyet seçin');
       return;
     }
+    const mismatches = lines
+      .map((l) => {
+        const camp = campaigns.find((c) => c.id === l.campaign_id);
+        const why = priceMismatch(camp, toCents(l.amount), transfer.currency);
+        return why && camp ? `${camp.title}: ${why}` : null;
+      })
+      .filter(Boolean);
+    if (
+      mismatches.length &&
+      !(await confirmDialog({
+        title: 'Tutar kampanyanın fiyatıyla uyuşmuyor',
+        text: `${mismatches.join('\n')}\n\nYine de makbuz kesilsin mi?`,
+        confirmLabel: 'Yine de kaydet',
+        danger: false,
+      }))
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       const body: Record<string, any> = {
@@ -1373,8 +1428,9 @@ function ApproveDialog({
               {lines.map((line, idx) => {
                 const camp = campaigns.find((c) => c.id === line.campaign_id);
                 const intents = campaignIntents(camp);
+                const mismatch = priceMismatch(camp, toCents(line.amount), transfer.currency);
                 return (
-                  <div key={idx} className="rounded-xl border border-slate-200 bg-white p-2.5">
+                  <div key={idx} className={`rounded-xl border bg-white p-2.5 ${mismatch ? 'border-amber-300' : 'border-slate-200'}`}>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                       <div className="sm:col-span-7">
                         <select
@@ -1416,6 +1472,12 @@ function ApproveDialog({
                         ) : null}
                       </div>
                     </div>
+                    {mismatch ? (
+                      <p className="mt-1.5 flex items-start gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">
+                        <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+                        <span>{mismatch}</span>
+                      </p>
+                    ) : null}
                     {isKurban(camp) ? (
                       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-12">
                         <select

@@ -466,7 +466,29 @@ async def approve_transfer(transfer_id: UUID, payload: ApproveIn, request: Reque
             related=("donation", donation.id), dedupe_key=receipt_key(donation.id),
             extra={"bagis_kalemi": ", ".join(dict.fromkeys(c.title for c in campaigns))},
         )
+    # A line that does not fit its campaign's price (500 TL against a 1.500 TL campaign): staff were warned
+    # on screen; keep a mark on the receipt and tell the managers after it is saved.
+    from app.services.donation_options import price_mismatch
+    mismatched = []
+    for line, campaign, part in zip(lines, campaigns, donations):
+        found = price_mismatch(campaign, line.amount_cents, transfer.currency or "TRY")
+        if found:
+            part.payment_details = {**(part.payment_details or {}),
+                                    "price_mismatch": {"mode": found[0], "unit_cents": found[1]}}
+            mismatched.append((campaign.title, found[0], found[1], line.amount_cents))
     await db.commit()
+    if mismatched:
+        try:
+            from app.services import staff_notify
+
+            account = await db.get(BankAccount, transfer.bank_account_id) if transfer.bank_account_id else None
+            await staff_notify.notify_price_mismatch(db, org_id, transfer, donor, donation, mismatched, current_user,
+                                                     account.label if account else None)
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001 - the receipt is saved; a failed alert must not undo it
+            await db.rollback()
+            import logging
+            logging.getLogger(__name__).warning("price mismatch alert failed: %s", exc)
     return {"status": "matched", "donation_id": str(donation.id), "receipt_number": donation.receipt_number,
             "official_receipt_no": donation.official_receipt_no,
             "receipts": [d.official_receipt_no or d.receipt_number for d in donations]}

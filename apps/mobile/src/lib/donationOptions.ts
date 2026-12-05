@@ -1,5 +1,6 @@
 /** Campaign donation options (same rules as apps/web/lib/donation-options.ts and the server). */
 import type { SupportedCurrency } from '@/api/public';
+import { money } from '@/lib/format';
 
 export type DonationMode = 'free' | 'fixed' | 'quantity' | 'share' | 'duration' | 'packages';
 export type DonationOptions = {
@@ -83,4 +84,32 @@ export function limits(o: DonationOptions | null) {
   if (!o?.mode) return { locked: false, min: 1, max: 100 };
   if (o.mode === 'quantity' || o.mode === 'share') return { locked: true, min: o.min_qty || 1, max: o.max_qty || 100 };
   return { locked: o.mode !== 'free', min: 1, max: 1 };
+}
+
+/**
+ * Why a TL amount recorded against a campaign (e.g. a bank transfer turned into a
+ * receipt) does not fit the campaign's own price; null when it fits or any amount goes.
+ * Same rules as the server check and the web Gelen Havaleler screen. Only a warning.
+ */
+export function priceMismatch(c: (OptionCampaign & { fixed_amount?: boolean }) | undefined | null, cents: number, currency: string): string | null {
+  if (!c || cents <= 0 || currency !== 'TRY') return null;
+  const o = c.donation_options || {};
+  const mode = o.mode || (c.fixed_amount ? 'fixed' : undefined);
+  const unit = Number(c.reference_amounts?.TRY || 0);
+  if (mode === 'packages') {
+    const amounts = (o.packages || []).map((p) => Number(p.amount_cents)).filter((v) => v > 0);
+    if (!amounts.length || amounts.includes(cents)) return null;
+    return `Bu kampanyanın paketleri: ${amounts.map((v) => money(v)).join(', ')}. ${money(cents)} hiçbirine uymuyor.`;
+  }
+  if (!unit) return null;
+  if (mode === 'fixed') return cents === unit ? null : `Bu kampanyanın bağış tutarı ${money(unit)}; havale ${money(cents)}.`;
+  if (mode === 'quantity' || mode === 'share') {
+    if (cents >= unit && cents % unit === 0) return null;
+    return `Bu kampanyada ${mode === 'share' ? 'hisse' : 'birim'} fiyatı ${money(unit)}; havale ${money(cents)}, bunun tam katı değil.`;
+  }
+  if (mode === 'duration') {
+    if ([unit, ...(o.durations || []).map((m) => unit * m)].includes(cents)) return null;
+    return `Bu kampanyanın aylık tutarı ${money(unit)}; havale ${money(cents)} seçilebilir sürelerden birine uymuyor.`;
+  }
+  return null;
 }

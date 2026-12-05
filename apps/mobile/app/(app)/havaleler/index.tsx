@@ -7,7 +7,8 @@ import { api, af } from '@/lib/api';
 import { can } from '@/lib/access';
 import { dateTime, money } from '@/lib/format';
 import { useDebounced } from '@/lib/paged';
-import { useCampaignOptions } from '@/api/hooks';
+import { useCampaignOptions, useCampaigns } from '@/api/hooks';
+import { priceMismatch } from '@/lib/donationOptions';
 import { Donor } from '@/api/types';
 import { Badge, Btn, Card, Empty, Field, ListItem, Notice, QueryView, Screen, SearchBar, Select, Sheet, SwitchRow, useUi } from '@/components/ui';
 import { confirm, notify, notifyError } from '@/components/toast';
@@ -29,6 +30,7 @@ export default function Transfers() {
   const { colors } = useTheme();
   const ui = useUi();
   const campaigns = useCampaignOptions();
+  const campaignList = useCampaigns().data?.items;
   const query = useQuery({
     queryKey: ['incoming-transfers'],
     queryFn: () => api<{ total: number; items: Transfer[] }>('/admin/incoming-transfers', { query: { status: 'unmatched', limit: 100 } }),
@@ -63,10 +65,15 @@ export default function Transfers() {
     queryClient.invalidateQueries({ queryKey: ['donations'] });
   };
 
+  const mismatch = open && campaignId
+    ? priceMismatch(campaignList?.find((c) => c.id === campaignId), open.amount_cents, open.currency)
+    : null;
+
   const approve = async () => {
     if (!open) return;
     if (!campaignId) return notify('Bağış kalemini seçin.', 'error');
     if (!donor && !(newDonor && newName.trim().length >= 2)) return notify('Bağışçı seçin ya da yeni bağışçı adını yazın.', 'error');
+    if (mismatch && !(await confirm('Tutar kampanyanın fiyatıyla uyuşmuyor', `${mismatch}\n\nYine de makbuz kesilsin mi?`, 'Yine de kaydet'))) return;
     setBusy(true);
     try {
       const result = await api<{ receipt_number: string }>(`/admin/incoming-transfers/${open.id}/approve`, {
@@ -150,6 +157,7 @@ export default function Transfers() {
               </>
             )}
             <Select label="Bağış kalemi" value={campaignId} options={campaigns} onChange={setCampaignId} searchable />
+            {mismatch ? <Notice tone="warn" text={mismatch} /> : null}
             <SwitchRow label="Bağışçıya makbuz SMS'i gönder" value={sendReceipt} onValueChange={setSendReceipt} />
           </>
         ) : null}
