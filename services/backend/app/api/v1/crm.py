@@ -933,6 +933,10 @@ def _donation_row(d: Donation, names: dict) -> dict:
             is_staff_receipt(d) and d.status == DonationStatus.PENDING),
         "movable": is_staff_receipt(d) or d.status == DonationStatus.CONFIRMED,
         "bank_matched": bool((d.payment_details or {}).get("bank_transaction_id")),
+        # POST /donations/{id}/edit: campaign always, amount only on receipts no bank/card payment stands behind.
+        "editable": d.status == DonationStatus.CONFIRMED or (
+            is_staff_receipt(d) and d.status == DonationStatus.PENDING),
+        "amount_editable": amount_editable(d),
         "source": d.payment_provider,
         "paid_at": d.paid_at or d.created_at,
         "quantity": (d.payment_details or {}).get("adet") or 1,
@@ -1943,6 +1947,95 @@ async def set_receipt_staff(request: Request, donation_id: UUID, payload: Receip
     _audit(db, org_id, current_user, "makbuz_personel_degisti", {
         "donation_id": str(donation.id), "receipt_number": donation.receipt_number, "donor_id": str(donation.donor_id),
         "from_user_id": str(old) if old else None, "to_user_id": str(payload.user_id) if payload.user_id else None})
+    await db.commit()
+    return _donation_row(donation, await _staff_names(db, org_id))
+
+
+class EditReceiptIn(BaseModel):
+    campaign_id: Optional[UUID] = None
+    amount_cents: Optional[int] = Field(default=None, gt=0, le=1_000_000_000)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+def amount_editable(donation: Donation) -> bool:
+    """A receipt's amount may be corrected only when no bank transfer or card payment stands behind it."""
+    provider = donation.payment_provider or ""
+    return (is_staff_receipt(donation) and not provider.startswith("bank:")
+            and not (donation.payment_details or {}).get("bank_transaction_id"))
+
+
+@router.post("/donations/{donation_id}/edit")
+async def edit_receipt(request: Request, donation_id: UUID, payload: EditReceiptIn, db: AsyncSession = Depends(get_db),
+                       current_user: User = Depends(get_current_user)):
+    """STK PRO "makbuzu düzenle": bir kalemin kampanyasını ve (elle makbuzda) tutarını düzeltir; makbuz no aynı kalır."""
+    from app.models.kurban import KurbanCampaign, KurbanShare
+    from app.models.membership import MemberDue
+    from app.models.orphan import OrphanSponsorship
+    from app.models.sponsorship import PledgeInstallment
+    from app.services.donation_hooks import on_donation_confirmed
+    from app.services.fx import add_to_campaign, add_to_donor
+
+    org_id = _org_id(request)
+    ensure_capability(current_user, "receipts.cancel", "Makbuz düzeltme yetkiniz yok")
+    donation = await _staff_receipt(db, org_id, donation_id, current_user)
+    staff = is_staff_receipt(donation)
+    if not (donation.status == DonationStatus.CONFIRMED or (staff and donation.status == DonationStatus.PENDING)):
+        raise HTTPException(status_code=409, detail="İptal edilmiş makbuz düzenlenemez")
+
+    new_campaign = donation.campaign
+    if payload.campaign_id and payload.campaign_id != donation.campaign_id:
+        new_campaign = (await db.execute(select(Campaign).where(
+            Campaign.id == payload.campaign_id, Campaign.organization_id == org_id).with_for_update())).scalar_one_or_none()
+        if not new_campaign:
+            raise HTTPException(status_code=404, detail="Kampanya bulunamadı")
+    new_amount = payload.amount_cents or donation.amount_cents
+    if new_amount != donation.amount_cents and not amount_editable(donation):
+        raise HTTPException(status_code=409, detail="Tutar banka hareketine veya kart ödemesine bağlı; değiştirilemez. Yalnız kalemi düzeltebilirsiniz")
+    campaign_changed = new_campaign.id != donation.campaign_id
+    if not campaign_changed and new_amount == donation.amount_cents:
+        raise HTTPException(status_code=422, detail="Değişiklik yok")
+
+    if (await db.execute(select(KurbanCampaign.id).where(
+            KurbanCampaign.organization_id == org_id,
+            KurbanCampaign.donation_campaign_id.in_({donation.campaign_id, new_campaign.id})).limit(1))).first():
+        raise HTTPException(status_code=409, detail="Kurban kalemindeki makbuz düzenlenemez; Kurban modülünden düzeltin veya iptal edip yeniden kesin")
+    for model in (KurbanShare, PledgeInstallment, MemberDue, OrphanSponsorship):
+        if (await db.execute(select(model.id).where(model.donation_id == donation.id).limit(1))).first():
+            raise HTTPException(status_code=409, detail="Makbuz bir kurban, taksit, aidat veya yetim kaydına bağlı; iptal edip yeniden kesin")
+
+    old_campaign, old_amount = donation.campaign, donation.amount_cents
+    donor = donation.donor
+    confirmed = donation.status == DonationStatus.CONFIRMED
+    if confirmed:
+        try:
+            await on_donation_cancelled(db, donation)
+        except DonationEffectsLocked as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if old_campaign:
+            remove_from_campaign(donation, old_campaign)
+        if donor:
+            remove_from_donor(donor, donation)
+    donation.campaign = new_campaign
+    donation.campaign_id = new_campaign.id
+    donation.amount_cents = new_amount
+    if confirmed:
+        await add_to_campaign(db, donation, new_campaign)
+        if donor:
+            await add_to_donor(db, donor, donation)
+        await on_donation_confirmed(db, donation, donor)
+    reason = sanitize_public_text(payload.reason)
+    change = {
+        "at": datetime.now(timezone.utc).isoformat(), "by": str(current_user.id), "reason": reason,
+        "from_campaign_id": str(old_campaign.id) if old_campaign else None, "to_campaign_id": str(new_campaign.id),
+        "from_amount_cents": old_amount, "to_amount_cents": new_amount,
+    }
+    details = dict(donation.payment_details or {})
+    details["edits"] = [*(details.get("edits") or []), change]
+    donation.payment_details = details
+    _audit(db, org_id, current_user, "makbuz_duzenle", {
+        **change, "donation_id": str(donation.id), "receipt_number": donation.receipt_number,
+        "donor_id": str(donation.donor_id), "currency": donation.currency,
+        "from_campaign": old_campaign.title if old_campaign else None, "to_campaign": new_campaign.title})
     await db.commit()
     return _donation_row(donation, await _staff_names(db, org_id))
 

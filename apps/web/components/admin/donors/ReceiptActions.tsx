@@ -3,7 +3,8 @@
 /** Receipt corrections on the donor card: remove a receipt with its bank match, move it, merge duplicate cards. */
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { adminGet, adminSend, apiErrorMessage, formatMoney } from '../../../lib/admin-access'
+import axios from 'axios'
+import { adminApiBase, adminAuthHeaders, adminGet, adminSend, apiErrorMessage, formatMoney } from '../../../lib/admin-access'
 import { DonorPicker, type PickedDonor } from '../DonorPicker'
 import { inputClass } from '../FormKit'
 import { Modal, toast } from '../ui'
@@ -139,6 +140,72 @@ export function MergeDonorDialog({ donorId, donorName, onClose }: { donorId: str
           <button type="button" className={danger} disabled={busy || !target || same} onClick={submit}>{busy ? 'Birleştiriliyor…' : 'Birleştir'}</button>
         </div>
       </div>
+    </Modal>
+  )
+}
+
+const toCents = (value: string) => Math.round(Number(value.replace(/\./g, '').replace(',', '.')) * 100) || 0
+const fromCents = (cents: number) => (cents / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2, useGrouping: false })
+
+/** STK PRO "makbuzu düzenle": one item's campaign and, on staff receipts without a bank/card payment, its amount. */
+export function EditReceiptDialog({ donation, onClose, onDone }: {
+  donation: ReceiptRef & Pick<DonorDonation, 'campaign_id' | 'amount_editable'>; onClose: () => void; onDone: () => void
+}) {
+  const [campaigns, setCampaigns] = useState<{ id: string; title: string }[]>([])
+  const [campaignId, setCampaignId] = useState(donation.campaign_id || '')
+  const [amount, setAmount] = useState(fromCents(donation.amount_cents))
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    axios.get(`${adminApiBase()}/api/v1/campaigns`, { headers: adminAuthHeaders(), params: { page_size: 500 } })
+      .then((res) => setCampaigns(res.data.items || []))
+      .catch(() => toast.error('Kampanya listesi yüklenemedi'))
+  }, [])
+
+  const cents = toCents(amount)
+  const changed = campaignId !== (donation.campaign_id || '') || (!!donation.amount_editable && cents !== donation.amount_cents)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await adminSend('post', `/donations/${donation.id}/edit`, {
+        campaign_id: campaignId || null,
+        ...(donation.amount_editable ? { amount_cents: cents } : {}),
+        reason: reason.trim(),
+      })
+      toast.ok('Makbuz güncellendi')
+      onClose()
+      onDone()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Makbuz güncellenemedi'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Makbuzu Düzenle" description={label(donation)} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-[13px] text-gray-600">Makbuz numarası aynı kalır; kampanya ve bağışçı toplamları yeni kaleme ve tutara göre düzeltilir.</p>
+        <label className="block text-xs font-bold text-gray-600">Bağış kalemi
+          <select autoFocus className={`${inputClass} mt-1`} value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+            {!campaigns.some((c) => c.id === campaignId) && <option value={campaignId}>{campaignId ? 'Mevcut kalem' : 'Seçin'}</option>}
+            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </select>
+        </label>
+        <label className="block text-xs font-bold text-gray-600">Tutar ({donation.currency})
+          <input className={`${inputClass} mt-1`} inputMode="decimal" value={amount} disabled={!donation.amount_editable}
+            onChange={(e) => setAmount(e.target.value)} />
+          {!donation.amount_editable && <span className="mt-1 block font-normal text-gray-500">Tutar banka hareketine veya kart ödemesine bağlı; yalnız kalem değiştirilebilir.</span>}
+        </label>
+        <label className="block text-xs font-bold text-gray-600">Neden
+          <input className={`${inputClass} mt-1`} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Örn. bağışçı yanlış kalem seçti" />
+        </label>
+        <div className="flex justify-end gap-2">
+          <button type="button" className={ghost} onClick={onClose}>Vazgeç</button>
+          <button type="submit" className={primary} disabled={busy || !changed || cents <= 0 || reason.trim().length < 3}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+        </div>
+      </form>
     </Modal>
   )
 }

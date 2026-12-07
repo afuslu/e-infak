@@ -155,3 +155,55 @@ async def test_corrections_are_refused(db_session):
     with pytest.raises(HTTPException) as exc:
         await _move(db_session, org, admin, receipt, berna.id)
     assert exc.value.status_code == 409
+
+
+async def _edit(db, org, user, donation, **kw):
+    return await crm.edit_receipt(_request(org), donation.id, crm.EditReceiptIn(reason="Bağışçı yanlış kalem seçti", **kw), db, user)
+
+
+async def test_manual_receipt_campaign_and_amount_are_corrected(db_session):
+    org, admin, _, gazze, genel, ali, _ = await _bank_setup(db_session)
+    donation = await _receipt(db_session, org, admin, ali, gazze, provider=crm.MANUAL_PROVIDER)
+    number = donation.receipt_number
+    assert gazze.collected_cents == 100_000 and ali.total_donated_cents == 100_000
+
+    row = await _edit(db_session, org, admin, donation, campaign_id=genel.id, amount_cents=105_000)
+
+    assert row["receipt_number"] == number and row["campaign_title"] == "Genel Bağış" and row["amount_cents"] == 105_000
+    assert gazze.collected_cents == 0 and genel.collected_cents == 105_000
+    assert ali.total_donated_cents == 105_000 and ali.total_donations == 1
+    assert donation.payment_details["edits"][0]["from_amount_cents"] == 100_000
+    audit = (await db_session.execute(select(crm.AuditLog).where(crm.AuditLog.action == "makbuz_duzenle"))).scalar_one()
+    assert audit.details["to_campaign"] == "Genel Bağış"
+
+    with pytest.raises(HTTPException) as nothing:
+        await _edit(db_session, org, admin, donation, campaign_id=genel.id, amount_cents=105_000)
+    assert nothing.value.status_code == 422
+
+
+async def test_bank_receipt_amount_is_locked_but_campaign_moves(db_session):
+    org, admin, _, gazze, genel, ali, _ = await _bank_setup(db_session)
+    donation = await _receipt(db_session, org, admin, ali, gazze, provider="bank:test")
+    with pytest.raises(HTTPException) as locked:
+        await _edit(db_session, org, admin, donation, amount_cents=90_000)
+    assert locked.value.status_code == 409
+
+    await _edit(db_session, org, admin, donation, campaign_id=genel.id)
+    assert genel.collected_cents == 100_000 and gazze.collected_cents == 0 and ali.total_donated_cents == 100_000
+
+
+async def test_kurban_receipt_and_pending_receipt(db_session):
+    org, admin, kurban, gazze, genel, ali, _ = await _bank_setup(db_session)
+    db_session.add(KurbanCampaign(organization_id=org.id, title="Kurban 2026", donation_campaign_id=kurban.id,
+                                  price_per_share_cents=100_000))
+    await db_session.flush()
+    plain = await _receipt(db_session, org, admin, ali, gazze, provider=crm.MANUAL_PROVIDER)
+    with pytest.raises(HTTPException) as to_kurban:
+        await _edit(db_session, org, admin, plain, campaign_id=kurban.id)
+    assert to_kurban.value.status_code == 409
+
+    pending = await _receipt(db_session, org, admin, ali, gazze, provider=crm.MANUAL_PROVIDER, pending=True)
+    before = (gazze.collected_cents, genel.collected_cents, ali.total_donated_cents)
+    await _edit(db_session, org, admin, pending, campaign_id=genel.id, amount_cents=50_000)
+    assert pending.amount_cents == 50_000 and pending.campaign_id == genel.id
+    assert (gazze.collected_cents, genel.collected_cents, ali.total_donated_cents) == before

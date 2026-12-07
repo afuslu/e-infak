@@ -17,7 +17,7 @@ import { QuickSmsDialog, sentNotice } from '../QuickSmsDialog'
 import { QuickWhatsAppDialog } from '../QuickWhatsAppDialog'
 import { DonorReminders } from '../DonorReminders'
 import { Modal, WhatsAppIcon, confirmDialog, toast } from '../ui'
-import { MergeDonorDialog, MoveReceiptDialog, RemoveReceiptDialog } from './ReceiptActions'
+import { EditReceiptDialog, MergeDonorDialog, MoveReceiptDialog, RemoveReceiptDialog } from './ReceiptActions'
 import { DonorForm } from './DonorForm'
 import { type DonorCard, type DonorDonation, type DonorOptions, type DonorPerms, KURBAN_TYPE_LABEL, type Staff, formatPhone } from './types'
 
@@ -49,6 +49,7 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
   const [waOpen, setWaOpen] = useState(false)
   const [removing, setRemoving] = useState<DonorDonation | null>(null)
   const [moving, setMoving] = useState<DonorDonation | null>(null)
+  const [editingReceipt, setEditingReceipt] = useState<DonorDonation | null>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [smsLog, setSmsLog] = useState<SmsMessage[]>([])
   const [callLog, setCallLog] = useState<{
@@ -285,7 +286,11 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
                         <td className={td}>
                           <div className="font-medium text-gray-900">{d.campaign_title || 'Genel Bağış'}</div>
                           <div className="text-[11px] text-gray-400">{d.payment_method_label}{d.on_behalf_of ? ` · Adına: ${d.on_behalf_of}` : ''}{d.intent ? ` · Niyet: ${d.intent}` : ''}</div>
-                          {canCancel && (d.movable || d.removable) && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                          {canCancel && (d.editable || d.movable || d.removable) && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                            {d.editable && (
+                              <button type="button" onClick={() => setEditingReceipt(d)}
+                                className="text-left text-[12px] font-bold text-amber-700 hover:underline">Düzenle</button>
+                            )}
                             {d.movable && (
                               <button type="button" onClick={() => setMoving(d)}
                                 className="text-left text-[12px] font-bold text-sky-700 hover:underline">Başka karta taşı</button>
@@ -456,6 +461,7 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
         </Modal>
       )}
       {removing && <RemoveReceiptDialog donation={removing} onClose={() => setRemoving(null)} onDone={load} />}
+      {editingReceipt && <EditReceiptDialog donation={editingReceipt} onClose={() => setEditingReceipt(null)} onDone={load} />}
       {moving && <MoveReceiptDialog donation={moving} donorId={card.id} onClose={() => setMoving(null)} onDone={load} />}
       {mergeOpen && <MergeDonorDialog donorId={card.id} donorName={card.full_name} onClose={() => setMergeOpen(false)} />}
       {smsOpen && (
