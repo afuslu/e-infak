@@ -66,6 +66,7 @@ interface QuickDonationFormProps {
 
 const EXTRA_I18N: Record<'tr' | 'en' | 'ar', Record<string, string>> = {
   tr: {
+    hideName: 'İsmimi bağışçı listesinde gizle',
     allowEmail: 'E-posta bilgilendirmelerine izin veriyorum',
     allowSms: 'SMS bilgilendirmelerine izin veriyorum',
     cardUnavailable: 'Kartla bağış şu an kullanılamıyor; Havale / EFT ile bağış yapabilirsiniz.',
@@ -98,6 +99,7 @@ const EXTRA_I18N: Record<'tr' | 'en' | 'ar', Record<string, string>> = {
     editorPreview: 'Önizleme modunda gerçek ödeme başlatılmaz.',
   },
   en: {
+    hideName: 'Hide my name on the public donor list',
     allowEmail: 'I agree to receive email updates',
     allowSms: 'I agree to receive SMS updates',
     cardUnavailable: 'Card payments are not available right now; you can donate by bank transfer.',
@@ -130,6 +132,7 @@ const EXTRA_I18N: Record<'tr' | 'en' | 'ar', Record<string, string>> = {
     editorPreview: 'Live checkout is disabled in editor preview mode.',
   },
   ar: {
+    hideName: 'إخفاء اسمي من قائمة المتبرعين',
     allowEmail: 'أوافق على استلام التحديثات عبر البريد الإلكتروني',
     allowSms: 'أوافق على استلام التحديثات عبر الرسائل النصية',
     cardUnavailable: 'الدفع بالبطاقة غير متاح حاليًا؛ يمكنك التبرع عبر التحويل البنكي.',
@@ -253,6 +256,7 @@ export function QuickDonationForm({
   const [isGift, setIsGift] = useState(false)
   const [onBehalfOf, setOnBehalfOf] = useState('')
   const [onBehalfOfPhone, setOnBehalfOfPhone] = useState('')
+  const [isAnonymous, setIsAnonymous] = useState(false)
   const [kvkkAccepted, setKvkkAccepted] = useState(false)
   const [termsAccepted, setTermsAccepted] = useState(false)
   const { legal, cardPayments, ibanPageUrl, whatsappOptin } = useCheckoutLegal()
@@ -358,7 +362,7 @@ export function QuickDonationForm({
           last_name: effLastName || 'Bağışçı',
           email: effEmail,
           phone: effPhone || '05000000000',
-          is_anonymous: false,
+          is_anonymous: isAnonymous,
           allow_email: false,
           allow_sms: false,
           allow_whatsapp: whatsappOptin && allowWhatsapp,
@@ -567,6 +571,7 @@ export function QuickDonationForm({
             onChange={(e) => setOnBehalfOfPhone(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-3" />
         </div>
       )}
+      <label className="flex gap-2 text-xs text-slate-600"><input type="checkbox" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} /> {ex.hideName}</label>
       <ConsentChecks whatsapp={allowWhatsapp} onWhatsapp={whatsappOptin ? setAllowWhatsapp : undefined} legal={legal} kvkk={kvkkAccepted} onKvkk={setKvkkAccepted}
         terms={termsAccepted} onTerms={setTermsAccepted} requireTerms={paymentMethod === 'credit_card'} />
       {paymentMethod === 'credit_card' && (
