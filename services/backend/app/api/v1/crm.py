@@ -693,21 +693,48 @@ async def update_donor(request: Request, donor_id: UUID, payload: DonorUpdate, d
 async def delete_donor(request: Request, donor_id: UUID, db: AsyncSession = Depends(get_db),
                        current_user: User = Depends(get_current_user)):
     """Bağışı ve üyeliği bulunmayan hatalı/test bağışçı kaydını KVKK kapsamında siler."""
-    from app.models.membership import Member
-
     org_id = _org_id(request)
     donor = await _get_donor(db, org_id, donor_id)
     ensure_capability(current_user, "donors.delete", "Bağışçı silme yetkiniz yok")
     if donor.assigned_user_id != current_user.id:
         ensure_capability(current_user, "donors.update_all", "Yalnız temsilcisi olduğunuz bağışçıları silebilirsiniz")
-    if (await db.execute(select(Donation.id).where(Donation.donor_id == donor.id).limit(1))).first():
-        raise HTTPException(status_code=409, detail="Bağış kaydı bulunan bağışçı silinemez")
-    if (await db.execute(select(Member.id).where(Member.donor_id == donor.id).limit(1))).first():
-        raise HTTPException(status_code=409, detail="Üyelik kaydı bulunan bağışçı silinemez")
+    for model, what in _donor_delete_blockers():
+        if (await db.execute(select(model.id).where(model.donor_id == donor.id).limit(1))).first():
+            raise HTTPException(status_code=409, detail=f"Bu bağışçının {what} var; kart silinemez. "
+                                                        "Mükerrer kartsa “Birleştir” ile asıl karta taşıyın")
     _audit(db, org_id, current_user, "bagisci_sil", {"donor_id": str(donor.id), "full_name": donor.full_name})
+    await _purge_donor_rows(db, [donor.id])
     await db.delete(donor)
     await db.commit()
     return {"deleted": True}
+
+
+def _donor_delete_blockers() -> list:
+    """Records that keep a donor card: money, membership or a commitment. Their rows must stay."""
+    from app.models.kurban import KurbanShare
+    from app.models.membership import Member
+    from app.models.payment import PaymentOrder
+    from app.models.sponsorship import Pledge, WellShare
+    from app.models.student_sponsorship import StudentSponsorship
+    from app.models.subscription import Subscription
+    from app.models.water_well import WaterWell
+
+    return [
+        (Donation, "makbuz kaydı (iptal edilmiş olanlar dahil)"), (Member, "üyelik kaydı"),
+        (PaymentOrder, "online ödeme denemesi"), (Subscription, "düzenli bağış talimatı"), (Pledge, "taahhüt kaydı"),
+        (KurbanShare, "kurban hissesi"), (WellShare, "su kuyusu hissesi"), (WaterWell, "su kuyusu kaydı"),
+        (StudentSponsorship, "öğrenci sponsorluğu"),
+    ]
+
+
+async def _purge_donor_rows(db: AsyncSession, donor_ids: list) -> None:
+    """The card's own notes and consent records go with it (KVKK erasure); other links are cleared by the database."""
+    from sqlalchemy import delete as sql_delete
+
+    from app.models.automation import ConsentRecord
+
+    for model in (DonorNote, ConsentRecord):
+        await db.execute(sql_delete(model).where(model.donor_id.in_(donor_ids)))
 
 
 class DonorBulkUpdate(BaseModel):
@@ -827,12 +854,12 @@ async def bulk_donors(request: Request, payload: DonorBulkIn, db: AsyncSession =
         ensure_capability(current_user, "donors.delete", "Bağışçı silme yetkiniz yok")
         if not has_capability(current_user, "donors.update_all"):
             conditions.append(Donor.assigned_user_id == current_user.id)
-        has_donation = select(Donation.id).where(Donation.donor_id == Donor.id).exists()
-        has_member = select(Member.id).where(Member.donor_id == Donor.id).exists()
-        ids = (await db.execute(select(Donor.id).where(*conditions, ~has_donation, ~has_member))).scalars().all()
+        kept = [~select(model.id).where(model.donor_id == Donor.id).exists() for model, _ in _donor_delete_blockers()]
+        ids = (await db.execute(select(Donor.id).where(*conditions, *kept))).scalars().all()
         if ids:
             from sqlalchemy import delete as sql_delete
 
+            await _purge_donor_rows(db, ids)
             await db.execute(sql_delete(Donor).where(Donor.id.in_(ids)))
         _audit(db, org_id, current_user, "bagisci_toplu_sil", {"deleted": len(ids), "selected": count})
         await db.commit()

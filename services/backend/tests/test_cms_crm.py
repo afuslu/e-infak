@@ -559,3 +559,27 @@ async def test_pledge_autocharge_retries_once_per_order_and_gives_up(db_session,
     assert pledge.auto_charge is False and "POS kapalı" in pledge.last_charge_error
     orders = (await db_session.execute(_select(_func.count(PaymentOrder.id)).where(PaymentOrder.idempotency_key == f"pledge:{inst.id}"))).scalar_one()
     assert orders == 1 and inst.status == "pending"
+
+
+async def test_donor_with_notes_is_deleted_and_payment_attempt_keeps_the_card(db_session):
+    from sqlalchemy import select
+
+    from app.models.donor_note import DonorNote
+    from app.models.payment import PaymentOrder
+
+    org, admin = (await _setup(db_session))[:2]
+    noted = Donor(organization_id=org.id, first_name="Notlu", last_name="Kart")
+    tried = Donor(organization_id=org.id, first_name="Denemeli", last_name="Kart")
+    db_session.add_all([noted, tried])
+    await db_session.flush()
+    db_session.add(DonorNote(donor_id=noted.id, content="STK PRO notu"))
+    db_session.add(PaymentOrder(organization_id=org.id, donor_id=tried.id, merchant_payment_id=uuid.uuid4().hex,
+                                idempotency_key="deneme-1", payment_method="credit_card", total_cents=10_000))
+    await db_session.flush()
+
+    assert await crm.delete_donor(_request(org, "DELETE"), noted.id, db_session, admin) == {"deleted": True}
+    assert (await db_session.execute(select(DonorNote).where(DonorNote.donor_id == noted.id))).first() is None
+
+    with pytest.raises(HTTPException) as kept:
+        await crm.delete_donor(_request(org, "DELETE"), tried.id, db_session, admin)
+    assert kept.value.status_code == 409 and "online ödeme denemesi" in kept.value.detail

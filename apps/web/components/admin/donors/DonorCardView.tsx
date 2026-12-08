@@ -101,7 +101,11 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
   }
 
   const remove = async () => {
-    const ok = await confirmDialog({ title: `"${card.full_name}" silinsin mi?`, text: 'Bu bağışçının hiç bağışı bulunmuyor. Kayıt kalıcı olarak silinecek.', danger: true })
+    if (card.donations.length) {
+      toast.error('Makbuzu olan kart silinemez (iptal edilmiş makbuzlar dahil). Mükerrer kartsa “Birleştir” ile asıl karta taşıyın.')
+      return
+    }
+    const ok = await confirmDialog({ title: `"${card.full_name}" silinsin mi?`, text: 'Bu bağışçının hiç bağışı bulunmuyor. Kayıt, notları ve onay kayıtlarıyla birlikte kalıcı olarak silinecek.', danger: true })
     if (!ok) return
     try {
       await adminSend('delete', `/donors/${card.id}`)
@@ -196,7 +200,7 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
               <GitMerge className="h-4 w-4" /> Birleştir
             </button>
           )}
-          {perms.remove && card.donations.length === 0 && (
+          {perms.remove && (
             <button type="button" onClick={remove} title="Bağışı olmayan kaydı sil" aria-label="Bağışçıyı sil"
               className="rounded-lg p-2 text-gray-400 hover:bg-rose-50 hover:text-rose-600">
               <Trash2 className="h-4 w-4" />
