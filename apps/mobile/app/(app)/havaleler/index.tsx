@@ -15,7 +15,7 @@ import { confirm, notify, notifyError } from '@/components/toast';
 import { space, useTheme } from '@/theme';
 
 type Suggestion = {
-  donor?: { id: string; name: string; phone?: string; reason?: string; confidence?: number } | null;
+  donor?: { id?: string; name?: string; phone?: string; reason?: string; confidence?: number } | null;
   campaign?: { id: string; title: string; reason?: string; confidence?: string } | null;
   note?: string;
 };
@@ -39,6 +39,7 @@ export default function Transfers() {
   const [donor, setDonor] = useState<{ id: string; name: string } | null>(null);
   const [newDonor, setNewDonor] = useState(false);
   const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
   const [campaignId, setCampaignId] = useState<string | null>(null);
   const [sendReceipt, setSendReceipt] = useState(true);
   const [term, setTerm] = useState('');
@@ -51,10 +52,13 @@ export default function Transfers() {
 
   const start = (t: Transfer) => {
     setOpen(t);
-    setDonor(t.suggestion?.donor ? { id: t.suggestion.donor.id, name: t.suggestion.donor.name } : null);
+    const hint = t.suggestion?.donor;
+    // Without an id the matcher found no one (it still stores its confidence and candidates).
+    setDonor(hint?.id ? { id: hint.id, name: hint.name || '' } : null);
     setCampaignId(t.suggestion?.campaign?.id || null);
     setNewDonor(false);
     setNewName(t.sender_name || '');
+    setNewPhone('');
     setTerm('');
     setSendReceipt(true);
   };
@@ -73,12 +77,13 @@ export default function Transfers() {
     if (!open) return;
     if (!campaignId) return notify('Bağış kalemini seçin.', 'error');
     if (!donor && !(newDonor && newName.trim().length >= 2)) return notify('Bağışçı seçin ya da yeni bağışçı adını yazın.', 'error');
+    if (!donor && newPhone.replace(/\D/g, '').length < 10) return notify('Yeni bağışçı için telefon numarası girin.', 'error');
     if (mismatch && !(await confirm('Tutar kampanyanın fiyatıyla uyuşmuyor', `${mismatch}\n\nYine de makbuz kesilsin mi?`, 'Yine de kaydet'))) return;
     setBusy(true);
     try {
       const result = await api<{ receipt_number: string }>(`/admin/incoming-transfers/${open.id}/approve`, {
         method: 'POST',
-        body: { donor_id: donor?.id, new_donor: !donor ? { full_name: newName.trim() } : undefined, campaign_id: campaignId, send_receipt: sendReceipt },
+        body: { donor_id: donor?.id, new_donor: !donor ? { full_name: newName.trim(), phone: newPhone.trim() } : undefined, campaign_id: campaignId, send_receipt: sendReceipt },
       });
       setOpen(null);
       refresh();
@@ -119,7 +124,7 @@ export default function Transfers() {
                 {t.description ? <Text style={ui.muted} numberOfLines={2}>{t.description}</Text> : null}
                 <Text style={[ui.muted, { fontSize: 12 }]}>{dateTime(t.booked_at)}</Text>
                 <View style={ui.wrapGap}>
-                  {t.suggestion?.donor ? <Badge label={`Öneri: ${t.suggestion.donor.name}`} tone="ok" /> : <Badge label="Bağışçı önerisi yok" tone="warn" />}
+                  {t.suggestion?.donor?.id ? <Badge label={`Öneri: ${t.suggestion.donor.name}`} tone="ok" /> : <Badge label="Bağışçı önerisi yok" tone="warn" />}
                   {t.suggestion?.campaign ? <Badge label={t.suggestion.campaign.title} tone="info" /> : null}
                   {t.possible_duplicate ? <Badge label="Mükerrer olabilir" tone="danger" /> : null}
                 </View>
@@ -140,13 +145,14 @@ export default function Transfers() {
           <>
             <Text style={ui.text}>{open.sender_name}</Text>
             {open.description ? <Text style={ui.muted}>{open.description}</Text> : null}
-            {open.suggestion?.donor?.reason ? <Notice text={`Bağışçı önerisi: ${open.suggestion.donor.reason}`} /> : null}
+            {open.suggestion?.donor?.id && open.suggestion.donor.reason ? <Notice text={`Bağışçı önerisi: ${open.suggestion.donor.reason}`} /> : null}
             <Text style={[ui.muted, { fontWeight: '700', color: colors.text }]}>Bağışçı</Text>
             {donor ? (
               <ListItem title={donor.name} right={<Btn title="Değiştir" variant="ghost" small onPress={() => setDonor(null)} />} />
             ) : newDonor ? (
               <>
                 <Field label="Yeni bağışçı adı" value={newName} onChangeText={setNewName} autoCapitalize="words" />
+                <Field label="Telefon (zorunlu)" value={newPhone} onChangeText={setNewPhone} keyboardType="phone-pad" placeholder="05xx xxx xx xx" />
                 <Btn title="Kayıtlı bağışçı ara" variant="ghost" small onPress={() => setNewDonor(false)} />
               </>
             ) : (

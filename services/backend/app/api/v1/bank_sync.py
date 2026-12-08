@@ -356,7 +356,23 @@ async def reanalyse(request: Request, db: AsyncSession = Depends(get_db), _: Use
 
 class NewDonorIn(BaseModel):
     full_name: str = Field(min_length=2, max_length=200)
+    # Required by the approve endpoint (checked there, so the message is in Turkish): a donor without a
+    # number gets no receipt SMS and is not recognised on the next transfer.
     phone: Optional[str] = Field(default=None, max_length=20)
+
+
+def _new_donor_phone(value: Optional[str]) -> str:
+    """0XXXXXXXXXX from what staff typed ('532 123 45 67', '+90 532…', '0532…'); 422 when missing or wrong."""
+    digits = "".join(c for c in value or "" if c.isdigit())
+    if not digits:
+        raise HTTPException(status_code=422, detail="Yeni bağışçı için telefon numarası zorunlu")
+    if len(digits) == 12 and digits.startswith("90"):
+        digits = digits[2:]
+    if len(digits) == 10:
+        digits = "0" + digits
+    if len(digits) != 11 or not digits.startswith("0") or digits[1] == "0":
+        raise HTTPException(status_code=422, detail="Telefon numarası geçersiz (ör. 0532 123 45 67)")
+    return digits
 
 
 class ApproveLine(BaseModel):
@@ -415,16 +431,19 @@ async def approve_transfer(transfer_id: UUID, payload: ApproveIn, request: Reque
         if not donor or donor.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Bağışçı bulunamadı")
     elif payload.new_donor:
-        parts = payload.new_donor.full_name.split()
-        first, last = (" ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (parts[0], None)
-        phone = "".join(c for c in payload.new_donor.phone or "" if c.isdigit()) or None
-        if phone and len(phone) == 10:
-            phone = "0" + phone
-        donor = Donor(organization_id=org_id, donor_type=DonorType.INDIVIDUAL, first_name=first[:100],
-                      last_name=(last or "")[:100] or None, phone=phone, country="Türkiye",
-                      total_donations=0, total_donated_cents=0)
-        db.add(donor)
-        await db.flush()
+        phone = _new_donor_phone(payload.new_donor.phone)
+        # The number may already belong to a donor (saved as 0532…, 532… or 90532…): credit them, no duplicate.
+        donor = (await db.execute(select(Donor).where(
+            Donor.organization_id == org_id, Donor.phone.in_([phone, phone[1:], "90" + phone[1:], "+90" + phone[1:]]))
+            .order_by(Donor.created_at).limit(1))).scalar_one_or_none()
+        if not donor:
+            parts = payload.new_donor.full_name.split()
+            first, last = (" ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (parts[0], None)
+            donor = Donor(organization_id=org_id, donor_type=DonorType.INDIVIDUAL, first_name=first[:100],
+                          last_name=(last or "")[:100] or None, phone=phone, country="Türkiye",
+                          total_donations=0, total_donated_cents=0)
+            db.add(donor)
+            await db.flush()
     else:
         raise HTTPException(status_code=422, detail="Bağışçı seçin veya yeni bağışçı bilgisi girin")
     issuer_id = current_user.id

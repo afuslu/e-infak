@@ -842,7 +842,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
                         <>
                           <div className="flex items-center gap-2 text-xs">
                             <span className="w-16 shrink-0 text-slate-400">Bağışçı:</span>
-                            {s.donor ? (
+                            {s.donor?.id ? (
                               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
                                 <Sparkles className="h-3 w-3" /> {s.donor.name}
                                 <span className="text-[10px] text-emerald-600">({s.donor.reason})</span>
@@ -1285,7 +1285,12 @@ function ApproveDialog({
           setSaving(false);
           return;
         }
-        body.new_donor = { full_name: newName.trim(), phone: newPhone.trim() || null };
+        if (newPhone.replace(/\D/g, '').length < 10) {
+          onError('Yeni bağışçı için telefon numarası girin');
+          setSaving(false);
+          return;
+        }
+        body.new_donor = { full_name: newName.trim(), phone: newPhone.trim() };
       }
       const res = await api.post(`/admin/incoming-transfers/${transfer.id}/approve`, body);
       const list = (res.data.receipts || [res.data.official_receipt_no || res.data.receipt_number]).join(', ');
@@ -1351,7 +1356,7 @@ function ApproveDialog({
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
                 <div className="max-h-36 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-                  {s.donor && !donorSearch ? (
+                  {s.donor?.id && !donorSearch ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1384,7 +1389,7 @@ function ApproveDialog({
                       <span className="text-slate-500">{c.phone}</span>
                     </button>
                   ))}
-                  {!s.donor && donorResults.length === 0 ? (
+                  {!s.donor?.id && donorResults.length === 0 ? (
                     <p className="px-3 py-3 text-center text-xs text-slate-400">
                       {donorSearch.trim().length < 2
                         ? 'Kayıtlı bağışçı aramak için en az 2 karakter yazın.'
@@ -1404,7 +1409,9 @@ function ApproveDialog({
                 <input
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="Telefon (05xx…)"
+                  placeholder="Telefon (zorunlu) 05xx…"
+                  inputMode="tel"
+                  required
                   className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
