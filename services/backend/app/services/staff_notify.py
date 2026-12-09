@@ -1069,8 +1069,14 @@ def bank_error_text(raw: Optional[str]) -> str:
         return "Banka bu sunucudan bağlanmaya izin vermedi. Sunucu IP adresinin bankada tanımlı olduğunu bankaya sorun."
     if any(k in low for k in ("ulaşılamadı", "bağlantı hatası", "timeout", "zaman aşımı")):
         return "Bankaya bir süredir ulaşılamıyor; banka bakımda olabilir. Sürerse banka hesabı ayarlarını kontrol edin."
+    if any(k in low for k in ("exception", "fatal", "internal server", "(500)", "(502)", "(503)", "servis şu an")):
+        return ("Banka kendi tarafında geçici bir sorun yaşıyor. Genellikle kendiliğinden düzelir; "
+                "sizin bir şey yapmanız gerekmiyor.")
     if "okunamadı" in low or "http " in low or "json" in low:
         return "Bankanın cevabı okunamadı. Çoğu zaman kendiliğinden düzelir; yarın da sürerse teknik desteğe bildirin."
+    if "hata döndürdü" in low:
+        # Tanınmayan banka hatası: ham metin yalnızca bildirim kutusunda kalır.
+        return "Banka beklenmeyen bir hata döndürdü. Yarın da sürerse teknik desteğe bildirin."
     # Eksik/yanlış ayar mesajları zaten ne yapılacağını söylüyor.
     return text or "Banka hareketleri çekilemedi."
 

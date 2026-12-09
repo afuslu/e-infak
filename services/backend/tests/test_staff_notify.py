@@ -561,6 +561,9 @@ def test_card_declined(code, declined):
     ("Bankaya ulaşılamadı: ReadTimeout", "ulaşılamıyor"),
     ("Ziraat Katılım'ın cevabı okunamadı (JSON değil)", "cevabı okunamadı"),
     ("Müşteri no yalnızca rakam olmalı", "Müşteri no yalnızca rakam olmalı"),
+    ("Vakıf Katılım hata döndürdü: 70356#TransportMainFatalException System.Data.SqlClient.SqlException "
+     "(0x80131904): A network-related or instance-specific error occurred", "geçici bir sorun"),
+    ("Vakıf Katılım hata döndürdü: 99999 bilinmeyen durum", "beklenmeyen bir hata"),
 ])
 def test_bank_error_text(raw, expected):
     assert expected in svc.bank_error_text(raw)
