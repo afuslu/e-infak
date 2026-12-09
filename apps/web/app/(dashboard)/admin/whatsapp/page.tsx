@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import {
-  Bell, CheckCheck, Copy, FileText, Inbox as InboxIcon, KeyRound, Link2, ListChecks, MessageSquareReply, Phone,
+  Bell, CalendarClock, CheckCheck, Copy, FileText, Inbox as InboxIcon, KeyRound, Link2, ListChecks, MessageSquareReply, Phone,
   RefreshCw, Send, ShieldCheck, Users,
 } from 'lucide-react'
 import { Card } from '@e-infak/ui'
@@ -16,9 +16,14 @@ import { EventsTab, TemplatesTab } from '../../../../components/admin/whatsapp/A
 import { CallProvider, CallsTab } from '../../../../components/admin/whatsapp/Calls'
 import { Inbox } from '../../../../components/admin/whatsapp/Inbox'
 import { AutoReplyTab, ConsentTab, LinksTab } from '../../../../components/admin/whatsapp/Settings'
-import { Message, STATUS, Template, TemplateFields, when } from '../../../../components/admin/whatsapp/shared'
+import { HeaderMedia, Message, STATUS, Template, TemplateFields, when } from '../../../../components/admin/whatsapp/shared'
 
 interface Account {
+  provider: 'meta' | 'mesajhizmeti'
+  chosen_provider: 'meta' | 'mesajhizmeti'
+  providers: { key: 'meta' | 'mesajhizmeti'; label: string }[]
+  fields: { key: string; label: string; secret: boolean; optional: boolean }[]
+  capabilities: string[]
   configured: boolean
   values: Record<string, string | null>
   webhook_url: string | null
@@ -29,19 +34,15 @@ interface Account {
 interface Health {
   display_phone_number?: string; verified_name?: string; quality_rating?: string; messaging_limit_tier?: string
   name_status?: string; code_verification_status?: string; error?: string
+  // mesajhizmeti
+  provider?: string; balance?: number; group_name?: string; connected?: boolean; can_send_templates?: boolean
+  devices?: { id: string; name?: string; phone?: string; connected: boolean; status?: string; templates: boolean }[]
 }
 interface Options { kinds: { key: string; label: string }[]; lists?: { id: string; name: string; count: number }[]; tags: string[]; cities: string[]; campaigns: { id: string; title: string }[]; kurban_years: number[] }
 interface Stats { counts: Record<string, number>; total: number; received: number; unread_conversations: number }
 
 type Tab = 'inbox' | 'send' | 'bulk' | 'events' | 'templates' | 'auto' | 'consent' | 'links' | 'calls' | 'log' | 'account'
 const TABS: Tab[] = ['inbox', 'send', 'bulk', 'events', 'templates', 'auto', 'consent', 'links', 'calls', 'log', 'account']
-const FIELDS: [string, string, boolean][] = [
-  ['phone_number_id', 'Telefon numarası kimliği (Phone number ID)', false],
-  ['access_token', 'Kalıcı erişim anahtarı (System user token)', true],
-  ['business_account_id', 'WhatsApp Business hesap kimliği (WABA ID)', false],
-  ['app_secret', 'Uygulama gizli anahtarı (App secret) — webhook imzası', true],
-  ['default_language', 'Şablon dili (ör. tr)', false],
-]
 const TIER: Record<string, string> = {
   TIER_50: 'Günde 50 kişi', TIER_250: 'Günde 250 kişi', TIER_1K: 'Günde 1.000 kişi', TIER_10K: 'Günde 10.000 kişi',
   TIER_100K: 'Günde 100.000 kişi', TIER_UNLIMITED: 'Sınırsız',
@@ -89,13 +90,30 @@ function WhatsAppPage() {
   }, [loadAccount])
 
   const configured = !!account?.configured
+  const caps = useMemo(() => new Set(account?.capabilities || []), [account])
+  const canCall = configured && caps.has('calls')
+  const [balance, setBalance] = useState<Health | null>(null)
+  useEffect(() => {
+    if (!configured || !caps.has('balance')) { setBalance(null); return }
+    adminGet<Health>('/whatsapp/account/health').then((r) => setBalance(r.data)).catch(() => setBalance(null))
+  }, [configured, caps])
+  useEffect(() => { if (tab === 'calls' && account && !caps.has('calls')) setTab('inbox') }, [tab, account, caps])
   return (
-    <CallProvider enabled={configured}>
+    <CallProvider enabled={canCall}>
       <div className="space-y-6">
         <PageHeader
           title={<span className="flex items-center gap-2"><WhatsAppIcon className="h-6 w-6 text-emerald-600" /> WhatsApp Business</span>}
           description="Bağışçılarla WhatsApp’tan yazışın, bağış ve makbuz bildirimlerini otomatik gönderin, şablon ve toplu mesajları yönetin, gelen aramaları cevaplayın."
         />
+        {balance && balance.balance !== undefined && !balance.error && (
+          <button type="button" onClick={() => setTab('account')}
+            className={`flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-4 py-2 text-left text-sm ${Number(balance.balance) <= 0 ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+            <span>mesajhizmeti bakiyesi: <b>{Number(balance.balance).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}</b></span>
+            {balance.display_phone_number && <span>Numara: +{balance.display_phone_number}</span>}
+            <span>{balance.connected ? 'Meta bağlantısı var' : <b>Meta bağlantısı yok: mesajlar gitmez</b>}</span>
+            {Number(balance.balance) <= 0 && <b>Bakiye bitti: WhatsApp mesajları gönderilemiyor, SMS yedeği devrede.</b>}
+          </button>
+        )}
         {stats && (
           <div className="grid gap-3 sm:grid-cols-5">
             <StatCard label="Okunmamış konuşma" value={stats.unread_conversations.toLocaleString('tr-TR')} tone={stats.unread_conversations ? 'brand' : 'neutral'} icon={InboxIcon} onClick={() => setTab('inbox')} />
@@ -114,20 +132,25 @@ function WhatsAppPage() {
           { key: 'auto', label: 'Otomatik Cevaplar', icon: MessageSquareReply },
           { key: 'consent', label: 'İzinler', icon: ShieldCheck },
           { key: 'links', label: 'Bağlantı & QR', icon: Link2 },
-          { key: 'calls', label: 'Aramalar', icon: Phone },
+          ...(account && !caps.has('calls') ? [] : [{ key: 'calls' as Tab, label: 'Aramalar', icon: Phone }]),
           { key: 'log', label: 'Gönderim Kaydı', icon: ListChecks },
           { key: 'account', label: 'Hesap Ayarları', icon: KeyRound },
         ]} />
-        {tab === 'inbox' && <Inbox templates={templates} configured={configured} initialId={params.get('c')} />}
+        {tab === 'inbox' && <Inbox templates={templates} configured={configured} initialId={params.get('c')} canCall={caps.has('calls')} />}
         {tab === 'send' && <SingleSend templates={templates} configured={configured} />}
-        {tab === 'bulk' && <BulkSend templates={templates} configured={configured} onSent={() => setTab('log')} />}
+        {tab === 'bulk' && <BulkSend templates={templates} configured={configured} campaigns={caps.has('campaigns')} onSent={() => setTab('log')} />}
         {tab === 'events' && <EventsTab templates={templates} onTemplatesChanged={loadTemplates} />}
-        {tab === 'templates' && <TemplatesTab canManage={canManage} />}
-        {tab === 'auto' && <AutoReplyTab canManage={canManage} />}
-        {tab === 'consent' && <ConsentTab canManage={canManage} />}
+        {tab === 'templates' && <TemplatesTab canManage={canManage} capabilities={caps} />}
+        {tab === 'auto' && <AutoReplyTab canManage={canManage} capabilities={caps} />}
+        {tab === 'consent' && <ConsentTab canManage={canManage} capabilities={caps} templates={templates} />}
         {tab === 'links' && <LinksTab canManage={canManage} />}
         {tab === 'calls' && <CallsTab configured={configured} />}
-        {tab === 'log' && <MessageLog key={`${log.status}-${log.days}`} initialStatus={log.status} initialDays={log.days} />}
+        {tab === 'log' && (
+          <div className="space-y-6">
+            <MessageLog key={`${log.status}-${log.days}`} initialStatus={log.status} initialDays={log.days} />
+            {configured && caps.has('campaigns') && <ProviderCampaigns />}
+          </div>
+        )}
         {tab === 'account' && account && <AccountForm account={account} onSaved={loadAccount} />}
       </div>
     </CallProvider>
@@ -140,11 +163,12 @@ function SingleSend({ templates, configured }: { templates: Template[]; configur
   const [name, setName] = useState('')
   const [params, setParams] = useState<string[]>([])
   const [text, setText] = useState('')
+  const [header, setHeader] = useState<HeaderMedia | null>(null)
   const [busy, setBusy] = useState(false)
   const send = async () => {
     setBusy(true)
     try {
-      await adminSend('post', '/whatsapp/send', { phone, kind, template_name: kind === 'template' ? name : null, params, text: kind === 'text' ? text : null })
+      await adminSend('post', '/whatsapp/send', { phone, kind, template_name: kind === 'template' ? name : null, params, text: kind === 'text' ? text : null, header_media: kind === 'template' ? header : null })
       toast.ok('Mesaj gönderildi')
       setText('')
     } catch (err) {
@@ -161,7 +185,7 @@ function SingleSend({ templates, configured }: { templates: Template[]; configur
         <button type="button" className={kind === 'text' ? primaryButton : ghostButton} onClick={() => setKind('text')}>Serbest metin</button>
       </div>
       {kind === 'template'
-        ? <TemplateFields templates={templates} name={name} setName={setName} params={params} setParams={setParams} />
+        ? <TemplateFields templates={templates} name={name} setName={setName} params={params} setParams={setParams} header={header} setHeader={setHeader} />
         : (
           <Label label="Mesaj" hint="Serbest metin yalnızca bağışçı size son 24 saat içinde yazdıysa iletilir; aksi halde Meta reddeder.">
             <textarea className={`${inputClass} min-h-[120px]`} value={text} onChange={(e) => setText(e.target.value)} maxLength={4096} />
@@ -175,7 +199,13 @@ function SingleSend({ templates, configured }: { templates: Template[]; configur
   )
 }
 
-function BulkSend({ templates, configured, onSent }: { templates: Template[]; configured: boolean; onSent: () => void }) {
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+
+function BulkSend({ templates, configured, campaigns, onSent }: { templates: Template[]; configured: boolean; campaigns: boolean; onSent: () => void }) {
+  const [header, setHeader] = useState<HeaderMedia | null>(null)
+  const [viaCampaign, setViaCampaign] = useState(false)
+  const [when_, setWhen] = useState('')
+  const [campaignName, setCampaignName] = useState('')
   const [options, setOptions] = useState<Options | null>(null)
   const [kind, setKind] = useState('active_donors')
   const [months, setMonths] = useState('6')
@@ -211,11 +241,20 @@ function BulkSend({ templates, configured, onSent }: { templates: Template[]; co
   }, [audience, name, params, kind, numbers, listId])
 
   const send = async () => {
-    if (!preview || !(await confirmDialog({ title: `${preview.recipients.toLocaleString('tr-TR')} kişiye WhatsApp gönderilsin mi?`, text: `${preview.audience} · şablon: ${name}`, confirmLabel: 'Gönder' }))) return
+    const scheduled = viaCampaign && when_ ? new Date(when_) : null
+    const whenText = scheduled ? ` · ${scheduled.toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })} tarihinde` : ''
+    if (!preview || !(await confirmDialog({ title: `${preview.recipients.toLocaleString('tr-TR')} kişiye WhatsApp gönderilsin mi?`, text: `${preview.audience} · şablon: ${name}${whenText}${viaCampaign ? ' · mesajhizmeti kampanyası' : ''}`, confirmLabel: scheduled ? 'Zamanla' : 'Gönder' }))) return
     setBusy(true)
     try {
-      const r = await adminSend<{ queued: number }>('post', '/whatsapp/bulk', { kind: 'template', template_name: name, params, audience })
-      toast.ok(`${r.data.queued.toLocaleString('tr-TR')} mesaj kuyruğa alındı`)
+      const r = await adminSend<{ queued: number; campaigns?: { campaign_id?: string; error?: string }[] }>('post', '/whatsapp/bulk', {
+        kind: 'template', template_name: name, params, audience, header_media: header,
+        via_campaign: viaCampaign, scheduled_at: scheduled ? scheduled.toISOString() : null, campaign_name: campaignName.trim() || null,
+      })
+      const failed = r.data.campaigns?.find((c) => c.error)
+      if (failed) toast.error(`Kampanyanın bir kısmı başlatılamadı: ${failed.error}`)
+      toast.ok(viaCampaign
+        ? `${r.data.queued.toLocaleString('tr-TR')} kişilik kampanya ${scheduled ? 'zamanlandı' : 'başlatıldı'}`
+        : `${r.data.queued.toLocaleString('tr-TR')} mesaj kuyruğa alındı`)
       onSent()
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Toplu gönderim başlatılamadı'))
@@ -243,7 +282,27 @@ function BulkSend({ templates, configured, onSent }: { templates: Template[]; co
       </Card>
       <Card className="space-y-4 p-6">
         <h2 className="font-bold text-gray-900">Ne?</h2>
-        <TemplateFields templates={templates} name={name} setName={setName} params={params} setParams={setParams} />
+        <TemplateFields templates={templates} name={name} setName={setName} params={params} setParams={setParams} header={header} setHeader={setHeader} />
+        {campaigns && (
+          <div className="space-y-3 rounded-xl border p-3">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input type="checkbox" className="mt-1 h-4 w-4 accent-emerald-600" checked={viaCampaign} onChange={(e) => setViaCampaign(e.target.checked)} />
+              <span>
+                <span className="flex items-center gap-1 text-sm font-semibold text-gray-900"><CalendarClock className="h-4 w-4 text-emerald-700" /> mesajhizmeti kampanyası olarak gönder</span>
+                <span className="block text-xs text-gray-500">Gönderimi mesajhizmeti üstlenir; 30 güne kadar ileri tarihe zamanlanabilir, sayaçlar “Gönderim Kaydı”ndaki kampanya tablosunda görünür. Kampanya mesajlarında SMS yedeği yoktur.</span>
+              </span>
+            </label>
+            {viaCampaign && (
+              <div className="space-y-3">
+                <Label label="Gönderim zamanı" hint="Boş bırakılırsa hemen başlar.">
+                  <input type="datetime-local" className={inputClass} value={when_} min={localInput(new Date())}
+                    max={localInput(new Date(Date.now() + 30 * 86400000))} onChange={(e) => setWhen(e.target.value)} />
+                </Label>
+                <Label label="Kampanya adı (isteğe bağlı)"><input className={inputClass} maxLength={120} value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="ör. Kurban 2027 duyurusu" /></Label>
+              </div>
+            )}
+          </div>
+        )}
         {preview && (
           <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
             <b>{preview.recipients.toLocaleString('tr-TR')}</b> kişiye gidecek
@@ -253,7 +312,7 @@ function BulkSend({ templates, configured, onSent }: { templates: Template[]; co
           </p>
         )}
         <button type="button" className={`${primaryButton} flex items-center gap-2`} disabled={busy || !configured || !preview?.recipients} onClick={send}>
-          <Send className="h-4 w-4" /> {busy ? 'Kuyruğa alınıyor…' : 'Toplu Gönder'}
+          <Send className="h-4 w-4" /> {busy ? 'Gönderiliyor…' : viaCampaign && when_ ? 'Kampanyayı zamanla' : viaCampaign ? 'Kampanyayı başlat' : 'Toplu Gönder'}
         </button>
       </Card>
     </div>
@@ -323,15 +382,96 @@ function MessageLog({ initialStatus, initialDays }: { initialStatus: string; ini
   )
 }
 
-function AccountForm({ account, onSaved }: { account: Account; onSaved: () => void }) {
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(FIELDS.map(([k, , secret]) => [k, secret ? '' : account.values[k] || ''])))
+const MH_STATUS: Record<string, [string, string]> = {
+  scheduled: ['Zamanlandı', 'bg-sky-100 text-sky-800'], running: ['Gönderiliyor', 'bg-amber-100 text-amber-800'],
+  paused: ['Duraklatıldı', 'bg-orange-100 text-orange-800'], completed: ['Tamamlandı', 'bg-emerald-100 text-emerald-800'],
+  cancelled: ['İptal', 'bg-gray-100 text-gray-700'], failed: ['Başarısız', 'bg-red-100 text-red-800'],
+}
+interface ProviderCampaign {
+  campaignId: string; name?: string; templateName?: string; status: string; total?: number; sent?: number
+  delivered?: number; read?: number; failed?: number; skipped?: number; createdAt?: string; scheduledAt?: string
+}
+
+function ProviderCampaigns() {
+  const [data, setData] = useState<{ total: number; campaigns: ProviderCampaign[] } | null>(null)
+  const [error, setError] = useState('')
+  const load = useCallback(() => {
+    adminGet<{ total: number; campaigns: ProviderCampaign[] }>('/whatsapp/provider/campaigns', { limit: 50 })
+      .then((r) => { setData(r.data); setError('') }).catch((err) => setError(apiErrorMessage(err)))
+  }, [])
+  useEffect(() => { load() }, [load])
+  const act = async (c: ProviderCampaign, action: 'stop' | 'delete') => {
+    const question = action === 'stop' ? 'Kampanyanın kalan gönderimleri durdurulsun mu? Gönderilmiş mesajlar geri alınamaz.' : 'Kampanya kaydı mesajhizmeti’nden silinsin mi?'
+    if (!(await confirmDialog(question))) return
+    try {
+      if (action === 'stop') await adminSend('post', `/whatsapp/provider/campaigns/${c.campaignId}/stop`)
+      else await adminSend('delete', `/whatsapp/provider/campaigns/${c.campaignId}`)
+      toast.ok(action === 'stop' ? 'Kampanya durduruldu' : 'Kampanya silindi')
+      load()
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+    }
+  }
+  return (
+    <Card className="space-y-3 p-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="font-bold text-gray-900">mesajhizmeti kampanyaları</h2>
+          <p className="text-xs text-gray-500">mesajhizmeti panelinden başlatılan toplu gönderimler ve sayaçları.</p>
+        </div>
+        <button type="button" className={`${ghostButton} flex items-center gap-1`} onClick={load}><RefreshCw className="h-3.5 w-3.5" /> Yenile</button>
+      </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {data && !data.campaigns.length ? <p className="text-sm text-gray-500">Kampanya yok.</p> : data && (
+        <Table>
+          <THead><Tr><Th>Kampanya</Th><Th>Durum</Th><Th>Alıcı</Th><Th>Gönderildi</Th><Th>İletildi</Th><Th>Okundu</Th><Th>Başarısız</Th><Th /></Tr></THead>
+          <TBody>
+            {data.campaigns.map((c) => {
+              const [label, tone] = MH_STATUS[c.status] || [c.status, 'bg-gray-100 text-gray-700']
+              return (
+                <Tr key={c.campaignId}>
+                  <Td><div className="font-medium">{c.name || c.templateName || c.campaignId}</div><div className="text-xs text-gray-500">{when(c.scheduledAt || c.createdAt || null)}</div></Td>
+                  <Td><span className={`rounded-full px-2 py-0.5 text-xs font-bold ${tone}`}>{label}</span></Td>
+                  <Td>{c.total ?? '—'}</Td><Td>{c.sent ?? '—'}</Td><Td>{c.delivered ?? '—'}</Td><Td>{c.read ?? '—'}</Td><Td>{c.failed ?? '—'}</Td>
+                  <Td className="whitespace-nowrap">
+                    {['scheduled', 'running', 'paused'].includes(c.status)
+                      ? <button type="button" className={ghostButton} onClick={() => act(c, 'stop')}>Durdur</button>
+                      : <button type="button" className={ghostButton} onClick={() => act(c, 'delete')}>Sil</button>}
+                  </Td>
+                </Tr>
+              )
+            })}
+          </TBody>
+        </Table>
+      )}
+    </Card>
+  )
+}
+
+function AccountForm({ account: saved, onSaved }: { account: Account; onSaved: () => void }) {
+  const [account, setAccount] = useState<Account>(saved)
+  useEffect(() => { setAccount(saved) }, [saved])
+  const initial = (acc: Account) => Object.fromEntries(acc.fields.map((f) => [f.key, f.secret ? '' : acc.values[f.key] || '']))
+  const [values, setValues] = useState<Record<string, string>>(() => initial(saved))
   const [busy, setBusy] = useState(false)
+  const isMh = account.provider === 'mesajhizmeti'
+  const switching = account.provider !== saved.chosen_provider
+  const pick = async (provider: Account['provider']) => {
+    if (provider === account.provider) return
+    try {
+      const acc = (await adminGet<Account>('/whatsapp/account', { provider })).data
+      setAccount(acc)
+      setValues(initial(acc))
+      setHealth(null)
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+    }
+  }
   const save = async () => {
     setBusy(true)
     try {
-      await adminSend('put', '/whatsapp/account', { values })
-      toast.ok('WhatsApp hesabı kaydedildi')
+      await adminSend('put', '/whatsapp/account', { provider: account.provider, values })
+      toast.ok(switching ? `WhatsApp mesajları artık ${account.providers.find((p) => p.key === account.provider)?.label} üzerinden gidecek` : 'WhatsApp hesabı kaydedildi')
       onSaved()
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Kaydedilemedi'))
@@ -340,26 +480,47 @@ function AccountForm({ account, onSaved }: { account: Account; onSaved: () => vo
     }
   }
   const [health, setHealth] = useState<Health | null>(null)
+  const [checking, setChecking] = useState(false)
   const checkHealth = useCallback(() => {
+    setChecking(true)
     adminGet<Health>('/whatsapp/account/health').then((r) => setHealth(r.data)).catch((err) => setHealth({ error: apiErrorMessage(err) }))
+      .finally(() => setChecking(false))
   }, [])
-  useEffect(() => { if (account.configured) checkHealth() }, [account.configured, checkHealth])
+  useEffect(() => { if (saved.configured) checkHealth() }, [saved.configured, checkHealth])
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.ok('Kopyalandı'))
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card className="space-y-4 p-6">
-        <h2 className="font-bold text-gray-900">Meta Cloud API bilgileri</h2>
-        {FIELDS.map(([key, label, secret]) => (
-          <Label key={key} label={label} hint={secret && account.values[key] ? `Kayıtlı (${account.values[key]}). Değiştirmek için yenisini yazın.` : undefined}>
-            <input className={inputClass} type={secret ? 'password' : 'text'} value={values[key]} autoComplete="off"
-              onChange={(e) => setValues({ ...values, [key]: e.target.value })} />
+        <div>
+          <h2 className="font-bold text-gray-900">WhatsApp sağlayıcısı</h2>
+          <p className="text-xs text-gray-500">Mesajlar seçtiğiniz sağlayıcı üzerinden gider. SMS’ler her durumda SMS sağlayıcınızdan gönderilir.</p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {account.providers.map((p) => (
+            <button key={p.key} type="button" onClick={() => pick(p.key)}
+              className={`rounded-xl border-2 p-3 text-left text-sm ${account.provider === p.key ? 'border-emerald-600 bg-emerald-50' : 'border-gray-200 hover:border-gray-300'}`}>
+              <div className="font-bold text-gray-900">{p.label}</div>
+              <div className="text-xs text-gray-500">{p.key === 'meta' ? 'Meta’nın kendi API’si; butonlu mesaj ve arama dahil' : 'Türk sağlayıcı; TL bakiye, WhatsApp ile giriş kodu, kampanya ve rehber'}</div>
+              {saved.chosen_provider === p.key && <div className="mt-1 text-xs font-bold text-emerald-700">Şu an kullanılan</div>}
+            </button>
+          ))}
+        </div>
+        {switching && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Kaydettiğinizde WhatsApp mesajları bu sağlayıcıya geçer. Diğer sağlayıcının bilgileri silinmez; istediğiniz zaman geri dönebilirsiniz.</p>}
+        {account.fields.map((f) => (
+          <Label key={f.key} label={f.label + (f.optional ? ' (isteğe bağlı)' : '')} hint={f.secret && account.values[f.key] ? `Kayıtlı (${account.values[f.key]}). Değiştirmek için yenisini yazın.` : undefined}>
+            <input className={inputClass} type={f.secret ? 'password' : 'text'} value={values[f.key] ?? ''} autoComplete="off"
+              onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
           </Label>
         ))}
-        <button type="button" className={primaryButton} disabled={busy} onClick={save}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
-        {health && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={primaryButton} disabled={busy} onClick={save}>{busy ? 'Kaydediliyor…' : switching ? 'Kaydet ve bu sağlayıcıya geç' : 'Kaydet'}</button>
+          {saved.configured && !switching && <button type="button" className={`${ghostButton} flex items-center gap-1`} disabled={checking} onClick={checkHealth}><RefreshCw className="h-3.5 w-3.5" /> {checking ? 'Kontrol ediliyor…' : 'Bağlantıyı test et'}</button>}
+        </div>
+        {health && !switching && (
           <div className="space-y-1 rounded-xl border p-3 text-sm">
-            <div className="flex items-center justify-between"><b>Numara durumu</b><button type="button" className={`${ghostButton} flex items-center gap-1`} onClick={checkHealth}><RefreshCw className="h-3.5 w-3.5" /> Kontrol et</button></div>
-            {health.error ? <p className="text-red-700">{health.error}</p> : (
+            <b>{isMh ? 'Hesap durumu' : 'Numara durumu'}</b>
+            {health.error && <p className="text-red-700">{health.error}</p>}
+            {!health.error && !isMh && (
               <>
                 <div>{health.verified_name} · {health.display_phone_number}</div>
                 <div>Kalite: <span className={QUALITY[health.quality_rating || 'UNKNOWN']?.[1]}>{QUALITY[health.quality_rating || 'UNKNOWN']?.[0] || health.quality_rating}</span></div>
@@ -367,27 +528,53 @@ function AccountForm({ account, onSaved }: { account: Account; onSaved: () => vo
                 {health.name_status && health.name_status !== 'APPROVED' && <div className="text-amber-700">Görünen ad onayı: {health.name_status}</div>}
               </>
             )}
+            {isMh && health.balance !== undefined && (
+              <>
+                <div>Bakiye: <b className={(health.balance ?? 0) <= 0 ? 'text-red-700' : 'text-emerald-700'}>{Number(health.balance).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}</b>{health.group_name ? ` · ${health.group_name}` : ''}</div>
+                {health.display_phone_number && <div>{health.verified_name} · {health.display_phone_number} · {health.connected ? <span className="text-emerald-700">Meta bağlantısı var</span> : <span className="text-red-700">Meta bağlantısı yok</span>}</div>}
+                {health.connected && health.can_send_templates === false && <div className="text-amber-700">Bu cihaz şablon/kampanya gönderemiyor.</div>}
+                {!!health.devices?.length && (
+                  <div className="pt-1 text-xs text-gray-500">Gruptaki cihazlar: {health.devices.map((d) => `${d.name || d.phone} (ID ${d.id})`).join(', ')}</div>
+                )}
+              </>
+            )}
           </div>
         )}
       </Card>
       <Card className="space-y-4 p-6 text-sm text-gray-700">
         <h2 className="font-bold text-gray-900">Kurulum</h2>
-        <ol className="list-decimal space-y-2 pl-5">
-          <li><b>developers.facebook.com</b>’da bir Meta uygulaması açıp <b>WhatsApp</b> ürününü ekleyin; kurumun (WhatsApp uygulamasına bağlı olmayan) numarasını tanımlayın.</li>
-          <li>Business Manager › Sistem kullanıcıları’ndan <b>whatsapp_business_messaging</b> ve <b>whatsapp_business_management</b> izinli kalıcı bir anahtar üretin.</li>
-          <li>Telefon numarası kimliğini, WABA kimliğini ve Uygulama › Ayarlar › Temel’deki <b>App secret</b>’ı buraya girip kaydedin.</li>
-          <li>WhatsApp › Yapılandırma’da aşağıdaki Webhook adresini ve doğrulama anahtarını girin; <b>messages</b>, <b>message_template_status_update</b> ve (arama için) <b>calls</b> alanlarına abone olun.</li>
-          <li>“Otomatik Bildirimler” sekmesinden hazır şablonları tek tıkla onaya gönderin.</li>
-        </ol>
-        {!account.signed_webhooks && account.configured && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">App secret girilmedi: gelen webhook’ların Meta’dan geldiği imzayla doğrulanamıyor.</p>}
+        {isMh ? (
+          <ol className="list-decimal space-y-2 pl-5">
+            <li><b>mesajhizmeti.com.tr</b> panelinde WhatsApp cihazınızın (numaranızın) bağlı olduğundan emin olun.</li>
+            <li>Cihaz kartındaki <b>API</b> düğmesinden grup anahtarı (<code>mh_grp_…</code>) oluşturun; yalnızca bir kez gösterilir.</li>
+            <li>Anahtarı ve cihaz ID’sini (veya cihazın telefon numarasını) buraya girip kaydedin, sonra <b>Bağlantıyı test et</b>’e basın.</li>
+            <li>Panelin API penceresindeki <b>Webhook</b> bölümüne aşağıdaki adresi yapıştırın, <b>message</b> ve <b>status</b> olaylarını açın. Panelin verdiği <code>whsec_…</code> anahtarını “Webhook gizli anahtarı” alanına girin.</li>
+            <li>Panelden “test” gönderin; ardından telefonunuzdan numaraya yazın, mesaj Gelen Kutusu’na düşmelidir.</li>
+            <li>“Otomatik Bildirimler” sekmesinden hazır şablonları onaya gönderin; onaylanınca bildirimler WhatsApp’tan gider, olmazsa SMS gider.</li>
+          </ol>
+        ) : (
+          <ol className="list-decimal space-y-2 pl-5">
+            <li><b>developers.facebook.com</b>’da bir Meta uygulaması açıp <b>WhatsApp</b> ürününü ekleyin; kurumun (WhatsApp uygulamasına bağlı olmayan) numarasını tanımlayın.</li>
+            <li>Business Manager › Sistem kullanıcıları’ndan <b>whatsapp_business_messaging</b> ve <b>whatsapp_business_management</b> izinli kalıcı bir anahtar üretin.</li>
+            <li>Telefon numarası kimliğini, WABA kimliğini ve Uygulama › Ayarlar › Temel’deki <b>App secret</b>’ı buraya girip kaydedin.</li>
+            <li>WhatsApp › Yapılandırma’da aşağıdaki Webhook adresini ve doğrulama anahtarını girin; <b>messages</b>, <b>message_template_status_update</b> ve (arama için) <b>calls</b> alanlarına abone olun.</li>
+            <li>“Otomatik Bildirimler” sekmesinden hazır şablonları tek tıkla onaya gönderin.</li>
+          </ol>
+        )}
+        {isMh && (
+          <p className="rounded-lg bg-sky-50 p-2 text-xs text-sky-800">mesajhizmeti’nde butonlu/listeli mesaj, okundu bilgisi, WhatsApp araması ve şablon silme yoktur: otomatik cevaplardaki butonlar metnin altına seçenek olarak yazılır, Aramalar sekmesi gizlenir.</p>
+        )}
+        {!account.signed_webhooks && account.configured && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{isMh ? 'Webhook gizli anahtarı (whsec_…) girilmedi' : 'App secret girilmedi'}: gelen webhook’ların gerçekten {isMh ? 'mesajhizmeti' : 'Meta'}’den geldiği imzayla doğrulanamıyor.</p>}
         {account.webhook_url ? (
           <div className="space-y-2">
-            <Label label="Webhook adresi (Callback URL)">
+            <Label label={isMh ? 'Webhook adresi' : 'Webhook adresi (Callback URL)'}>
               <div className="flex gap-2"><input readOnly className={inputClass} value={account.webhook_url} /><button type="button" className={ghostButton} onClick={() => copy(account.webhook_url!)}><Copy className="h-4 w-4" /></button></div>
             </Label>
-            <Label label="Doğrulama anahtarı (Verify token)">
-              <div className="flex gap-2"><input readOnly className={inputClass} value={account.verify_token || ''} /><button type="button" className={ghostButton} onClick={() => copy(account.verify_token || '')}><Copy className="h-4 w-4" /></button></div>
-            </Label>
+            {!isMh && (
+              <Label label="Doğrulama anahtarı (Verify token)">
+                <div className="flex gap-2"><input readOnly className={inputClass} value={account.verify_token || ''} /><button type="button" className={ghostButton} onClick={() => copy(account.verify_token || '')}><Copy className="h-4 w-4" /></button></div>
+              </Label>
+            )}
           </div>
         ) : <p className="text-amber-700">Webhook adresi, bilgileri ilk kaydettiğinizde oluşur.</p>}
       </Card>

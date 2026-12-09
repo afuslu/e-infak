@@ -11,7 +11,7 @@ import { adminBlob, adminGet, adminSend, apiErrorMessage, formatMoney } from '..
 import { ghostButton, inputClass, primaryButton } from '../FormKit'
 import { EmptyState, Modal, confirmDialog, toast } from '../ui'
 import { useCalls } from './Calls'
-import { Message, Template, TemplateFields, clock, when } from './shared'
+import { HeaderMedia, Message, Template, TemplateFields, clock, when } from './shared'
 
 interface Conversation {
   id: string; phone: string; contact_name: string | null; donor_id: string | null; donor_name: string | null
@@ -41,14 +41,14 @@ function MediaView({ message }: { message: Message }) {
     }
   }, [message.id])
   useEffect(() => {
-    if (message.direction === 'in' && (message.kind === 'image' || message.kind === 'sticker') && media.id) load()
-  }, [message.direction, message.kind, media.id, load])
+    if (message.direction === 'in' && (message.kind === 'image' || message.kind === 'sticker') && (media.id || media.link)) load()
+  }, [message.direction, message.kind, media.id, media.link, load])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
   if (message.kind === 'location' && media.latitude) {
     return <a className="flex items-center gap-1 text-sm font-semibold text-emerald-800 underline" target="_blank" rel="noreferrer"
       href={`https://www.google.com/maps?q=${media.latitude},${media.longitude}`}><MapPin className="h-4 w-4" /> Haritada aç</a>
   }
-  if (message.direction !== 'in' || !media.id) {
+  if (message.direction !== 'in' || !(media.id || media.link)) {
     return message.kind === 'document' ? <div className="flex items-center gap-1 text-xs text-gray-600"><FileText className="h-4 w-4" /> {media.filename || 'Belge'}</div> : null
   }
   if (error) return <div className="text-xs text-red-600">{error}</div>
@@ -126,7 +126,7 @@ function ButtonsComposer({ onSend, onClose }: { onSend: (interactive: Record<str
   )
 }
 
-export function Inbox({ templates, configured, initialId }: { templates: Template[]; configured: boolean; initialId?: string | null }) {
+export function Inbox({ templates, configured, initialId, canCall = true }: { templates: Template[]; configured: boolean; initialId?: string | null; canCall?: boolean }) {
   const [filter, setFilter] = useState<{ status: 'open' | 'closed'; mine: boolean; unread: boolean; q: string }>({ status: 'open', mine: false, unread: false, q: '' })
   const [list, setList] = useState<Conversation[]>([])
   const [selected, setSelected] = useState<string | null>(initialId || null)
@@ -136,6 +136,7 @@ export function Inbox({ templates, configured, initialId }: { templates: Templat
   const [templateMode, setTemplateMode] = useState(false)
   const [tplName, setTplName] = useState('')
   const [tplParams, setTplParams] = useState<string[]>([])
+  const [tplHeader, setTplHeader] = useState<HeaderMedia | null>(null)
   const [showButtons, setShowButtons] = useState(false)
   const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement | null>(null)
@@ -189,7 +190,7 @@ export function Inbox({ templates, configured, initialId }: { templates: Templat
     setBusy(true)
     try {
       if (templateMode) {
-        await sendContent({ kind: 'template', template_name: tplName, params: tplParams })
+        await sendContent({ kind: 'template', template_name: tplName, params: tplParams, header_media: tplHeader })
         setTplName('')
         setTplParams([])
       } else {
@@ -296,9 +297,11 @@ export function Inbox({ templates, configured, initialId }: { templates: Templat
                 title={detail.window_closes_at ? `Pencere ${when(detail.window_closes_at)} kapanır` : undefined}>
                 {detail.window_open ? `Yanıt penceresi açık (${clock(detail.window_closes_at)}’e kadar)` : 'Pencere kapalı: yalnız şablon'}
               </span>
-              <button type="button" className={`${ghostButton} flex items-center gap-1`} disabled={!!active} onClick={() => startCall(detail.id, nameOf(detail))} title="WhatsApp ile ara (bağışçının arama izni gerekir)">
-                <PhoneCall className="h-3.5 w-3.5" /> Ara
-              </button>
+              {canCall && (
+                <button type="button" className={`${ghostButton} flex items-center gap-1`} disabled={!!active} onClick={() => startCall(detail.id, nameOf(detail))} title="WhatsApp ile ara (bağışçının arama izni gerekir)">
+                  <PhoneCall className="h-3.5 w-3.5" /> Ara
+                </button>
+              )}
               <button type="button" className={ghostButton} onClick={() => update({ status: detail.status === 'open' ? 'closed' : 'open' })}>
                 {detail.status === 'open' ? 'Kapat' : 'Yeniden aç'}
               </button>
@@ -311,7 +314,7 @@ export function Inbox({ templates, configured, initialId }: { templates: Templat
               {detail.opted_out ? <p className="text-sm text-amber-800">Bu kişi DUR yazdı; tekrar BAŞLA yazana kadar mesaj gönderilemez.</p> : templateMode ? (
                 <div className="space-y-2">
                   {!detail.window_open && <p className="text-xs text-gray-500">Bağışçı son 24 saatte yazmadığı için Meta yalnızca onaylı şablona izin veriyor.</p>}
-                  <TemplateFields templates={templates} name={tplName} setName={setTplName} params={tplParams} setParams={setTplParams} />
+                  <TemplateFields templates={templates} name={tplName} setName={setTplName} params={tplParams} setParams={setTplParams} header={tplHeader} setHeader={setTplHeader} />
                   <div className="flex gap-2">
                     <button type="button" className={`${primaryButton} flex items-center gap-2`} disabled={busy || !tplName || !configured} onClick={send}><Send className="h-4 w-4" /> Şablonu gönder</button>
                     {detail.window_open && <button type="button" className={ghostButton} onClick={() => setTemplateMode(false)}>Serbest metne dön</button>}
@@ -329,7 +332,7 @@ export function Inbox({ templates, configured, initialId }: { templates: Templat
                     <button type="button" className={`${ghostButton} flex items-center gap-1`} disabled={busy} onClick={() => fileInput.current?.click()}><Paperclip className="h-3.5 w-3.5" /> Dosya</button>
                     <button type="button" className={`${ghostButton} flex items-center gap-1`} onClick={() => setShowButtons(true)}><LayoutList className="h-3.5 w-3.5" /> Butonlu</button>
                     <button type="button" className={ghostButton} onClick={() => setTemplateMode(true)}>Şablon</button>
-                    <button type="button" className={`${ghostButton} flex items-center gap-1`} onClick={askCallPermission}><Phone className="h-3.5 w-3.5" /> Arama izni iste</button>
+                    {canCall && <button type="button" className={`${ghostButton} flex items-center gap-1`} onClick={askCallPermission}><Phone className="h-3.5 w-3.5" /> Arama izni iste</button>}
                   </div>
                 </>
               )}

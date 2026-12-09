@@ -7,6 +7,8 @@ Settings live in `organization.settings["whatsapp"]`:
     auto_reply:  {welcome: {enabled, text, buttons}, away: {enabled, text, start, end, days},
                   rules: [{keywords, text, buttons, url, url_label}]}
     notify_staff: bool
+    provider:    meta | mesajhizmeti
+    otp:         {enabled, template, language}  login codes over WhatsApp, SMS as the fallback
 
 A donor's reply opens Meta's 24-hour window, inside which staff (and the auto replies) may send
 free text, media and buttons. "DUR" stops every business message to that number until "BAŞLA".
@@ -33,7 +35,10 @@ REF_PATTERN = re.compile(r"\(Kod:\s*([\w-]{2,80})\)", re.IGNORECASE)
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 DEFAULT_SETTINGS: dict[str, Any] = {
+    "provider": "meta",  # meta | mesajhizmeti (whatsapp.chosen_provider)
     "notify_staff": True,
+    # Login / verification codes over WhatsApp (mesajhizmeti OTP templates); SMS when it cannot be sent.
+    "otp": {"enabled": False, "template": "", "language": "tr"},
     "display_phone": "",  # the business number for wa.me links and QR codes (read from Meta)
     "consent": {
         "require_opt_in_for_bulk": True,
@@ -194,15 +199,9 @@ def parse_message(item: dict) -> dict:
     return out
 
 
-async def apply_incoming(db: AsyncSession, org_id: UUID, body: dict, creds: dict) -> list:
-    """Store the donors' messages from a webhook body; returns the new WhatsAppMessage rows."""
-    from app.models.channels import WhatsAppMessage
-    from app.models.donation import Donor
-    from app.models.organization import Organization
-
-    org = await db.get(Organization, org_id)
-    conf = settings_of(org)
-    created = []
+def meta_incoming(body: dict) -> list[dict]:
+    """Meta's webhook body → [{ref, phone, name, at, kind, body, media, interactive, reply_to}]."""
+    out = []
     for entry in body.get("entry") or []:
         for change in entry.get("changes") or []:
             if change.get("field") not in (None, "messages"):
@@ -213,46 +212,66 @@ async def apply_incoming(db: AsyncSession, org_id: UUID, body: dict, creds: dict
                 ref, sender = item.get("id"), item.get("from")
                 if not ref or not sender:
                     continue
-                if (await db.execute(select(WhatsAppMessage.id).where(
-                    WhatsAppMessage.organization_id == org_id, WhatsAppMessage.provider_ref == ref,
-                ))).first():
-                    continue  # Meta retries webhooks
                 try:
                     at = datetime.fromtimestamp(int(item.get("timestamp")), tz=timezone.utc)
                 except (TypeError, ValueError):
                     at = datetime.now(timezone.utc)
-                conv = await conversation_for(db, org_id, sender)
-                if conv is None:
-                    continue
-                is_new = conv.last_inbound_at is None
-                if names.get(sender):
-                    conv.contact_name = names[sender][:200]
-                parsed = parse_message(item)
-                msg = WhatsAppMessage(
-                    organization_id=org_id, donor_id=conv.donor_id, conversation_id=conv.id, direction="in",
-                    phone=conv.phone, kind=parsed["kind"], body=parsed["body"], media=parsed["media"],
-                    interactive=parsed["interactive"], reply_to=parsed["reply_to"], status="received",
-                    provider_ref=ref, source="incoming", created_at=at, sent_at=at,
-                )
-                db.add(msg)
-                first_unread = (conv.unread_count or 0) == 0
-                conv.unread_count = (conv.unread_count or 0) + 1
-                conv.last_inbound_at = max(conv.last_inbound_at or at, at)
-                conv.last_message_at = max(conv.last_message_at or at, at)
-                conv.last_preview = wa._preview(msg)
-                conv.status = "open"
-                if parsed["kind"] == "text" and not conv.source_ref:
-                    found = REF_PATTERN.search(parsed["body"] or "")
-                    if found:
-                        conv.source_ref = found.group(1)[:80]
-                await db.flush()
-                created.append(msg)
-                donor = await db.get(Donor, conv.donor_id) if conv.donor_id else None
-                handled = await _consent_keyword(db, org, conf, conv, donor, msg)
-                if not handled and not conv.opted_out:
-                    await auto_reply(db, org, conf, conv, msg, is_new=is_new)
-                if first_unread and conf.get("notify_staff", True):
-                    await _notify_staff(db, org_id, conv, donor, msg)
+                out.append({"ref": ref, "phone": sender, "name": names.get(sender), "at": at, **parse_message(item)})
+    return out
+
+
+async def apply_incoming(db: AsyncSession, org_id: UUID, body: dict, creds: Optional[dict] = None) -> list:
+    """Store the donors' messages from a Meta webhook body; returns the new WhatsAppMessage rows."""
+    return await store_incoming(db, org_id, meta_incoming(body))
+
+
+async def store_incoming(db: AsyncSession, org_id: UUID, items: list[dict]) -> list:
+    """Store normalised incoming messages: thread, consent keywords, auto replies, staff alert."""
+    from app.models.channels import WhatsAppMessage
+    from app.models.donation import Donor
+    from app.models.organization import Organization
+
+    org = await db.get(Organization, org_id)
+    conf = settings_of(org)
+    created = []
+    for item in items:
+        ref = item["ref"]
+        if (await db.execute(select(WhatsAppMessage.id).where(
+            WhatsAppMessage.organization_id == org_id, WhatsAppMessage.provider_ref == ref,
+        ))).first():
+            continue  # providers retry webhooks
+        at = item.get("at") or datetime.now(timezone.utc)
+        conv = await conversation_for(db, org_id, item["phone"])
+        if conv is None:
+            continue
+        is_new = conv.last_inbound_at is None
+        if item.get("name"):
+            conv.contact_name = str(item["name"])[:200]
+        msg = WhatsAppMessage(
+            organization_id=org_id, donor_id=conv.donor_id, conversation_id=conv.id, direction="in",
+            phone=conv.phone, kind=(item.get("kind") or "text")[:20], body=item.get("body"), media=item.get("media"),
+            interactive=item.get("interactive"), reply_to=item.get("reply_to"), status="received",
+            provider_ref=ref, source="incoming", created_at=at, sent_at=at,
+        )
+        db.add(msg)
+        first_unread = (conv.unread_count or 0) == 0
+        conv.unread_count = (conv.unread_count or 0) + 1
+        conv.last_inbound_at = max(conv.last_inbound_at or at, at)
+        conv.last_message_at = max(conv.last_message_at or at, at)
+        conv.last_preview = wa._preview(msg)
+        conv.status = "open"
+        if msg.kind == "text" and not conv.source_ref:
+            found = REF_PATTERN.search(msg.body or "")
+            if found:
+                conv.source_ref = found.group(1)[:80]
+        await db.flush()
+        created.append(msg)
+        donor = await db.get(Donor, conv.donor_id) if conv.donor_id else None
+        handled = await _consent_keyword(db, org, conf, conv, donor, msg)
+        if not handled and not conv.opted_out:
+            await auto_reply(db, org, conf, conv, msg, is_new=is_new)
+        if first_unread and conf.get("notify_staff", True):
+            await _notify_staff(db, org_id, conv, donor, msg)
     return created
 
 

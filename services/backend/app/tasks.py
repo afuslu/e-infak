@@ -140,9 +140,16 @@ def dispatch_due_mail_task():
 
 @celery_app.task(name="app.tasks.dispatch_whatsapp_task", ignore_result=True)
 def dispatch_whatsapp_task():
-    """Every minute (and right after a bulk send): queued WhatsApp messages."""
-    from app.services.whatsapp import dispatch
-    return asyncio.run(dispatch(AsyncSessionLocal))
+    """Every minute (and right after a bulk send): queued WhatsApp messages, then the mesajhizmeti
+    follow-up (template approvals, late delivery statuses; at most every ten minutes per organisation)."""
+    from app.services.whatsapp import dispatch, poll_mesajhizmeti
+
+    async def _run():
+        sent = await dispatch(AsyncSessionLocal)
+        await poll_mesajhizmeti(AsyncSessionLocal)
+        return sent
+
+    return asyncio.run(_run())
 
 
 async def _fetch_donation_and_send_receipt(donation_id: str):

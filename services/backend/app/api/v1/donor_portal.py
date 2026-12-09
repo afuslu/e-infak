@@ -25,7 +25,7 @@ from app.models.student_sponsorship import StudentSponsorship
 from app.services import otp
 from app.utils.phone import phone_matches
 from app.utils.receipt_pdf import verification_hash
-from app.utils.sms import send_sms
+from app.utils.sms import send_login_code
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/portal", tags=["donor-portal"])
@@ -229,8 +229,9 @@ async def send_portal_otp(
     code = otp.issue("donor", tenant, payload.phone, client_ip)
     ascii_org = org_name.translate(str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU"))
     sms_message = f"{ascii_org} bagisci giris kodunuz: {code}. Bu kod 3 dakika gecerlidir."
-    await send_sms(payload.phone.strip(), sms_message, tenant, log_text=sms_message.replace(code, "******"))
-    return {"status": "success", "channel": "sms", "message": "OTP kodu başarıyla gönderildi."}
+    channel = await send_login_code(payload.phone.strip(), sms_message, code, tenant,
+                                    log_text=sms_message.replace(code, "******"))
+    return {"status": "success", "channel": channel, "message": "Kod WhatsApp ile gönderildi." if channel == "whatsapp" else "OTP kodu başarıyla gönderildi."}
 
 
 @router.post("/verify-otp")

@@ -15,6 +15,7 @@ Related modules: `whatsapp_inbox` (incoming messages, consent, auto replies), `w
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -60,6 +61,56 @@ class WhatsAppError(Exception):
     pass
 
 
+# --- providers -----------------------------------------------------------------------------------
+# An organisation sends through Meta's Cloud API (default) or mesajhizmeti.com.tr
+# (`organization.settings["whatsapp"]["provider"]`). Account is the credential dict of the chosen
+# provider with the provider's name on it, so code that reads `creds.get(...)` keeps working.
+
+META = "meta"
+MESAJHIZMETI = "mesajhizmeti"
+PROVIDER_LABELS = {META: "Meta Cloud API", MESAJHIZMETI: "mesajhizmeti.com.tr"}
+CREDENTIAL_KEYS = {META: PROVIDER, MESAJHIZMETI: "mesajhizmeti"}
+META_CAPABILITIES = {"interactive", "mark_read", "calls", "template_delete", "template_buttons"}
+
+
+class Account(dict):
+    provider: str = META
+
+    def __init__(self, provider: str = META, values: Optional[dict] = None):
+        super().__init__(values or {})
+        self.provider = provider if provider in PROVIDER_LABELS else META
+
+
+def provider_of(creds: Optional[dict]) -> str:
+    return getattr(creds, "provider", META)
+
+
+def is_mh(creds: Optional[dict]) -> bool:
+    return provider_of(creds) == MESAJHIZMETI
+
+
+def capabilities(creds: Optional[dict]) -> set[str]:
+    from app.services import whatsapp_mh as mh
+
+    return set(mh.CAPABILITIES) if is_mh(creds) else set(META_CAPABILITIES)
+
+
+def chosen_provider(org) -> str:
+    value = (((getattr(org, "settings", None) or {}).get("whatsapp")) or {}).get("provider")
+    return value if value in PROVIDER_LABELS else META
+
+
+async def load_account(db: AsyncSession, org_or_id, provider: Optional[str] = None) -> Account:
+    """Credentials of the organisation's chosen WhatsApp provider (raises CredentialsUnavailable)."""
+    from app.models.organization import Organization
+    from app.services.tenant_credentials import get_credentials
+
+    org = org_or_id if hasattr(org_or_id, "settings") else await db.get(Organization, org_or_id)
+    org_id = org.id if org is not None else org_or_id
+    provider = provider or chosen_provider(org)
+    return Account(provider, await get_credentials(db, org_id, CREDENTIAL_KEYS[provider]) or {})
+
+
 def normalize_phone(phone: str) -> str:
     """International digits without +: 0532… / 532… / +90 532… → 90532…"""
     digits = "".join(ch for ch in (phone or "") if ch.isdigit())
@@ -73,6 +124,9 @@ def normalize_phone(phone: str) -> str:
 
 
 def configured(creds: Optional[dict]) -> bool:
+    if is_mh(creds):
+        from app.services import whatsapp_mh as mh
+        return mh.configured(creds)
     return bool(creds and creds.get("phone_number_id") and creds.get("access_token"))
 
 
@@ -197,8 +251,8 @@ def message_payload(to: str, *, kind: str, template_name: Optional[str] = None, 
     template: dict[str, Any] = {"name": template_name, "language": {"code": language or "tr"}}
     components = []
     header = (media or {}).get("header")
-    if header and header.get("type") in ("image", "document", "video") and header.get("link"):
-        obj = {"link": header["link"]}
+    if header and header.get("type") in ("image", "document", "video") and (header.get("link") or header.get("id")):
+        obj = {"id": header["id"]} if header.get("id") else {"link": header["link"]}
         if header["type"] == "document" and header.get("filename"):
             obj["filename"] = header["filename"]
         components.append({"type": "header", "parameters": [{"type": header["type"], header["type"]: obj}]})
@@ -242,8 +296,8 @@ async def post_message(creds: dict, payload: dict, client: Optional[httpx.AsyncC
 
 
 async def mark_read(creds: dict, wamid: str, client: Optional[httpx.AsyncClient] = None) -> bool:
-    if not configured(creds) or not wamid:
-        return False
+    if not configured(creds) or not wamid or is_mh(creds):
+        return False  # mesajhizmeti has no read receipts
     result = await _graph(creds, "POST", f"{creds['phone_number_id']}/messages", client,
                           json={"messaging_product": "whatsapp", "status": "read", "message_id": wamid})
     return result.ok
@@ -253,6 +307,12 @@ async def phone_info(creds: dict, client: Optional[httpx.AsyncClient] = None) ->
     """Display number, verified name, quality and messaging tier of the number (account health)."""
     if not configured(creds):
         return {}
+    if is_mh(creds):
+        from app.services import whatsapp_mh as mh
+        try:
+            return await mh.account_info(creds, client)
+        except mh.MHError as exc:
+            return {"provider": MESAJHIZMETI, "error": str(exc)}
     result = await _graph(creds, "GET", creds["phone_number_id"], client, params={
         "fields": "display_phone_number,verified_name,quality_rating,messaging_limit_tier,name_status,code_verification_status,throughput",
     })
@@ -271,6 +331,31 @@ async def upload_media(creds: dict, content: bytes, mime_type: str, filename: st
     if not result.ok or not (result.data or {}).get("id"):
         raise WhatsAppError(result.error or "Dosya Meta'ya yüklenemedi")
     return result.data["id"]
+
+
+async def upload_for_send(creds: dict, content: bytes, mime_type: str, filename: str,
+                          client: Optional[httpx.AsyncClient] = None) -> dict:
+    """Upload a file and return the `media` value of the message that sends it."""
+    if is_mh(creds):
+        from app.services import whatsapp_mh as mh
+        try:
+            return await mh.upload_media(creds, content, mime_type, filename, client)
+        except mh.MHError as exc:
+            raise WhatsAppError(str(exc)) from exc
+    media_id = await upload_media(creds, content, mime_type, filename, client)
+    return {"id": media_id, "mime_type": mime_type, "filename": filename}
+
+
+async def fetch_media(creds: dict, media: dict, client: Optional[httpx.AsyncClient] = None) -> tuple[bytes, str]:
+    """Bytes of an incoming file, whichever provider delivered it."""
+    if media.get("link") and not media.get("id"):
+        from app.services import whatsapp_mh as mh
+        try:
+            content, mime = await mh.download(creds, media["link"], client)
+        except mh.MHError as exc:
+            raise WhatsAppError(str(exc)) from exc
+        return content, media.get("mime_type") or mime
+    return await download_media(creds, media["id"], client)
 
 
 async def download_media(creds: dict, media_id: str, client: Optional[httpx.AsyncClient] = None) -> tuple[bytes, str]:
@@ -315,6 +400,12 @@ def _template_row(item: dict) -> dict:
 async def list_templates(creds: dict, client: Optional[httpx.AsyncClient] = None, *,
                          approved_only: bool = False) -> list[dict]:
     """Templates of the WhatsApp Business account, with their body text and parameter count."""
+    if is_mh(creds):
+        from app.services import whatsapp_mh as mh
+        try:
+            return await mh.list_templates(creds, client, approved_only=approved_only)
+        except mh.MHError as exc:
+            raise WhatsAppError(str(exc)) from exc
     waba = (creds or {}).get("business_account_id")
     if not (waba and creds.get("access_token")):
         raise WhatsAppError("Şablonları listelemek için WhatsApp Business hesap kimliği (WABA ID) gerekli")
@@ -362,14 +453,38 @@ def template_components(spec: dict) -> list[dict]:
 
 
 async def create_template(creds: dict, spec: dict, client: Optional[httpx.AsyncClient] = None) -> dict:
-    waba = (creds or {}).get("business_account_id")
-    if not waba:
-        raise WhatsAppError("Şablon oluşturmak için WhatsApp Business hesap kimliği (WABA ID) gerekli")
     name = (spec.get("name") or "").strip().lower()
     if not TEMPLATE_NAME.match(name):
         raise WhatsAppError("Şablon adı yalnızca küçük harf, rakam ve alt çizgi içerebilir (ör. bagis_tesekkur)")
-    if not (spec.get("body") or "").strip():
+    is_otp = spec.get("category") == "AUTHENTICATION"
+    if not is_otp and not (spec.get("body") or "").strip():
         raise WhatsAppError("Şablon metni boş olamaz")
+    if is_mh(creds):
+        from app.services import whatsapp_mh as mh
+        payload = {"name": name, "language": spec.get("language") or "tr"}
+        if is_otp:
+            otp = spec.get("otp") or {}
+            payload.update(category="AUTHENTICATION", otp={
+                "securityRecommendation": otp.get("security_recommendation", True),
+                **({"codeExpirationMinutes": int(otp["code_expiration_minutes"])} if otp.get("code_expiration_minutes") else {}),
+                "buttonText": (otp.get("button_text") or "Kodu Kopyala")[:25]})
+        else:
+            payload.update(category=spec.get("category") if spec.get("category") in ("UTILITY", "MARKETING") else "UTILITY",
+                           components=template_components(spec))
+            header = spec.get("header") or {}
+            if header.get("format") in ("IMAGE", "VIDEO", "DOCUMENT") and header.get("media_url"):
+                payload["headerMediaUrl"] = header["media_url"]
+                payload["components"] = [{"type": "HEADER", "format": header["format"]}] + [
+                    c for c in payload["components"] if c.get("type") != "HEADER"]
+        try:
+            return await mh.create_template(creds, payload, client)
+        except mh.MHError as exc:
+            raise WhatsAppError(str(exc)) from exc
+    if is_otp:
+        raise WhatsAppError("Doğrulama (OTP) şablonu yalnızca mesajhizmeti sağlayıcısında oluşturulabilir")
+    waba = (creds or {}).get("business_account_id")
+    if not waba:
+        raise WhatsAppError("Şablon oluşturmak için WhatsApp Business hesap kimliği (WABA ID) gerekli")
     payload = {"name": name, "language": spec.get("language") or "tr",
                "category": spec.get("category") if spec.get("category") in ("UTILITY", "MARKETING") else "UTILITY",
                "components": template_components(spec)}
@@ -381,6 +496,8 @@ async def create_template(creds: dict, spec: dict, client: Optional[httpx.AsyncC
 
 
 async def delete_template(creds: dict, name: str, client: Optional[httpx.AsyncClient] = None) -> None:
+    if is_mh(creds):
+        raise WhatsAppError("mesajhizmeti şablon silmeyi desteklemiyor; şablonu mesajhizmeti panelinden yönetin")
     waba = (creds or {}).get("business_account_id")
     if not waba:
         raise WhatsAppError("WhatsApp Business hesap kimliği (WABA ID) gerekli")
@@ -454,11 +571,17 @@ async def send_queued(db: AsyncSession, message, creds: dict, client: Optional[h
         message.status, message.error = "failed", "Geçersiz telefon numarası"
         await run_fallback(db, message)
         return
-    payload = message_payload(to, kind=message.kind, template_name=message.template_name,
-                              language=message.language or creds.get("default_language") or "tr",
-                              params=list(message.params or []), text=message.body, media=message.media,
-                              interactive=message.interactive, reply_to=message.reply_to)
-    result = await post_message(creds, payload, client)
+    if is_mh(creds):
+        result = await _send_mh(creds, message, to, client)
+        if result.data and result.data.get("retry") and message.attempts < MH_RETRIES:
+            message.error = result.error  # temporary provider trouble: stays queued for the next run
+            return
+    else:
+        payload = message_payload(to, kind=message.kind, template_name=message.template_name,
+                                  language=message.language or creds.get("default_language") or "tr",
+                                  params=list(message.params or []), text=message.body, media=message.media,
+                                  interactive=message.interactive, reply_to=message.reply_to)
+        result = await post_message(creds, payload, client)
     if result.ok:
         message.status, message.provider_ref, message.error = "sent", result.message_id, None
         message.sent_at = datetime.now(timezone.utc)
@@ -466,6 +589,29 @@ async def send_queued(db: AsyncSession, message, creds: dict, client: Optional[h
     else:
         message.status, message.error = "failed", result.error
         await run_fallback(db, message)
+
+
+MH_RETRIES = 5
+
+
+async def _send_mh(creds: dict, message, to: str, client: Optional[httpx.AsyncClient]) -> WhatsAppResult:
+    from app.services import whatsapp_mh as mh
+
+    media = dict(message.media or {})
+    try:
+        if message.kind in MEDIA_KINDS and not media.get("link"):
+            raise mh.MHError("Dosya bağlantısı yok", "VALIDATION")
+        data = await mh.send(creds, to=to, kind=message.kind, template_name=message.template_name,
+                             language=message.language or creds.get("default_language") or "tr",
+                             params=list(message.params or []), text=message.body, media=media,
+                             interactive=message.interactive, client=client)
+    except mh.MHError as exc:
+        if exc.code == "INSUFFICIENT_BALANCE":
+            creds.setdefault("_balance_alert", True)
+        return WhatsAppResult(ok=False, error=str(exc), data={"retry": exc.retryable, "code": exc.code})
+    if message.kind == "interactive":
+        message.body = mh.interactive_as_text(message.interactive, message.body)
+    return WhatsAppResult(ok=True, message_id=data.get("messageId"), data=data)
 
 
 async def _touch_conversation(db: AsyncSession, message) -> None:
@@ -493,7 +639,7 @@ def _preview(message) -> str:
 async def dispatch(session_factory) -> int:
     """Worker: send queued messages, organisation by organisation (beat task, every minute)."""
     from app.models.channels import WhatsAppMessage
-    from app.services.tenant_credentials import CredentialsUnavailable, get_credentials
+    from app.services.tenant_credentials import CredentialsUnavailable
 
     sent = 0
     async with session_factory() as db:
@@ -503,7 +649,7 @@ async def dispatch(session_factory) -> int:
     for org_id in org_ids:
         async with session_factory() as db:
             try:
-                creds = await get_credentials(db, org_id, PROVIDER) or {}
+                creds = await load_account(db, org_id)
             except CredentialsUnavailable:
                 continue
             rows = (await db.execute(
@@ -517,12 +663,45 @@ async def dispatch(session_factory) -> int:
                     await run_fallback(db, row)
                 await db.commit()
                 continue
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            throttle = is_mh(creds)
+            async with httpx.AsyncClient(timeout=30.0 if throttle else 15.0) as client:
                 for row in rows:
                     await send_queued(db, row, creds, client)
                     sent += row.status == "sent"
+                    if throttle:
+                        await asyncio.sleep(MH_SEND_INTERVAL)
             await db.commit()
+            if creds.get("_balance_alert"):
+                await _balance_alert(db, org_id)
     return sent
+
+
+MH_SEND_INTERVAL = 1 / 15
+
+
+async def _balance_alert(db: AsyncSession, org_id: UUID) -> None:
+    """Tell the staff once a day that WhatsApp sends stopped for lack of balance."""
+    from app.models.organization import Organization
+    from app.services.staff_notify import notify_system_alert
+
+    try:
+        org = await db.get(Organization, org_id)
+        today = datetime.now(timezone.utc).date().isoformat()
+        conf = dict((org.settings or {}).get("whatsapp") or {})
+        if conf.get("balance_alert_on") == today:
+            return
+        conf["balance_alert_on"] = today
+        _set_wa_settings(org, conf)
+        await notify_system_alert(
+            db, org_id, "WhatsApp bakiyesi bitti",
+            "mesajhizmeti bakiyesi yetersiz olduğu için WhatsApp mesajları gönderilemiyor; "
+            "SMS yedeği olan bildirimler SMS ile gitti. Bakiyeyi mesajhizmeti panelinden yükleyin.",
+            data={"url": "/admin/whatsapp?tab=account"},
+        )
+        await db.commit()
+    except Exception:  # noqa: BLE001 - an alert never blocks the queue
+        await db.rollback()
+        logger.exception("WhatsApp bakiye uyarısı gönderilemedi")
 
 
 # --- webhook -----------------------------------------------------------------------------------
@@ -530,11 +709,9 @@ async def dispatch(session_factory) -> int:
 STATUS_ORDER = {"queued": 0, "failed": 0, "sent": 1, "delivered": 2, "read": 3}
 
 
-async def apply_statuses(db: AsyncSession, organization_id: UUID, body: dict) -> int:
-    """Apply Meta's delivery statuses from a webhook body; returns how many messages changed."""
-    from app.models.channels import WhatsAppMessage
-
-    changed = 0
+def meta_statuses(body: dict) -> list[dict]:
+    """Meta's webhook body → [{ref, status, at, error}]."""
+    out = []
     for entry in body.get("entry") or []:
         for change in entry.get("changes") or []:
             if change.get("field") not in (None, "messages"):
@@ -543,30 +720,49 @@ async def apply_statuses(db: AsyncSession, organization_id: UUID, body: dict) ->
                 ref, state = status.get("id"), status.get("status")
                 if not ref or state not in ("sent", "delivered", "read", "failed"):
                     continue
-                msg = (await db.execute(select(WhatsAppMessage).where(
-                    WhatsAppMessage.organization_id == organization_id, WhatsAppMessage.provider_ref == ref,
-                ))).scalar_one_or_none()
-                if not msg:
-                    continue
                 try:
                     at = datetime.fromtimestamp(int(status.get("timestamp")), tz=timezone.utc)
                 except (TypeError, ValueError):
                     at = datetime.now(timezone.utc)
+                error = None
                 if state == "failed":
                     errors = status.get("errors") or [{}]
-                    msg.status = "failed"
-                    code = errors[0].get("code")
-                    msg.error = ERRORS.get(code) or errors[0].get("title") or errors[0].get("message") or "Meta iletimi başarısız"
-                    await run_fallback(db, msg)
-                elif STATUS_ORDER[state] > STATUS_ORDER.get(msg.status, 0):
-                    msg.status = state
-                if state == "delivered" and not msg.delivered_at:
-                    msg.delivered_at = at
-                if state == "read":
-                    msg.read_at = msg.read_at or at
-                    msg.delivered_at = msg.delivered_at or at
-                changed += 1
+                    error = (ERRORS.get(errors[0].get("code")) or errors[0].get("title") or errors[0].get("message")
+                             or "Meta iletimi başarısız")
+                out.append({"ref": ref, "status": state, "at": at, "error": error})
+    return out
+
+
+async def apply_status_items(db: AsyncSession, organization_id: UUID, items: list[dict]) -> int:
+    """Apply normalised delivery statuses; returns how many messages changed."""
+    from app.models.channels import WhatsAppMessage
+
+    changed = 0
+    for item in items:
+        ref, state, at = item["ref"], item["status"], item.get("at") or datetime.now(timezone.utc)
+        msg = (await db.execute(select(WhatsAppMessage).where(
+            WhatsAppMessage.organization_id == organization_id, WhatsAppMessage.provider_ref == ref,
+        ))).scalar_one_or_none()
+        if not msg:
+            continue
+        if state == "failed":
+            msg.status = "failed"
+            msg.error = item.get("error") or "WhatsApp iletimi başarısız"
+            await run_fallback(db, msg)
+        elif STATUS_ORDER[state] > STATUS_ORDER.get(msg.status, 0):
+            msg.status = state
+        if state == "delivered" and not msg.delivered_at:
+            msg.delivered_at = at
+        if state == "read":
+            msg.read_at = msg.read_at or at
+            msg.delivered_at = msg.delivered_at or at
+        changed += 1
     return changed
+
+
+async def apply_statuses(db: AsyncSession, organization_id: UUID, body: dict) -> int:
+    """Apply Meta's delivery statuses from a webhook body; returns how many messages changed."""
+    return await apply_status_items(db, organization_id, meta_statuses(body))
 
 
 async def cancel_batch(db: AsyncSession, organization_id: UUID, batch_id: UUID) -> int:
@@ -577,3 +773,126 @@ async def cancel_batch(db: AsyncSession, organization_id: UUID, batch_id: UUID) 
         WhatsAppMessage.status == "queued",
     ).values(status="failed", error="İptal edildi"))
     return result.rowcount or 0
+
+
+# --- mesajhizmeti follow-up (beat) ----------------------------------------------------------------
+# mesajhizmeti sends no template-status webhook, and a webhook delivery can get lost: every ten
+# minutes the worker asks about templates waiting for approval and about messages still "sent".
+
+POLL_EVERY = timedelta(minutes=10)
+STATUS_POLL_LIMIT = 50
+PENDING_TEMPLATE_DAYS = 7
+
+
+def _set_wa_settings(org, conf: dict) -> None:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    org.settings = {**(org.settings or {}), "whatsapp": dict(conf)}
+    flag_modified(org, "settings")
+
+
+def remember_pending_template(org, name: str, language: Optional[str]) -> None:
+    """Note a template submitted to mesajhizmeti so its approval is followed up."""
+    conf = dict((org.settings or {}).get("whatsapp") or {})
+    pending = [p for p in conf.get("pending_templates") or [] if p.get("name") != name]
+    pending.append({"name": name, "language": language or "tr", "at": datetime.now(timezone.utc).isoformat()})
+    conf["pending_templates"] = pending[-50:]
+    _set_wa_settings(org, conf)
+
+
+async def poll_mesajhizmeti(session_factory, now: Optional[datetime] = None) -> int:
+    """Template approvals and late delivery statuses for organisations on mesajhizmeti."""
+    from app.models.organization import Organization
+
+    now = now or datetime.now(timezone.utc)
+    async with session_factory() as db:
+        orgs = (await db.execute(select(Organization.id, Organization.settings).where(
+            Organization.is_active.is_(True)))).all()
+    due = []
+    for org_id, conf in orgs:
+        wa_conf = (conf or {}).get("whatsapp") or {}
+        if wa_conf.get("provider") != MESAJHIZMETI:
+            continue
+        try:
+            last = datetime.fromisoformat(wa_conf.get("polled_at") or "")
+        except ValueError:
+            last = None
+        if last is None or now - last >= POLL_EVERY:
+            due.append(org_id)
+    changed = 0
+    for org_id in due:
+        async with session_factory() as db:
+            try:
+                changed += await _poll_org(db, org_id, now)
+                await db.commit()
+            except Exception:  # noqa: BLE001 - one organisation never stops the others
+                await db.rollback()
+                logger.exception("mesajhizmeti takibi başarısız (%s)", org_id)
+    return changed
+
+
+async def _poll_org(db: AsyncSession, org_id: UUID, now: datetime) -> int:
+    from app.models.channels import WhatsAppMessage
+    from app.models.organization import Organization
+    from app.services import whatsapp_mh as mh
+    from app.services.staff_notify import notify_system_alert
+    from app.services.tenant_credentials import CredentialsUnavailable
+
+    org = await db.get(Organization, org_id)
+    conf = dict((org.settings or {}).get("whatsapp") or {})
+    conf["polled_at"] = now.isoformat()
+    _set_wa_settings(org, conf)
+    try:
+        creds = await load_account(db, org)
+    except CredentialsUnavailable:
+        return 0
+    if not configured(creds):
+        return 0
+    changed = 0
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        still_pending = []
+        for item in conf.get("pending_templates") or []:
+            try:
+                state = await mh.template_status(creds, item["name"], item.get("language"), client)
+            except mh.MHError:
+                state = {"status": "PENDING"}
+            status = (state.get("status") or "PENDING").upper()
+            try:
+                at = datetime.fromisoformat(item.get("at") or "")
+            except ValueError:
+                at = now
+            if status in ("PENDING", "IN_APPEAL"):
+                if now - at < timedelta(days=PENDING_TEMPLATE_DAYS):
+                    still_pending.append(item)
+                continue
+            label = {"APPROVED": "onaylandı", "REJECTED": "reddedildi", "PAUSED": "duraklatıldı",
+                     "DISABLED": "devre dışı bırakıldı"}.get(status, status.lower())
+            reason = state.get("rejected_reason")
+            await notify_system_alert(db, org_id, f"WhatsApp şablonu {label}",
+                                      f"{item['name']} ({item.get('language') or 'tr'})" + (f": {reason}" if reason else ""),
+                                      data={"url": "/admin/whatsapp?tab=templates"})
+            changed += 1
+        conf["pending_templates"] = still_pending
+        _set_wa_settings(org, conf)
+
+        rows = (await db.execute(select(WhatsAppMessage).where(
+            WhatsAppMessage.organization_id == org_id, WhatsAppMessage.direction == "out",
+            WhatsAppMessage.status == "sent", WhatsAppMessage.provider_ref.isnot(None),
+            WhatsAppMessage.sent_at < now - POLL_EVERY, WhatsAppMessage.sent_at > now - timedelta(days=2),
+        ).order_by(WhatsAppMessage.sent_at.desc()).limit(STATUS_POLL_LIMIT))).scalars().all()
+        items = []
+        for row in rows:
+            try:
+                info = await mh.message_status(creds, row.provider_ref, client)
+            except mh.MHError:
+                continue
+            state = info.get("status")
+            if state in ("delivered", "read", "failed"):
+                stamp = info.get("readAt") or info.get("deliveredAt") or info.get("failedAt")
+                error = info.get("error")
+                if isinstance(error, dict):
+                    error = error.get("title") or error.get("message") or error.get("code")
+                items.append({"ref": row.provider_ref, "status": state, "at": mh._ts(stamp) if stamp else now,
+                              "error": str(error) if error else None})
+        changed += await apply_status_items(db, org_id, items)
+    return changed

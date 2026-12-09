@@ -1,5 +1,5 @@
 """WhatsApp Business: account, templates, sends, inbox, automatic notifications, consent, links/QR,
-calls and Meta's webhook."""
+calls and the providers' webhooks (Meta Cloud API or mesajhizmeti.com.tr)."""
 import json
 import re
 import uuid
@@ -25,7 +25,8 @@ from app.services import whatsapp as wa
 from app.services import whatsapp_calls as calls
 from app.services import whatsapp_events as events
 from app.services import whatsapp_inbox as inbox
-from app.services.integrations import HOOK_SECRET, ensure_hook_secret, hook_url, resolve_hook
+from app.services import whatsapp_mh as mh
+from app.services.integrations import HOOK_SECRET, ensure_hook_secret, hook_url, integration_spec, resolve_hook
 from app.services.sms_audience import Audience, audience_label, resolve
 from app.services.tenant_credentials import CredentialsUnavailable, get_credentials, masked, save_credentials
 
@@ -49,32 +50,61 @@ async def _org(db: AsyncSession, request: Request) -> Organization:
     return org
 
 
-async def _creds(db: AsyncSession, org_id: UUID) -> dict:
+async def _creds(db: AsyncSession, org_id: UUID, provider: Optional[str] = None) -> wa.Account:
+    """Credentials of the organisation's chosen WhatsApp provider (Meta or mesajhizmeti)."""
     try:
-        return await get_credentials(db, org_id, wa.PROVIDER) or {}
+        return await wa.load_account(db, org_id, provider)
     except CredentialsUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-async def _ready_creds(db: AsyncSession, org_id: UUID) -> dict:
+async def _ready_creds(db: AsyncSession, org_id: UUID) -> wa.Account:
     creds = await _creds(db, org_id)
     if not wa.configured(creds):
         raise HTTPException(status_code=400, detail="Önce WhatsApp hesabını tanımlayın")
     return creds
 
 
+UNSUPPORTED = "Bu özellik seçili WhatsApp sağlayıcısında ({}) yok"
+
+
+async def _capable(db: AsyncSession, org_id: UUID, capability: str) -> wa.Account:
+    creds = await _ready_creds(db, org_id)
+    if capability not in wa.capabilities(creds):
+        raise HTTPException(status_code=400, detail=UNSUPPORTED.format(wa.PROVIDER_LABELS[wa.provider_of(creds)]))
+    return creds
+
+
+def _mh_error(exc: mh.MHError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc))
+
+
 def _iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() if value else None
 
 
-def _account(org_id: UUID, creds: dict) -> dict:
+def _fields(provider: str) -> list[dict]:
+    spec = integration_spec(wa.CREDENTIAL_KEYS[provider]) or {"fields": {}, "secret_fields": set(), "optional_fields": set()}
+    return [{"key": key, "label": label, "secret": key in spec["secret_fields"],
+             "optional": key in spec["optional_fields"]}
+            for key, label in spec["fields"].items() if key != HOOK_SECRET]
+
+
+def _account(org_id: UUID, creds: wa.Account, chosen: Optional[str] = None) -> dict:
+    provider = wa.provider_of(creds)
+    is_mh = provider == wa.MESAJHIZMETI
     return {
+        "provider": provider,
+        "chosen_provider": chosen or provider,
+        "providers": [{"key": k, "label": v} for k, v in wa.PROVIDER_LABELS.items()],
+        "fields": _fields(provider),
+        "capabilities": sorted(wa.capabilities(creds)),
         "configured": wa.configured(creds),
-        "values": masked(wa.PROVIDER, creds),
-        "webhook_url": hook_url("whatsapp", org_id, creds.get(HOOK_SECRET)),
-        "verify_token": creds.get(HOOK_SECRET),
-        "can_list_templates": bool(creds.get("business_account_id")),
-        "signed_webhooks": bool(creds.get("app_secret")),
+        "values": masked(wa.CREDENTIAL_KEYS[provider], dict(creds)),
+        "webhook_url": hook_url("mesajhizmeti" if is_mh else "whatsapp", org_id, creds.get(HOOK_SECRET)),
+        "verify_token": None if is_mh else creds.get(HOOK_SECRET),
+        "can_list_templates": True if is_mh else bool(creds.get("business_account_id")),
+        "signed_webhooks": bool(creds.get("webhook_secret") if is_mh else creds.get("app_secret")),
     }
 
 
@@ -95,14 +125,16 @@ def _row(m: WhatsAppMessage, donor: Optional[Donor] = None) -> dict:
 # --- account -----------------------------------------------------------------------------------
 
 @router.get("/account")
-async def get_account(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
-    org_id = _org_id(request)
-    return _account(org_id, await _creds(db, org_id))
+async def get_account(request: Request, provider: Optional[Literal["meta", "mesajhizmeti"]] = None,
+                      db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
+    """The chosen provider's account; `provider=` shows the other one's form before switching."""
+    org = await _org(db, request)
+    return _account(org.id, await _creds(db, org.id, provider), wa.chosen_provider(org))
 
 
 @router.get("/account/health")
 async def account_health(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
-    """Number, verified name, quality rating and messaging tier straight from Meta."""
+    """Number, verified name, quality rating and messaging tier (Meta), or balance and device (mesajhizmeti)."""
     org = await _org(db, request)
     info = await wa.phone_info(await _ready_creds(db, org.id))
     display = info.get("display_phone_number")
@@ -113,24 +145,30 @@ async def account_health(request: Request, db: AsyncSession = Depends(get_db), _
 
 
 class AccountIn(BaseModel):
+    provider: Optional[Literal["meta", "mesajhizmeti"]] = None
     values: dict[str, str] = Field(default_factory=dict)
 
 
 @router.put("/account")
 async def save_account(payload: AccountIn, request: Request, db: AsyncSession = Depends(get_db),
                        current_user: User = Depends(settings_manager)):
-    org_id = _org_id(request)
-    previous = await _creds(db, org_id)
+    """Save the provider's account and make it the one WhatsApp messages go through."""
+    org = await _org(db, request)
+    org_id = org.id
+    provider = payload.provider or wa.chosen_provider(org)
+    key = wa.CREDENTIAL_KEYS[provider]
+    previous = await _creds(db, org_id, provider)
     values = {**payload.values, HOOK_SECRET: previous.get(HOOK_SECRET) or ""}
     try:
-        await save_credentials(db, org_id, wa.PROVIDER, values, actor=current_user.email)
-        creds = await ensure_hook_secret(db, org_id, wa.PROVIDER, actor=current_user.email)
+        await save_credentials(db, org_id, key, values, actor=current_user.email)
+        creds = await ensure_hook_secret(db, org_id, key, actor=current_user.email)
     except CredentialsUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    inbox.save_settings(org, "provider", provider)
     db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_hesabi_guncelle",
-                    details={"fields": sorted(k for k in creds if k != HOOK_SECRET)}))
+                    details={"provider": provider, "fields": sorted(k for k in creds if k != HOOK_SECRET)}))
     await db.commit()
-    return _account(org_id, creds)
+    return _account(org_id, wa.Account(provider, creds), provider)
 
 
 # --- templates ---------------------------------------------------------------------------------
@@ -153,15 +191,30 @@ class TemplateButton(BaseModel):
     phone_number: Optional[str] = Field(default=None, max_length=30)
 
 
+class OtpTemplate(BaseModel):
+    security_recommendation: bool = True
+    code_expiration_minutes: Optional[int] = Field(default=None, ge=1, le=90)
+    button_text: str = Field(default="Kodu Kopyala", max_length=25)
+
+
 class TemplateIn(BaseModel):
     name: str = Field(min_length=1, max_length=512)
     language: str = Field(default="tr", max_length=10)
-    category: Literal["UTILITY", "MARKETING"] = "UTILITY"
+    category: Literal["UTILITY", "MARKETING", "AUTHENTICATION"] = "UTILITY"
     header_text: Optional[str] = Field(default=None, max_length=60)
-    body: str = Field(min_length=1, max_length=1024)
+    header_format: Optional[Literal["TEXT", "IMAGE", "VIDEO", "DOCUMENT"]] = None
+    header_media_url: Optional[str] = Field(default=None, max_length=2000, pattern=r"^https://")
+    body: str = Field(default="", max_length=1024)
     footer: Optional[str] = Field(default=None, max_length=60)
     examples: list[str] = Field(default_factory=list, max_length=20)
     buttons: list[TemplateButton] = Field(default_factory=list, max_length=10)
+    otp: Optional[OtpTemplate] = None
+
+    @model_validator(mode="after")
+    def _body(self):
+        if self.category != "AUTHENTICATION" and not self.body.strip():
+            raise ValueError("Şablon metni boş olamaz")
+        return self
 
 
 @router.post("/templates")
@@ -170,15 +223,35 @@ async def create_template(payload: TemplateIn, request: Request, db: AsyncSessio
     org_id = _org_id(request)
     creds = await _creds(db, org_id)
     spec = payload.model_dump()
-    spec["header"] = {"format": "TEXT", "text": payload.header_text} if payload.header_text else None
+    if payload.header_format in ("IMAGE", "VIDEO", "DOCUMENT"):
+        if not payload.header_media_url:
+            raise HTTPException(status_code=400, detail="Başlık için örnek dosya bağlantısı (https) gerekli")
+        if not wa.is_mh(creds):
+            raise HTTPException(status_code=400, detail="Görselli/videolu şablon başlığı mesajhizmeti sağlayıcısında oluşturulabilir")
+        spec["header"] = {"format": payload.header_format, "media_url": payload.header_media_url}
+    else:
+        spec["header"] = {"format": "TEXT", "text": payload.header_text} if payload.header_text else None
     try:
         created = await wa.create_template(creds, spec)
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if wa.is_mh(creds):
+        wa.remember_pending_template(await _org(db, request), created["name"], payload.language)
     db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_sablon_olustur",
                     details={"name": created["name"], "category": created["category"]}))
     await db.commit()
     return created
+
+
+@router.get("/templates/{name}/status")
+async def template_status(name: str, request: Request, language: Optional[str] = Query(default=None, max_length=10),
+                          db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
+    """Approval state of a submitted template (pending ones are not in the mesajhizmeti list)."""
+    creds = await _capable(db, _org_id(request), "template_status")
+    try:
+        return await mh.template_status(creds, name, language)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
 
 
 @router.delete("/templates/{name}")
@@ -211,11 +284,26 @@ async def list_events(request: Request, db: AsyncSession = Depends(get_db), _: U
     return out
 
 
+class HeaderMedia(BaseModel):
+    """A file for a template's image / video / document header (from POST /whatsapp/upload)."""
+    type: Literal["image", "video", "document"]
+    link: Optional[str] = Field(default=None, max_length=2000, pattern=r"^https://")
+    id: Optional[str] = Field(default=None, max_length=200)
+    filename: Optional[str] = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _source(self):
+        if not (self.link or self.id):
+            raise ValueError("Başlık dosyası için bağlantı gerekli")
+        return self
+
+
 class EventIn(BaseModel):
     channel: Literal["sms", "whatsapp", "both"] = "sms"
     template_name: Optional[str] = Field(default=None, max_length=120)
     language: Optional[str] = Field(default=None, max_length=10)
     params: list[str] = Field(default_factory=list, max_length=10)
+    header_media: Optional[HeaderMedia] = None
 
     @model_validator(mode="after")
     def _template(self):
@@ -233,7 +321,7 @@ async def save_event(event_key: str, payload: EventIn, request: Request, db: Asy
         raise HTTPException(status_code=404, detail="Bilinmeyen olay")
     org = await _org(db, request)
     current = dict(inbox.settings_of(org)["events"])
-    current[event_key] = payload.model_dump()
+    current[event_key] = payload.model_dump(exclude_none=True)
     inbox.save_settings(org, "events", current)
     db.add(AuditLog(organization_id=org.id, user_id=current_user.id, action="whatsapp_otomatik_bildirim",
                     details={"event": event_key, "channel": payload.channel, "template": payload.template_name}))
@@ -256,6 +344,8 @@ async def create_suggested(event_key: str, request: Request, db: AsyncSession = 
                                                    "examples": examples})
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if wa.is_mh(creds):
+        wa.remember_pending_template(org, created["name"], creds.get("default_language") or "tr")
     current = dict(inbox.settings_of(org)["events"])
     current[event_key] = {"channel": "whatsapp", "template_name": created["name"],
                           "language": creds.get("default_language") or "tr", "params": suggestion["params"]}
@@ -312,7 +402,14 @@ class AutoReply(BaseModel):
     rules: list[Rule] = Field(default_factory=list, max_length=50)
 
 
+class OtpSettings(BaseModel):
+    enabled: bool = False
+    template: str = Field(default="", max_length=120)
+    language: str = Field(default="tr", max_length=10)
+
+
 class SettingsIn(BaseModel):
+    otp: Optional[OtpSettings] = None
     notify_staff: Optional[bool] = None
     display_phone: Optional[str] = Field(default=None, max_length=30)
     consent: Optional[ConsentSettings] = None
@@ -334,6 +431,10 @@ async def save_settings(payload: SettingsIn, request: Request, db: AsyncSession 
         inbox.save_settings(org, "consent", data)
     if payload.auto_reply is not None:
         inbox.save_settings(org, "auto_reply", payload.auto_reply.model_dump())
+    if payload.otp is not None:
+        if payload.otp.enabled and "otp" not in wa.capabilities(await _creds(db, org.id)):
+            raise HTTPException(status_code=400, detail="WhatsApp ile giriş kodu yalnızca mesajhizmeti sağlayıcısında kullanılabilir")
+        inbox.save_settings(org, "otp", payload.otp.model_dump())
     db.add(AuditLog(organization_id=org.id, user_id=current_user.id, action="whatsapp_ayarlari",
                     details={"sections": sorted(k for k, v in payload.model_dump().items() if v is not None)}))
     await db.commit()
@@ -382,6 +483,7 @@ async def consent_stats(request: Request, db: AsyncSession = Depends(get_db), _:
 
 class MessageContent(BaseModel):
     kind: Literal["template", "text", "interactive"] = "template"
+    header_media: Optional[HeaderMedia] = None
     template_name: Optional[str] = Field(default=None, max_length=120)
     language: Optional[str] = Field(default=None, max_length=10)
     params: list[str] = Field(default_factory=list, max_length=10)
@@ -425,6 +527,8 @@ async def _send_now(db: AsyncSession, org_id: UUID, creds: dict, *, phone: str, 
         language=content.language or creds.get("default_language") or "tr", params=params,
         body=text if content.kind == "text" else ((interactive or {}).get("body") or " | ".join(params) or None),
         interactive=interactive, created_by=user.id, source=source, reply_to=reply_to,
+        media={"header": content.header_media.model_dump(exclude_none=True)}
+        if content.kind == "template" and content.header_media else None,
     )
     db.add(msg)
     await db.flush()
@@ -458,6 +562,10 @@ async def send_one(payload: SendIn, request: Request, db: AsyncSession = Depends
 class BulkIn(MessageContent):
     audience: Audience
     dry_run: bool = False
+    # mesajhizmeti only: hand the whole send to the provider as one campaign (optionally scheduled)
+    via_campaign: bool = False
+    scheduled_at: Optional[datetime] = None
+    campaign_name: Optional[str] = Field(default=None, max_length=120)
 
     @model_validator(mode="after")
     def _template_only(self):
@@ -507,22 +615,108 @@ async def send_bulk(payload: BulkIn, request: Request, db: AsyncSession = Depend
                 "sample": [{"phone": r.phone, "name": r.name} for r in recipients[:5]]}
     if not recipients:
         raise HTTPException(status_code=400, detail="Bu kitlede gönderilebilecek numara yok")
-    batch_id = uuid.uuid4()
     base_context = await build_context(db, org_id)
     language = payload.language or creds.get("default_language") or "tr"
+    if payload.via_campaign:
+        return await _bulk_campaign(db, org_id, creds, payload, recipients, base_context, language, label,
+                                    stats, current_user)
+    if payload.scheduled_at:
+        raise HTTPException(status_code=400, detail="İleri tarihli gönderim yalnızca mesajhizmeti kampanyasıyla yapılabilir")
+    batch_id = uuid.uuid4()
+    header = {"header": payload.header_media.model_dump(exclude_none=True)} if payload.header_media else None
     for r in recipients:
         context = {**base_context, "ad": r.first_name, "ad_soyad": r.name}
         params = wa.render_params(payload.params, context)
         db.add(WhatsAppMessage(organization_id=org_id, donor_id=r.donor_id, phone=r.phone, kind="template",
                                template_name=payload.template_name, language=language, params=params,
                                body=" | ".join(params) or None, batch_id=batch_id, created_by=current_user.id,
-                               source="bulk"))
+                               source="bulk", media=header))
     db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_toplu_gonderim",
                     details={"batch_id": str(batch_id), "count": len(recipients), "audience": label,
                              "template": payload.template_name}))
     await db.commit()
     wa.kick_dispatch()
     return {"batch_id": str(batch_id), "queued": len(recipients), "stats": stats, "audience": label}
+
+
+async def _bulk_campaign(db: AsyncSession, org_id: UUID, creds, payload: BulkIn, recipients: list, base_context: dict,
+                         language: str, label: str, stats: dict, user: User) -> dict:
+    """Send the bulk message as mesajhizmeti campaign(s) of up to 10,000 recipients each.
+
+    The provider then sends, schedules, bills and counts it (Gönderim Kaydı › mesajhizmeti kampanyaları);
+    there is no per-message SMS fallback for campaign messages."""
+    if "campaigns" not in wa.capabilities(creds):
+        raise HTTPException(status_code=400, detail=UNSUPPORTED.format(wa.PROVIDER_LABELS[wa.provider_of(creds)]))
+    scheduled = payload.scheduled_at
+    if scheduled:
+        if scheduled.tzinfo is None:
+            scheduled = scheduled.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if scheduled <= now + timedelta(minutes=1):
+            scheduled = None  # "now" or the past: start right away
+        elif scheduled > now + timedelta(days=30):
+            raise HTTPException(status_code=400, detail="Kampanya en fazla 30 gün ileriye zamanlanabilir")
+    rows, seen = [], set()
+    for r in recipients:
+        to = wa.normalize_phone(r.phone)
+        if len(to) < 10 or to in seen:
+            continue
+        seen.add(to)
+        context = {**base_context, "ad": r.first_name, "ad_soyad": r.name}
+        row = {"to": to, "variables": mh.template_variables(wa.render_params(payload.params, context))}
+        if r.name:
+            row["name"] = str(r.name)[:120]
+        rows.append(row)
+    components = mh.header_components(payload.header_media.model_dump(exclude_none=True)) if payload.header_media else None
+    name = payload.campaign_name or f"e-infak · {payload.template_name} · {label}"[:120]
+    created = []
+    try:
+        for start in range(0, len(rows), 10_000):
+            part = f"{name} ({start // 10_000 + 1})"[:120] if len(rows) > 10_000 else name
+            result = await mh.create_campaign(creds, template_name=payload.template_name, recipients=rows[start:start + 10_000],
+                                              language=language, name=part, scheduled_at=scheduled, components=components)
+            created.append({"campaign_id": result.get("campaignId"), "status": result.get("status"),
+                            "total": result.get("totalRecipients")})
+    except mh.MHError as exc:
+        if not created:
+            raise _mh_error(exc) from exc
+        created.append({"error": str(exc)})
+    db.add(AuditLog(organization_id=org_id, user_id=user.id, action="whatsapp_kampanya_baslat",
+                    details={"campaigns": created, "count": len(rows), "audience": label,
+                             "template": payload.template_name,
+                             "scheduled_at": scheduled.isoformat() if scheduled else None}))
+    await db.commit()
+    return {"campaigns": created, "queued": len(rows), "stats": stats, "audience": label,
+            "scheduled_at": scheduled.isoformat() if scheduled else None}
+
+
+class UploadOut(BaseModel):
+    type: str
+    link: Optional[str] = None
+    id: Optional[str] = None
+    filename: Optional[str] = None
+    mime_type: Optional[str] = None
+
+
+@router.post("/upload", response_model=UploadOut)
+async def upload(request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db),
+                 _: User = Depends(sender)):
+    """Upload a file for a template header (image, video or PDF) and get what the send needs."""
+    creds = await _ready_creds(db, _org_id(request))
+    mime = (file.content_type or "").split(";")[0].strip().lower()
+    kind = wa.UPLOAD_TYPES.get(mime)
+    if kind not in ("image", "video", "document"):
+        raise HTTPException(status_code=400, detail="Şablon başlığı için JPG, PNG, MP4 veya PDF yükleyin")
+    content = await file.read(wa.MAX_UPLOAD_BYTES + 1)
+    if len(content) > wa.MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Dosya en fazla 8 MB olabilir")
+    filename = re.sub(r"[^\w.\- ]", "_", file.filename or "dosya")[:120]
+    try:
+        ref = await wa.upload_for_send(creds, content, mime, filename)
+    except wa.WhatsAppError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UploadOut(type=kind, link=ref.get("link"), id=ref.get("id"), filename=ref.get("filename") or filename,
+                     mime_type=ref.get("mime_type") or mime)
 
 
 @router.post("/batches/{batch_id}/cancel")
@@ -784,12 +978,12 @@ async def reply_media(conversation_id: UUID, request: Request, file: UploadFile 
         raise HTTPException(status_code=400, detail="Dosya en fazla 8 MB olabilir")
     filename = re.sub(r"[^\w.\- ]", "_", file.filename or "dosya")[:120]
     try:
-        media_id = await wa.upload_media(creds, content, mime, filename)
+        media_ref = await wa.upload_for_send(creds, content, mime, filename)
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     msg = WhatsAppMessage(organization_id=org_id, donor_id=conv.donor_id, conversation_id=conv.id, phone=conv.phone,
                           kind=kind, body=caption.strip() or None, created_by=current_user.id, source="reply",
-                          media={"id": media_id, "mime_type": mime, "filename": filename})
+                          media=media_ref)
     db.add(msg)
     await db.flush()
     await wa.send_queued(db, msg, creds)
@@ -806,10 +1000,10 @@ async def media(message_id: UUID, request: Request, db: AsyncSession = Depends(g
     """Incoming photo / document / voice note, fetched from Meta with the organisation's token."""
     org_id = _org_id(request)
     msg = await db.get(WhatsAppMessage, message_id)
-    if not msg or msg.organization_id != org_id or not (msg.media or {}).get("id"):
+    if not msg or msg.organization_id != org_id or not ((msg.media or {}).get("id") or (msg.media or {}).get("link")):
         raise HTTPException(status_code=404, detail="Dosya bulunamadı")
     try:
-        content, mime = await wa.download_media(await _ready_creds(db, org_id), msg.media["id"])
+        content, mime = await wa.fetch_media(await _ready_creds(db, org_id), msg.media)
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     filename = re.sub(r'[^\w.\- ]', "_", msg.media.get("filename") or f"whatsapp-{msg.kind}")
@@ -891,7 +1085,7 @@ def _call_row(c: WhatsAppCall, donor: Optional[Donor] = None, *, with_sdp: bool 
 @router.get("/calls/settings")
 async def get_call_settings(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
     try:
-        return await calls.get_settings(await _ready_creds(db, _org_id(request)))
+        return await calls.get_settings(await _capable(db, _org_id(request), "calls"))
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -922,7 +1116,7 @@ class CallSettingsIn(BaseModel):
 async def save_call_settings(payload: CallSettingsIn, request: Request, db: AsyncSession = Depends(get_db),
                              current_user: User = Depends(settings_manager)):
     org_id = _org_id(request)
-    creds = await _ready_creds(db, org_id)
+    creds = await _capable(db, org_id, "calls")
     try:
         await calls.save_settings(creds, payload.model_dump())
         current = await calls.get_settings(creds)
@@ -983,7 +1177,7 @@ async def accept_call(call_id: UUID, payload: AnswerIn, request: Request, db: As
     call = await _call(db, org_id, call_id)
     if call.status != "ringing" or call.direction != "USER_INITIATED":
         raise HTTPException(status_code=409, detail="Bu arama artık cevaplanamaz")
-    creds = await _ready_creds(db, org_id)
+    creds = await _capable(db, org_id, "calls")
     try:
         await calls.call_action(creds, call.call_id, "pre_accept", payload.sdp)
         await calls.call_action(creds, call.call_id, "accept", payload.sdp)
@@ -1005,7 +1199,7 @@ async def end_call(call_id: UUID, action: Literal["reject", "terminate"], reques
     if call.status in ("ended", "missed", "rejected", "failed"):
         return _call_row(call)
     try:
-        await calls.call_action(await _ready_creds(db, org_id), call.call_id, action)
+        await calls.call_action(await _capable(db, org_id, "calls"), call.call_id, action)
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     call.status = "rejected" if action == "reject" else "ended"
@@ -1026,7 +1220,7 @@ async def start_call(conversation_id: UUID, payload: StartCallIn, request: Reque
     """Call the donor from the browser (they must have given call permission)."""
     org_id = _org_id(request)
     conv = await _conversation(db, org_id, conversation_id)
-    creds = await _ready_creds(db, org_id)
+    creds = await _capable(db, org_id, "calls")
     try:
         call_id = await calls.start_call(creds, conv.phone, payload.sdp)
     except wa.WhatsAppError as exc:
@@ -1045,7 +1239,7 @@ async def get_call_permission(conversation_id: UUID, request: Request, db: Async
     org_id = _org_id(request)
     conv = await _conversation(db, org_id, conversation_id)
     try:
-        return {"status": await calls.call_permission(await _ready_creds(db, org_id), conv.phone)}
+        return {"status": await calls.call_permission(await _capable(db, org_id, "calls"), conv.phone)}
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1057,7 +1251,7 @@ async def request_call_permission(conversation_id: UUID, request: Request, db: A
     conv = await _conversation(db, org_id, conversation_id)
     if not wa.window_open(conv.last_inbound_at):
         raise HTTPException(status_code=400, detail="Arama izni yalnızca 24 saatlik pencere açıkken istenebilir")
-    creds = await _ready_creds(db, org_id)
+    creds = await _capable(db, org_id, "calls")
     content = MessageContent(kind="interactive", interactive={
         "type": "call_permission_request", "body": "Sizi WhatsApp üzerinden arayabilmemiz için izin verir misiniz?"})
     donor = await db.get(Donor, conv.donor_id) if conv.donor_id else None
@@ -1067,6 +1261,177 @@ async def request_call_permission(conversation_id: UUID, request: Request, db: A
     if msg.status == "failed":
         raise HTTPException(status_code=400, detail=msg.error or "İzin isteği gönderilemedi")
     return _row(msg)
+
+
+# --- mesajhizmeti: provider campaigns and contact books ---------------------------------------------
+
+@router.get("/provider/campaigns")
+async def provider_campaigns(request: Request, limit: int = Query(default=50, ge=1, le=200),
+                             skip: int = Query(default=0, ge=0), db: AsyncSession = Depends(get_db),
+                             _: User = Depends(reader)):
+    """Campaigns on the mesajhizmeti side (including ones started from its own panel)."""
+    creds = await _capable(db, _org_id(request), "campaigns")
+    try:
+        return await mh.list_campaigns(creds, limit=limit, skip=skip)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+
+
+@router.post("/provider/campaigns/{campaign_id}/stop")
+async def stop_provider_campaign(campaign_id: str, request: Request, db: AsyncSession = Depends(get_db),
+                                 current_user: User = Depends(sender)):
+    org_id = _org_id(request)
+    creds = await _capable(db, org_id, "campaigns")
+    try:
+        result = await mh.stop_campaign(creds, campaign_id)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_kampanya_durdur",
+                    details={"campaign_id": campaign_id}))
+    await db.commit()
+    return result
+
+
+@router.delete("/provider/campaigns/{campaign_id}")
+async def delete_provider_campaign(campaign_id: str, request: Request, db: AsyncSession = Depends(get_db),
+                                   current_user: User = Depends(sender)):
+    org_id = _org_id(request)
+    creds = await _capable(db, org_id, "campaigns")
+    try:
+        await mh.delete_campaign(creds, campaign_id)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_kampanya_sil",
+                    details={"campaign_id": campaign_id}))
+    await db.commit()
+    return {"deleted": campaign_id}
+
+
+@router.get("/provider/contact-books")
+async def provider_contact_books(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
+    creds = await _capable(db, _org_id(request), "contact_books")
+    try:
+        return await mh.list_contact_books(creds)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+
+
+class ContactExportIn(BaseModel):
+    name: str = Field(default="e-infak WhatsApp izinli bağışçılar", min_length=1, max_length=120)
+    book_id: Optional[str] = Field(default=None, max_length=64)
+    only_opted_in: bool = True
+
+
+@router.post("/provider/contact-books/export")
+async def export_contacts(payload: ContactExportIn, request: Request, db: AsyncSession = Depends(get_db),
+                          current_user: User = Depends(settings_manager)):
+    """Push the donors who may get WhatsApp messages into a mesajhizmeti contact book."""
+    org_id = _org_id(request)
+    creds = await _capable(db, org_id, "contact_books")
+    query = select(Donor.phone, Donor.first_name, Donor.last_name, Donor.email).where(
+        Donor.organization_id == org_id, Donor.phone.isnot(None), Donor.whatsapp_opt_out.isnot(True))
+    if payload.only_opted_in:
+        query = query.where(Donor.whatsapp_opt_in_at.isnot(None))
+    stopped = set((await db.execute(select(WhatsAppConversation.phone).where(
+        WhatsAppConversation.organization_id == org_id, WhatsAppConversation.opted_out.is_(True)))).scalars())
+    contacts, seen = [], set()
+    for phone, first, last, email in (await db.execute(query)).all():
+        number = wa.normalize_phone(phone)
+        if len(number) < 10 or number in seen or number in stopped:
+            continue
+        seen.add(number)
+        contact = {"phone": number, "name": " ".join(x for x in (first, last) if x)[:120] or None, "tags": ["e-infak"]}
+        if email:
+            contact["email"] = email
+        contacts.append({k: v for k, v in contact.items() if v})
+    if not contacts:
+        raise HTTPException(status_code=400, detail="Aktarılacak numara yok (WhatsApp izni veren bağışçı bulunamadı)")
+    try:
+        if payload.book_id:
+            result = await mh.add_contacts(creds, payload.book_id, contacts)
+            book_id = payload.book_id
+        else:
+            book = await mh.create_contact_book(creds, payload.name, contacts[:10_000])
+            book_id = str(book.get("id") or book.get("_id") or book.get("bookId") or "")
+            result = {"added": int(book.get("added") or min(len(contacts), 10_000)), "skipped": int(book.get("skipped") or 0)}
+            if len(contacts) > 10_000 and book_id:
+                more = await mh.add_contacts(creds, book_id, contacts[10_000:])
+                result = {"added": result["added"] + more["added"], "skipped": result["skipped"] + more["skipped"]}
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_rehber_aktar",
+                    details={"book_id": book_id, "count": len(contacts)}))
+    await db.commit()
+    return {"book_id": book_id, "total": len(contacts), **result}
+
+
+@router.get("/provider/contact-books/{book_id}")
+async def provider_contact_book(book_id: str, request: Request, search: Optional[str] = Query(default=None, max_length=100),
+                                skip: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=1000),
+                                db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
+    creds = await _capable(db, _org_id(request), "contact_books")
+    try:
+        return await mh.contact_book(creds, book_id, search=(search or "").strip() or None, skip=skip, limit=limit)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+
+
+@router.delete("/provider/contact-books/{book_id}/contacts/{phone}")
+async def delete_book_contact(book_id: str, phone: str, request: Request, db: AsyncSession = Depends(get_db),
+                              current_user: User = Depends(settings_manager)):
+    org_id = _org_id(request)
+    creds = await _capable(db, org_id, "contact_books")
+    try:
+        await mh.delete_contact(creds, book_id, re.sub(r"\D", "", phone))
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_rehber_kisi_sil",
+                    details={"book_id": book_id, "phone": phone}))
+    await db.commit()
+    return {"deleted": phone}
+
+
+@router.delete("/provider/contact-books/{book_id}")
+async def delete_contact_book(book_id: str, request: Request, db: AsyncSession = Depends(get_db),
+                              current_user: User = Depends(settings_manager)):
+    org_id = _org_id(request)
+    creds = await _capable(db, org_id, "contact_books")
+    try:
+        await mh.delete_contact_book(creds, book_id)
+    except mh.MHError as exc:
+        raise _mh_error(exc) from exc
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="whatsapp_rehber_sil",
+                    details={"book_id": book_id}))
+    await db.commit()
+    return {"deleted": book_id}
+
+
+# --- mesajhizmeti webhook ------------------------------------------------------------------------
+
+@hooks_router.post("/mesajhizmeti/{token}")
+async def mesajhizmeti_events(token: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """`message` and `status` events from mesajhizmeti (set up in its panel's API window)."""
+    found = await resolve_hook(db, wa.CREDENTIAL_KEYS[wa.MESAJHIZMETI], token)
+    if not found:
+        raise HTTPException(status_code=404, detail="Bilinmeyen webhook")
+    org_id, creds = found
+    raw = await request.body()
+    if not mh.verify_signature(creds.get("webhook_secret"), raw, request.headers.get("x-mh-signature")):
+        raise HTTPException(status_code=401, detail="İmza doğrulanamadı")
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="JSON bekleniyor") from None
+    if not isinstance(body, dict):
+        return {"ok": True}
+    status = mh.parse_status(body)
+    if status:
+        await wa.apply_status_items(db, org_id, [status])
+    incoming = mh.parse_incoming(body)
+    if incoming:
+        await inbox.store_incoming(db, org_id, [incoming])
+    await db.commit()
+    return {"ok": True}
 
 
 # --- Meta webhook ------------------------------------------------------------------------------
@@ -1131,3 +1496,4 @@ async def whatsapp_events(token: str, request: Request, db: AsyncSession = Depen
     except Exception:  # noqa: BLE001 - Meta must still get its 200
         await db.rollback()
     return {"ok": True}
+

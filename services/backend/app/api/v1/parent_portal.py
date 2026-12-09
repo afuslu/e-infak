@@ -16,7 +16,7 @@ from app.models.student import Student
 from app.models.student_progress import StudentProgress
 from app.services import otp
 from app.utils.phone import phone_matches
-from app.utils.sms import send_sms
+from app.utils.sms import send_login_code
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/parent", tags=["parent-portal"])
@@ -69,8 +69,9 @@ async def send_parent_otp(
     org_name = getattr(getattr(request.state, "organization", None), "name", "") or "Veli Bilgi Sistemi"
     org_name = org_name.translate(str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU"))
     sms_message = f"{org_name} veli bilgi sistemi giris kodunuz: {code}. Bu kod 3 dakika gecerlidir."
-    await send_sms(payload.phone.strip(), sms_message, tenant, log_text=sms_message.replace(code, "******"))
-    return {"status": "success", "message": "OTP kodu veli telefonuna gönderildi."}
+    channel = await send_login_code(payload.phone.strip(), sms_message, code, tenant,
+                                    log_text=sms_message.replace(code, "******"))
+    return {"status": "success", "channel": channel, "message": "Kod WhatsApp ile gönderildi." if channel == "whatsapp" else "OTP kodu veli telefonuna gönderildi."}
 
 
 @router.post("/verify-otp")

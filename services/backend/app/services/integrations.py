@@ -36,6 +36,18 @@ INTEGRATIONS: dict[str, dict] = {
         "secret_fields": {"access_token", "app_secret"},
         "optional_fields": {"business_account_id", "default_language", "app_secret", HOOK_SECRET},
     },
+    "mesajhizmeti": {
+        "label": "WhatsApp Business (mesajhizmeti.com.tr)",
+        "fields": {
+            "api_key": "API anahtarı (mh_grp_…)",
+            "device_id": "Cihaz ID'si (veya cihazın telefon numarası)",
+            "webhook_secret": "Webhook gizli anahtarı (whsec_…, imza doğrulaması için)",
+            "default_language": "Şablon dili (ör. tr)",
+            HOOK_SECRET: "Webhook adres anahtarı",
+        },
+        "secret_fields": {"api_key", "webhook_secret"},
+        "optional_fields": {"webhook_secret", "default_language", HOOK_SECRET},
+    },
     "netsantral": {
         "label": "NetGSM Netsantral (Bulut Santral)",
         "fields": {

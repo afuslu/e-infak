@@ -87,8 +87,10 @@ def event_config(org, event_key: str) -> dict:
 
     raw = settings_of(org)["events"].get(event_key) or {}
     channel = raw.get("channel") if raw.get("channel") in CHANNELS else "sms"
+    header = raw.get("header_media") if isinstance(raw.get("header_media"), dict) else None
     return {"channel": channel, "template_name": (raw.get("template_name") or "").strip(),
-            "language": raw.get("language") or None, "params": list(raw.get("params") or [])}
+            "language": raw.get("language") or None, "params": list(raw.get("params") or []),
+            "header_media": header}
 
 
 async def route_event(
@@ -103,14 +105,14 @@ async def route_event(
     is called only when needed.
     """
     from app.models.channels import WhatsAppMessage
-    from app.services.tenant_credentials import CredentialsUnavailable, get_credentials
+    from app.services.tenant_credentials import CredentialsUnavailable
     from app.services.whatsapp_inbox import opted_out
 
     conf = event_config(org, event_key)
     if conf["channel"] == "sms":
         return None, True
     try:
-        creds = await get_credentials(db, org.id, wa.PROVIDER) or {}
+        creds = await wa.load_account(db, org)
     except CredentialsUnavailable:
         creds = {}
     usable = (wa.configured(creds) and conf["template_name"] and len(wa.normalize_phone(phone)) >= 10
@@ -136,6 +138,7 @@ async def route_event(
         organization_id=org.id, donor_id=getattr(donor, "id", None), phone=phone, kind="template",
         template_name=conf["template_name"], language=conf["language"] or creds.get("default_language") or "tr",
         params=params, body=" | ".join(params) or None, source="event", fallback=fallback,
+        media={"header": conf["header_media"]} if conf.get("header_media") else None,
         related_type=related[0] if related else None, related_id=related[1] if related else None,
         dedupe_key=key,
     )
