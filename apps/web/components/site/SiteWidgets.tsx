@@ -16,7 +16,7 @@ declare global {
 }
 
 function isStaffArea(pathname: string | null) {
-  return !!pathname && (pathname.startsWith('/admin') || pathname.startsWith('/giris'))
+  return !!pathname && (pathname.startsWith('/admin') || pathname.startsWith('/giris') || pathname.startsWith('/kurban-baglanti'))
 }
 
 /** WhatsApp contact button and Tawk.to live chat, both configured in Site Ayarları. */

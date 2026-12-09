@@ -52,7 +52,8 @@ DATASETS: dict[str, tuple[str, dict[str, str]]] = {
         "bank_statement_imports": "Yüklenen ekstreler"}),
     "duzenli-bagislar": ("Düzenli bağışlar", {"subscriptions": "Talimatlar"}),
     "uyeler-ve-aidatlar": ("Üyeler ve aidatlar", {"members": "Üyeler", "member_dues": "Aidatlar"}),
-    "kurban": ("Kurban", {"kurban_campaigns": "Kampanyalar", "kurban_animals": "Hayvanlar", "kurban_shares": "Hisseler"}),
+    "kurban": ("Kurban", {"kurban_campaigns": "Kampanyalar", "kurban_animals": "Hayvanlar", "kurban_shares": "Hisseler",
+                          "kurban_partners": "Firmalar", "kurban_share_links": "Paylaşım bağlantıları"}),
     "kumbara": ("Kumbara", {"money_boxes": "Kumbaralar", "money_box_collections": "Toplamalar", "regions": "Bölgeler"}),
     "sponsorluk-ve-ogrenci": ("Sponsorluk ve öğrenciler", {
         "beneficiaries": "Yararlanıcılar", "pledges": "Taahhütler", "pledge_installments": "Taksitler",

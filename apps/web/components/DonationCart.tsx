@@ -242,7 +242,7 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
     }
   }
 
-  const isStaffArea = !!pathname && (pathname.startsWith('/admin') || pathname.startsWith('/giris') || pathname.startsWith('/sifre') || pathname.startsWith('/platform'))
+  const isStaffArea = !!pathname && (pathname.startsWith('/admin') || pathname.startsWith('/giris') || pathname.startsWith('/sifre') || pathname.startsWith('/platform') || pathname.startsWith('/kurban-baglanti'))
   // Ödeme sayfası sepetin kendisidir; yüzen düğme oradaki gönder düğmesini kapatır.
   const onCartPage = !!pathname && pathname.startsWith('/bagis/sepetim')
   if (isStaffArea) return null

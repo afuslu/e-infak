@@ -19,7 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const site = await getSite()
   const pathname = requestHeaders.get('x-pathname') || '/'
   // Pages that only make sense for one visitor (payments, portals, panels) stay out of search engines.
-  const PRIVATE = ['/admin', '/giris', '/sifre', '/platform', '/portal', '/bagis/basarili', '/bagis/hata', '/bagis/sepetim', '/verify/receipt', '/site-yapici-cerceve']
+  const PRIVATE = ['/admin', '/giris', '/sifre', '/platform', '/portal', '/bagis/basarili', '/bagis/hata', '/bagis/sepetim', '/verify/receipt', '/site-yapici-cerceve', '/kurban-baglanti']
   const robots = PRIVATE.some((p) => pathname === p || pathname.startsWith(`${p}/`) || pathname.startsWith(p)) ? { index: false, follow: false } : undefined
   // Each page is its own canonical address (pages with query-dependent content set their own).
   const canonical = pathname

@@ -24,7 +24,7 @@ from app.models.campaign import Campaign, CampaignCategory, CampaignStatus
 from app.models.donation import Donation
 from app.models.kurban import (
     ANIMAL_LABELS, KURBAN_TYPES, SHARES_PER_ANIMAL, VIDEO_STATUSES, KurbanAnimal, KurbanAnimalType, KurbanCampaign,
-    KurbanCampaignStatus, KurbanShare, KurbanStatus,
+    KurbanCampaignStatus, KurbanPartner, KurbanShare, KurbanStatus,
 )
 from app.models.user import User
 from app.services.donation_hooks import normalize_kurban_type
@@ -121,6 +121,7 @@ def _campaign_out(c: KurbanCampaign, stats: dict | None = None) -> dict:
         "animal_prefix": c.animal_prefix,
         "status": c.status.value,
         "donation_campaign_id": str(c.donation_campaign_id) if c.donation_campaign_id else None,
+        "slaughter_partner_id": str(c.slaughter_partner_id) if c.slaughter_partner_id else None,
         **(stats or {}),
     }
 
@@ -386,6 +387,8 @@ class BulkReceiptsIn(BaseModel):
     rows: List[BulkRow] = Field(min_length=1, max_length=500)
     paid_on: Optional[date] = None
     send_receipt: bool = False
+    # Bu listedeki hisseleri getiren bayi (isteğe bağlı).
+    partner_id: Optional[UUID] = None
 
 
 @router.post("/campaigns/{campaign_id}/bulk-receipts")
@@ -408,6 +411,11 @@ async def bulk_receipts(request: Request, campaign_id: UUID, payload: BulkReceip
         raise HTTPException(status_code=409, detail="Bu kurban kampanyası bir bağış kalemine bağlı değil; önce Kampanya Ayarları'ndan bağlayın")
     if kc.status == KurbanCampaignStatus.COMPLETED:
         raise HTTPException(status_code=409, detail="Kurban kampanyası tamamlanmış; yeni hisse kaydı alınamaz")
+    if payload.partner_id:
+        partner = (await db.execute(select(KurbanPartner).where(
+            KurbanPartner.id == payload.partner_id, KurbanPartner.organization_id == org_id))).scalar_one_or_none()
+        if not partner or partner.kind != "reseller":
+            raise HTTPException(status_code=404, detail="Bayi bulunamadı")
     manual: list[crm.ManualDonationIn] = []
     for index, row in enumerate(payload.rows, start=1):
         names = [n.strip() for n in (row.on_behalf_of or "").replace("\n", ";").split(";") if n.strip()]
@@ -437,6 +445,12 @@ async def bulk_receipts(request: Request, campaign_id: UUID, payload: BulkReceip
             break
         results.append({"row": index, "donation_id": receipt["id"], "receipt_number": receipt["receipt_number"],
                         "status": receipt["status"], "donor_name": payload.rows[index - 1].donor_name})
+    if payload.partner_id and results:
+        for share in (await db.execute(select(KurbanShare).where(
+                KurbanShare.organization_id == org_id,
+                KurbanShare.donation_id.in_([UUID(r["donation_id"]) for r in results])))).scalars():
+            share.partner_id = payload.partner_id
+        await db.commit()
     numbers = await kurban_numbers(db, [UUID(r["donation_id"]) for r in results])
     for r in results:
         r["kurban_shares"] = numbers.get(UUID(r["donation_id"]), [])
@@ -885,6 +899,9 @@ async def _card_data(db: AsyncSession, shares: list[KurbanShare]) -> list[dict]:
             "year": kc.season_year if kc and kc.season_year else "",
             "share_number": s.share_number if animal and animal.capacity > 1 else None,
             "capacity": animal.capacity if animal else None,
+            "share_id": str(s.id),
+            "animal_id": str(animal.id) if animal else None,
+            "date": (animal.slaughtered_at if animal and animal.slaughtered_at else s.created_at),
         })
     return data
 
@@ -1094,6 +1111,22 @@ async def save_settings(payload: KurbanSettingsIn, request: Request, db: AsyncSe
     return {"auto_notify_video": _auto_notify_video(org)}
 
 
+@router.get("/shares/{share_id}/certificate.png", dependencies=[Depends(require_capability("kurban.pdf"))])
+async def share_certificate_png(request: Request, share_id: UUID, db: AsyncSession = Depends(get_db), _: User = READ):
+    """Hissedar sertifikası (paylaşım bağlantısındakiyle aynı görsel)."""
+    from app.utils.kurban_certificate_image import render_share_certificate
+
+    org_id = _org_id(request)
+    share = (await db.execute(select(KurbanShare).where(
+        KurbanShare.id == share_id, KurbanShare.organization_id == org_id))).scalar_one_or_none()
+    if not share:
+        raise HTTPException(status_code=404, detail="Hisse bulunamadı")
+    org = getattr(request.state, "organization", None)
+    card = (await _card_data(db, [share]))[0]
+    return Response(content=render_share_certificate(card, getattr(org, "name", "") or "", organization=org),
+                    media_type="image/png", headers=PNG_HEADERS)
+
+
 # --- Shares ---------------------------------------------------------------------------
 
 @router.get("/shares")
@@ -1105,6 +1138,7 @@ async def list_shares(
     kurban_type: Annotated[Optional[str], Query(max_length=16)] = None,
     notified: Optional[bool] = None,
     q: Annotated[Optional[str], Query(max_length=100)] = None,
+    partner_id: Optional[UUID] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=1000)] = 100,
     db: AsyncSession = Depends(get_db),
@@ -1112,6 +1146,8 @@ async def list_shares(
 ):
     org_id = _org_id(request)
     conditions = [KurbanShare.organization_id == org_id]
+    if partner_id:
+        conditions.append(KurbanShare.partner_id == partner_id)
     if campaign_id:
         conditions.append(KurbanShare.campaign_id == campaign_id)
     if assigned is True:
@@ -1132,8 +1168,9 @@ async def list_shares(
                               KurbanShare.donor_phone.ilike(like)))
     total = (await db.execute(select(func.count(KurbanShare.id)).where(*conditions))).scalar_one()
     rows = (await db.execute(
-        select(KurbanShare, KurbanAnimal.animal_number, Donation.receipt_number)
+        select(KurbanShare, KurbanAnimal.animal_number, Donation.receipt_number, KurbanPartner.name)
         .outerjoin(KurbanAnimal, KurbanAnimal.id == KurbanShare.animal_id)
+        .outerjoin(KurbanPartner, KurbanPartner.id == KurbanShare.partner_id)
         .outerjoin(Donation, Donation.id == KurbanShare.donation_id)
         .where(*conditions)
         .order_by(KurbanShare.created_at.desc())
@@ -1150,8 +1187,9 @@ async def list_shares(
                 "kurban_type": s.kurban_type, "kurban_type_label": KURBAN_TYPES.get(s.kurban_type, s.kurban_type),
                 "status": s.status.value, "notified": bool(s.notified_at), "receipt_number": receipt,
                 "created_at": s.created_at,
+                "partner_id": str(s.partner_id) if s.partner_id else None, "partner_name": partner_name,
             }
-            for s, number, receipt in rows
+            for s, number, receipt, partner_name in rows
         ],
     }
 

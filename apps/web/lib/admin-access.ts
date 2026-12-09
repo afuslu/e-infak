@@ -218,6 +218,12 @@ export function v1Send<T>(method: 'post' | 'put' | 'patch' | 'delete', path: str
   return withAuthRetry(() => axios.request<T>({ method, url: `${adminApiBase()}/api/v1${path}`, headers: adminAuthHeaders(), data }))
 }
 
+/** An authenticated /api/v1 file (image, PDF) as a Blob. */
+export async function v1Blob(path: string, params?: Record<string, unknown>) {
+  const res = await withAuthRetry(() => axios.get<Blob>(`${adminApiBase()}/api/v1${path}`, { headers: adminAuthHeaders(), responseType: 'blob', params }))
+  return res.data
+}
+
 /** Downloads an authenticated file (PDF etc.) and saves it under `filename`. */
 export async function downloadFile(path: string, filename: string, params?: Record<string, unknown>) {
   const res = await withAuthRetry(() => axios.get(`${adminApiBase()}/api/v1${path}`, { headers: adminAuthHeaders(), responseType: 'blob', params }))

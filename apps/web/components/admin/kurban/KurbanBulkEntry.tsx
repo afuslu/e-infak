@@ -49,14 +49,16 @@ export async function downloadShareCards(shareIds: string[]) {
  * otomatik yerleştirme açıksa kurban numarası kayıt anında döner.
  */
 export function KurbanBulkEntry({
-  campaignId, pricePerShareCents, capacity, types, onSaved,
+  campaignId, pricePerShareCents, capacity, types, onSaved, partners = [],
 }: {
   campaignId: string
   pricePerShareCents: number
   capacity: number
   types: { key: string; label: string }[]
   onSaved: () => void
+  partners?: { id: string; name: string; kind: string; is_active: boolean }[]
 }) {
+  const [partnerId, setPartnerId] = useState('')
   const [defaults, setDefaults] = useState<BulkRow>(() => emptyBulkRow())
   const [rows, setRows] = useState<BulkRow[]>(() => Array.from({ length: START_ROWS }, () => emptyBulkRow()))
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -123,6 +125,7 @@ export function KurbanBulkEntry({
       const res = await v1Send<BulkResult>('post', `/kurban/campaigns/${campaignId}/bulk-receipts`, {
         batch_key: batchKey.current,
         send_receipt: sendReceipt,
+        partner_id: partnerId || null,
         rows: toPayloadRows(filled),
       })
       setResult(res.data)
@@ -304,6 +307,13 @@ export function KurbanBulkEntry({
               <input type="checkbox" checked={sendReceipt} onChange={(e) => setSendReceipt(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-emerald-600" />
               Bağışçılara makbuz bildirimi gönder
             </label>
+            {partners.some((p) => p.kind === 'reseller' && p.is_active) && (
+              <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)}
+                className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-700">
+                <option value="">Getiren bayi: yok</option>
+                {partners.filter((p) => p.kind === 'reseller' && p.is_active).map((p) => <option key={p.id} value={p.id}>Getiren bayi: {p.name}</option>)}
+              </select>
+            )}
           </div>
           <Button type="button" disabled={saving || !filled.length} onClick={save}><Save className="mr-1.5 h-4 w-4" />{saving ? 'Kaydediliyor…' : `${filled.length} makbuzu kes`}</Button>
         </div>

@@ -19,6 +19,7 @@ import { DonorReminders } from '../DonorReminders'
 import { Modal, WhatsAppIcon, confirmDialog, toast } from '../ui'
 import { EditReceiptDialog, MergeDonorDialog, MoveReceiptDialog, RemoveReceiptDialog } from './ReceiptActions'
 import { DonorForm } from './DonorForm'
+import { CreateLinkModal } from '../kurban/KurbanPartners'
 import { type DonorCard, type DonorDonation, type DonorOptions, type DonorPerms, KURBAN_TYPE_LABEL, type Staff, formatPhone } from './types'
 
 type DonationTab = 'all' | 'kurban' | 'sponsorship' | 'well'
@@ -38,6 +39,7 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
 }) {
   const router = useRouter()
   const { data: access } = useAdminAccess()
+  const [kurbanLinkOpen, setKurbanLinkOpen] = useState(false)
   const [card, setCard] = useState<DonorCard | null>(null)
   const [missing, setMissing] = useState(false)
   const [donationTab, setDonationTab] = useState<DonationTab>('all')
@@ -318,6 +320,23 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
                     {!card.donations.length && <tr><td colSpan={6} className="py-8 text-center text-gray-400">Henüz bağış yok.</td></tr>}
                   </tbody>
                 </table>
+              )}
+              {donationTab === 'kurban' && card.kurban_shares.length > 0 && can(access, 'kurban.manage') && (
+                <div className="flex justify-end px-3 pt-3">
+                  <button type="button" onClick={() => setKurbanLinkOpen(true)}
+                    className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50">
+                    Kurban bağlantısı oluştur
+                  </button>
+                </div>
+              )}
+              {kurbanLinkOpen && (
+                <CreateLinkModal
+                  partners={[]}
+                  campaigns={[]}
+                  initial={{ audience: 'donor', donor: { id: card.id, full_name: card.full_name, phone: card.phone, email: card.email } }}
+                  onClose={() => setKurbanLinkOpen(false)}
+                  onCreated={() => undefined}
+                />
               )}
               {donationTab === 'kurban' && (
                 <table className="w-full text-[13px]">

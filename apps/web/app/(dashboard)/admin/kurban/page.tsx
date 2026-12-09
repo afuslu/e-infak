@@ -5,13 +5,16 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Button, Card, Input } from '@e-infak/ui'
 import {
+  Award,
   Beef,
+  Building2,
   CheckCircle2,
   Clock,
   Coins,
   FileText,
   HandCoins,
   IdCard,
+  Link2,
   LayoutGrid,
   ListPlus,
   MailCheck,
@@ -26,12 +29,13 @@ import {
   Users,
   Video,
 } from 'lucide-react'
-import { adminGet, apiErrorMessage, downloadFile, formatMoney, useAdminAccess, v1Get, v1Send, whatsappUrl, can } from '../../../../lib/admin-access'
+import { adminGet, apiErrorMessage, downloadFile, formatMoney, useAdminAccess, v1Blob, v1Get, v1Send, whatsappUrl, can } from '../../../../lib/admin-access'
 import { KurbanCountriesModal, useKurbanCountries } from '../../../../components/admin/kurban/KurbanCountries'
 import { type SmsTemplate, updateSmsTemplateBody } from '../../../../lib/sms'
 import { Label, inputClass } from '../../../../components/admin/FormKit'
 import { ManualReceiptForm } from '../../../../components/admin/ManualReceiptForm'
 import { KurbanBulkEntry, downloadShareCards } from '../../../../components/admin/kurban/KurbanBulkEntry'
+import { CreateLinkModal, KurbanLinksTab, KurbanPartnersTab, SharePartnerPicker, SlaughterPartnerCard, usePartners, type KurbanPartner } from '../../../../components/admin/kurban/KurbanPartners'
 import { EmptyState, ExportButtons, Modal, TBody, THead, Table, Tabs, Td, Th, Tr, WhatsAppIcon, confirmDialog, toast } from '../../../../components/admin/ui'
 import { AppPageHeader, GlobalStatCard, MuhasebeStatModal, ResponsiveDataToolbar } from '../../../../components/admin/muhasebe/OnMuhasebeUI'
 
@@ -59,6 +63,7 @@ interface KurbanCampaign {
   auto_assign: boolean
   status: 'active' | 'completed'
   donation_campaign_id: string | null
+  slaughter_partner_id?: string | null
   shares?: number
   unassigned_shares?: number
   animals?: number
@@ -105,9 +110,11 @@ interface Share {
   status: string
   notified: boolean
   receipt_number: string | null
+  partner_id?: string | null
+  partner_name?: string | null
 }
 
-type Tab = 'animals' | 'shares' | 'entry' | 'bulk' | 'settings'
+type Tab = 'animals' | 'shares' | 'entry' | 'bulk' | 'settings' | 'partners' | 'links'
 type VideoStatus = 'none' | 'recorded' | 'sent'
 
 const VIDEO_STATUS_OPTIONS: { key: VideoStatus; label: string }[] = [
@@ -141,6 +148,9 @@ function KurbanAdminInner() {
   const canDelete = can(access, 'kurban.delete')
   const canPdf = can(access, 'kurban.pdf')
   const [campaigns, setCampaigns] = useState<KurbanCampaign[]>([])
+  const { partners, loading: partnersLoading, reload: reloadPartners } = usePartners()
+  const [linkModal, setLinkModal] = useState<{ partner?: KurbanPartner } | null>(null)
+  const [certPreview, setCertPreview] = useState<{ name: string; url: string } | null>(null)
   const [campaignsLoading, setCampaignsLoading] = useState(true)
   const [types, setTypes] = useState<{ key: string; label: string }[]>([])
   const [selectedId, setSelectedId] = useState<string>('')
@@ -376,6 +386,22 @@ function KurbanAdminInner() {
     run(() => v1Send('delete', `/kurban/animals/${animal.id}`), 'Hayvan silindi')
   }
 
+  const openCertificate = async (share: Share) => {
+    try {
+      const blob = await v1Blob(`/kurban/shares/${share.id}/certificate.png`)
+      // data: URL, because the panel's CSP does not allow blob: images.
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(blob)
+      })
+      setCertPreview({ name: share.on_behalf_of || share.donor_name, url })
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Sertifika açılamadı'))
+    }
+  }
+
   const editShare = (share: Share) => {
     setShareEditModal({ share, onBehalfOf: share.on_behalf_of || share.donor_name, kurbanType: share.kurban_type })
   }
@@ -508,6 +534,16 @@ function KurbanAdminInner() {
               >
                 <Shuffle className="h-4 w-4" />
                 Hisseleri Dağıt ({summary.unassigned_shares})
+              </button>
+            )}
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => setLinkModal({})}
+                className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3.5 text-xs font-bold text-emerald-700 shadow-xs transition hover:bg-emerald-50"
+              >
+                <Link2 className="h-4 w-4" />
+                Paylaşım Bağlantısı
               </button>
             )}
             {selectedId && canPdf && (
@@ -671,6 +707,8 @@ function KurbanAdminInner() {
                 ...(canIssue ? [{ key: 'entry' as Tab, label: 'Elden Hisse Kaydı', icon: HandCoins }] : []),
                 ...(canIssue ? [{ key: 'bulk' as Tab, label: 'Toplu Giriş', icon: ListPlus }] : []),
                 ...(canWrite ? [{ key: 'settings' as Tab, label: 'Kampanya Ayarları', icon: Settings }] : []),
+                { key: 'partners' as Tab, label: 'Firmalar', count: partners.length, icon: Building2 },
+                { key: 'links' as Tab, label: 'Bağlantılar', icon: Link2 },
               ]}
             />
           </div>
@@ -1257,6 +1295,7 @@ function KurbanAdminInner() {
                     <Button type="button" size="sm" disabled={busy} onClick={assignBulkShares}>
                       Seçilenleri Uygula
                     </Button>
+                    <SharePartnerPicker shareIds={[...pickedShares]} partners={partners} onDone={() => { setPickedShares(new Set()); loadSelected() }} />
                     {canPdf && (
                       <Button type="button" size="sm" variant="outline" onClick={() => downloadShareCards([...pickedShares]).catch((err) => toast.error(apiErrorMessage(err, 'İsim kartları indirilemedi')))}>
                         <IdCard className="h-3.5 w-3.5 mr-1.5" />
@@ -1319,6 +1358,11 @@ function KurbanAdminInner() {
                               {s.donor_name}
                             </Link>
                             <div className="text-[11px] text-slate-500">{s.donor_phone}</div>
+                            {s.partner_name && (
+                              <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                <Building2 className="h-3 w-3" /> {s.partner_name}
+                              </span>
+                            )}
                           </Td>
                           <Td>
                             <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
@@ -1372,6 +1416,16 @@ function KurbanAdminInner() {
                                   </a>
                                 ) : null
                               })()}
+                              {canPdf && (
+                                <button
+                                  type="button"
+                                  title="Sertifika"
+                                  className="rounded-lg border border-slate-200 p-1.5 text-amber-600 hover:bg-amber-50"
+                                  onClick={() => openCertificate(s)}
+                                >
+                                  <Award className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               {canWrite && s.status !== 'slaughtered' && (
                                 <button
                                   type="button"
@@ -1451,6 +1505,7 @@ function KurbanAdminInner() {
                 pricePerShareCents={selected.price_per_share_cents}
                 capacity={selected.animal_type === 'cow' ? 7 : 1}
                 types={types}
+                partners={partners}
                 onSaved={() => { loadCampaigns(); loadSelected() }}
               />
             ) : (
@@ -1483,7 +1538,45 @@ function KurbanAdminInner() {
               />
             </Card>
           )}
+          {tab === 'settings' && canWrite && (
+            <SlaughterPartnerCard campaignId={selected.id} value={selected.slaughter_partner_id || null} partners={partners} onSaved={loadCampaigns} />
+          )}
           {tab === 'settings' && <TabletSettingsCard />}
+          {tab === 'partners' && (
+            <KurbanPartnersTab
+              canWrite={canWrite}
+              canDelete={canDelete}
+              partners={partners}
+              loading={partnersLoading}
+              reload={reloadPartners}
+              onCreateLink={(partner) => setLinkModal({ partner })}
+            />
+          )}
+          {tab === 'links' && <KurbanLinksTab canWrite={canWrite} partners={partners} campaigns={campaigns} />}
+          {linkModal && (
+            <CreateLinkModal
+              partners={partners}
+              campaigns={campaigns}
+              initial={linkModal.partner
+                ? { audience: linkModal.partner.kind, partnerId: linkModal.partner.id }
+                : { campaignId: selected.id }}
+              onClose={() => setLinkModal(null)}
+              onCreated={() => undefined}
+            />
+          )}
+          {certPreview && (
+            <Modal title={`${certPreview.name} — sertifika`} size="lg" onClose={() => setCertPreview(null)}
+              footer={(
+                <div className="flex justify-end">
+                  <a href={certPreview.url} download={`sertifika-${certPreview.name}.png`} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">
+                    İndir (PNG)
+                  </a>
+                </div>
+              )}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={certPreview.url} alt="" className="w-full rounded-lg border" />
+            </Modal>
+          )}
 
           <MuhasebeStatModal
             isOpen={statModal !== null}
