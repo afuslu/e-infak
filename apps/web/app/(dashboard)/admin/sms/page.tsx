@@ -292,7 +292,7 @@ export default function SmsTemplatesPage() {
         title="SMS Şablonları"
         description={<>Hızlı SMS penceresinde seçilen ve olaylarda otomatik giden metinler. Değişkenler gönderim anında doldurulur.</>}
         actions={
-          <div className="flex shrink-0 gap-2 whitespace-nowrap">
+          <div className="flex flex-wrap gap-2 whitespace-nowrap">
             <Link href="/admin/broadcast" className={`${ghostButton} flex items-center gap-1.5`}>
               <Send className="h-3.5 w-3.5" />
               Toplu SMS Gönder

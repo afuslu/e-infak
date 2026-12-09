@@ -20,12 +20,12 @@ export const portalRoot = () => document.getElementById('admin-portal') || docum
 
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+      <div className="min-w-0 sm:min-w-[18rem] sm:flex-1">
         <h1 className="text-2xl font-bold tracking-tight text-gray-900">{title}</h1>
         {description && <div className="mt-1 max-w-3xl text-sm text-gray-500">{description}</div>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">{actions}</div>}
     </div>
   )
 }

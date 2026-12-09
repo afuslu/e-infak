@@ -277,7 +277,7 @@ export default function SmsLogPage() {
         title="SMS Gönderimleri"
         description={<>Kurumdan çıkan her SMS burada: elle gönderilenler, makbuz ve havale bildirimleri, zamanlananlar.</>}
         actions={
-          <div className="flex flex-wrap shrink-0 gap-2 whitespace-nowrap">
+          <div className="flex flex-wrap gap-2 whitespace-nowrap">
             {canSend && (
               <button type="button" onClick={() => setQuickSmsOpen(true)} className={`${primaryButton} inline-flex items-center gap-1.5`}>
                 <MessageSquarePlus className="h-3.5 w-3.5" />
