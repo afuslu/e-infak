@@ -48,6 +48,15 @@ INTEGRATIONS: dict[str, dict] = {
         "secret_fields": {"api_key", "webhook_secret"},
         "optional_fields": {"webhook_secret", "default_language", HOOK_SECRET},
     },
+    "reyloo": {
+        "label": "Reyloo video depolama",
+        "fields": {
+            "access_key_id": "Access Key ID (RK…)",
+            "secret_access_key": "Secret Access Key",
+        },
+        "secret_fields": {"secret_access_key"},
+        "optional_fields": set(),
+    },
     "netsantral": {
         "label": "NetGSM Netsantral (Bulut Santral)",
         "fields": {

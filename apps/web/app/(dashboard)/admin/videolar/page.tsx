@@ -11,7 +11,7 @@ interface Video {
   id: string; title: string; original_name: string; size_bytes: number; received_bytes: number; status: 'uploading' | 'ready'
   target: { type: string; label: string } | null; views: number; viewers: number; watch_path: string; created_at: string | null
 }
-interface Listing { total: number; used_bytes: number; items: Video[] }
+interface Listing { total: number; used_bytes: number; items: Video[]; retention_months?: number; retention_choices?: number[]; shrinking?: boolean }
 interface Upload { name: string; size: number; sent: number; error?: string; done?: boolean }
 interface KurbanCampaign { id: string; title: string }
 interface Viewer { donor_id: string; name: string; phone: string | null; viewed: boolean; view_count: number; last_viewed_at: string | null }
@@ -114,6 +114,7 @@ export default function VideosPage() {
           }} />
         </div>
       )}
+      {data && <StorageSettings data={data} onSaved={load} />}
       {uploads.length > 0 && (
         <Card className="space-y-2 p-4">
           {uploads.map((u, i) => (
@@ -324,5 +325,156 @@ function LinkDialog({ video, onClose, onDone }: { video: Video; onClose: () => v
       )}
       <p className="text-xs text-gray-500">Kurban hayvanına bağlamak için “Kurbanlarla toplu eşleştir”i kullanın.</p>
     </Modal>
+  )
+}
+
+
+interface StorageInfo {
+  storage: 'local' | 'reyloo'; configured: boolean; fields: Record<string, string>; values: Record<string, string | null>
+  counts: Record<string, number>; platform?: boolean; own?: boolean
+}
+
+function StorageSettings({ data, onSaved }: { data: Listing; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [info, setInfo] = useState<StorageInfo | null>(null)
+  const [choice, setChoice] = useState<'local' | 'reyloo'>('local')
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [account, setAccount] = useState<{ handle?: string; name?: string; status?: string } | null>(null)
+  const months = data.retention_months ?? 0
+  const loadStorage = useCallback(() => {
+    adminGet<StorageInfo>('/videos/storage').then((r) => {
+      setInfo(r.data)
+      setChoice(r.data.storage)
+      setValues(Object.fromEntries(Object.keys(r.data.fields).map((k) => [k, r.data.values[k] || ''])))
+    }).catch(() => setInfo(null))
+  }, [])
+  useEffect(() => { loadStorage() }, [loadStorage])
+
+  const saveRetention = async (value: number) => {
+    if ((value && value < months) || (value && !months)) {
+      if (!(await confirmDialog({
+        title: `${value} aydan eski videolar silinsin mi?`,
+        text: 'Süresi dolan videolar her gece otomatik silinir; silmeden bir hafta önce yöneticilere bildirim gider. Silinen video geri getirilemez.',
+        danger: true, confirmLabel: 'Evet, otomatik sil',
+      }))) return
+    }
+    setBusy(true)
+    try {
+      await adminSend('put', '/videos/settings', { retention_months: value })
+      toast.ok('Saklama süresi kaydedildi')
+      onSaved()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Kaydedilemedi'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const saveStorage = async () => {
+    if (choice === 'reyloo' && info?.storage !== 'reyloo' && !(await confirmDialog({
+      title: 'Videolar Reyloo’ya taşınsın mı?',
+      text: 'Yeni videolar ve sunucudaki mevcut videolar arka planda Reyloo’ya gizli dosya olarak kopyalanır; kopya hazır olunca sunucudaki dosya silinir. Bağışçı bağlantıları değişmez.',
+      confirmLabel: 'Taşı',
+    }))) return
+    setBusy(true)
+    try {
+      const r = await adminSend<StorageInfo>('put', '/videos/storage', { storage: choice, values })
+      setInfo(r.data)
+      toast.ok(choice === 'reyloo' ? 'Reyloo bağlandı; videolar arka planda taşınacak' : 'Videolar bu sunucuda saklanacak')
+      onSaved()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Kaydedilemedi'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const test = async () => {
+    setBusy(true)
+    try {
+      const r = await adminSend<{ handle?: string; name?: string; status?: string }>('post', '/videos/storage/test')
+      setAccount(r.data)
+      toast.ok('Reyloo bağlantısı çalışıyor')
+    } catch (err) {
+      setAccount(null)
+      toast.error(apiErrorMessage(err, 'Bağlanılamadı'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const counts = info?.counts || {}
+  const moving = (counts.uploaded || 0) + (info?.storage === 'reyloo' ? counts.local || 0 : 0)
+  return (
+    <Card className="space-y-4 p-4 text-sm">
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div className="min-w-[220px] flex-1">
+          <div className="font-semibold text-gray-900">Depolama</div>
+          <p className="text-xs text-gray-500">
+            {info?.storage === 'reyloo'
+              ? 'Videolar Reyloo’da gizli dosya olarak saklanıyor; bağışçı yalnız kendi süreli bağlantısıyla izleyebilir.'
+              : data.shrinking
+                ? 'Videolar bu sunucuda; yüklendikten birkaç dakika sonra 720p’ye küçültülür (yaklaşık 8 kat daha az yer).'
+                : 'Videolar bu sunucuda, yüklendiği boyutta saklanıyor.'}
+          </p>
+          {info && (counts.reyloo || moving) ? (
+            <p className="mt-1 text-xs text-gray-600">
+              {counts.reyloo ? <>Reyloo’da: <b>{counts.reyloo}</b> video. </> : null}
+              {moving ? <>Taşınıyor: <b>{moving}</b> video (birkaç dakikada bir ilerler).</> : null}
+            </p>
+          ) : null}
+        </div>
+        <label className="flex items-center gap-2">
+          <span className="text-gray-700">Videoları sakla:</span>
+          <select className={`${inputClass} w-auto`} value={months} disabled={busy} onChange={(e) => saveRetention(Number(e.target.value))}>
+            {(data.retention_choices || [0, 3, 6, 12, 24]).map((m) => <option key={m} value={m}>{m ? `${m} ay, sonra sil` : 'Süresiz'}</option>)}
+          </select>
+        </label>
+      </div>
+      {info && (
+        <div className="space-y-3 border-t pt-3">
+          <div className="flex flex-wrap gap-2">
+            {([['reyloo', info.platform ? 'Reyloo (önerilen, ücretsiz)' : 'Reyloo (ücretsiz)'], ['local', 'Bu sunucu']] as const).map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setChoice(key)}
+                className={`rounded-xl border px-3 py-2 text-left ${choice === key ? 'border-primary-600 bg-primary-50 font-semibold text-primary-800' : 'border-gray-200 text-gray-700'}`}>
+                {label}{info.storage === key ? ' · kullanılıyor' : ''}
+              </button>
+            ))}
+          </div>
+          {choice === 'reyloo' && (
+            <div className="space-y-3 rounded-xl bg-gray-50 p-3">
+              {info.platform && (
+                <p className="text-xs text-gray-700">
+                  {info.own
+                    ? 'Videolarınız kendi Reyloo hesabınızda saklanıyor.'
+                    : <>Hiçbir şey yapmanız gerekmiyor: videolar e-infak’ın Reyloo hesabında, derneğinize ait gizli bir klasörde saklanır. Kendi Reyloo hesabınızı kullanmak isterseniz aşağıdaki anahtarları girin <b>(isteğe bağlı)</b>.</>}
+                </p>
+              )}
+              <ol className="list-decimal space-y-1 pl-5 text-xs text-gray-600">
+                <li>reyloo.com’da hesap açın ve giriş yapın.</li>
+                <li>Stüdyo → <b>API Anahtarları</b> → <b>Yeni anahtar</b> deyin (ad: e-infak).</li>
+                <li>Çıkan <b>Access Key ID</b> ve <b>Secret Access Key</b>’i aşağıya yapıştırın. Secret yalnız bir kez gösterilir.</li>
+              </ol>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {Object.entries(info.fields).map(([key, label]) => (
+                  <Label key={key} label={label}>
+                    <input className={inputClass} value={values[key] || ''} autoComplete="off"
+                      type={key.includes('secret') ? 'password' : 'text'}
+                      onChange={(e) => setValues({ ...values, [key]: e.target.value })} />
+                  </Label>
+                ))}
+              </div>
+              {account && <p className="text-xs text-emerald-800">Bağlı hesap: <b>{account.name || account.handle}</b>{account.handle ? ` (@${account.handle})` : ''}{account.status ? ` · ${account.status}` : ''}</p>}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primaryButton} disabled={busy} onClick={saveStorage}>
+              {busy ? 'Kaydediliyor…' : choice === 'reyloo' ? 'Kaydet ve Reyloo’yu kullan' : 'Kaydet'}
+            </button>
+            {choice === 'reyloo' && info.configured && <button type="button" className={ghostButton} disabled={busy} onClick={test}>Bağlantıyı test et</button>}
+          </div>
+          {choice === 'local' && info.storage === 'reyloo' && (
+            <p className="text-xs text-amber-800">Bu sunucuya dönülürse yeni videolar burada saklanır; Reyloo’ya taşınmış videolar orada kalır ve oradan izlenmeye devam eder.</p>
+          )}
+        </div>
+      )}
+    </Card>
   )
 }

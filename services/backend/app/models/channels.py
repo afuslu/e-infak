@@ -179,6 +179,10 @@ class DonationVideo(Base):
     size_bytes = Column(Integer, nullable=False)
     received_bytes = Column(Integer, nullable=False, default=0, server_default="0")
     status = Column(String(10), nullable=False, default="uploading", server_default="uploading")  # uploading | ready
+    # local: file on our disk | uploaded: copied to Reyloo, preview pending, still served from disk |
+    # reyloo: served from Reyloo, local file removed | kept: Reyloo preview failed, served from disk
+    storage = Column(String(10), nullable=False, default="local", server_default="local")
+    remote_id = Column(String(40))  # Reyloo file id (f_…)
     title = Column(String(200))
     kurban_animal_id = Column(UUID(as_uuid=True), ForeignKey("kurban_animals.id", ondelete="SET NULL"), index=True)
     donation_id = Column(UUID(as_uuid=True), ForeignKey("donations.id", ondelete="SET NULL"), index=True)

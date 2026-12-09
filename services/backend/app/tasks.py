@@ -978,7 +978,56 @@ def send_closing_reminders_task():
     return asyncio.run(send_reminders(AsyncSessionLocal))
 
 
+@celery_app.task(name="app.tasks.shrink_video_task", ignore_result=True)
+def shrink_video_task(video_id: str):
+    """A freshly uploaded video: copy it to Reyloo, or re-encode it to 720p (see services.videos)."""
+    from uuid import UUID
+
+    from app.services.reyloo import ReylooError
+    from app.services.videos import after_upload
+
+    async def _run():
+        async with AsyncSessionLocal() as db:
+            try:
+                return await after_upload(db, UUID(video_id))
+            except ReylooError:
+                return None  # the five-minute sync retries
+
+    return asyncio.run(_run())
+
+
+@celery_app.task(name="app.tasks.video_housekeeping_task", ignore_result=True)
+def video_housekeeping_task():
+    """Hourly: shrink older videos a few at a time; once a day (first run after 03:00) apply retention."""
+    from app.services.videos import apply_retention, shrink_pending
+
+    async def _run():
+        shrunk = await shrink_pending(AsyncSessionLocal)
+        from datetime import datetime, timezone
+
+        removed = await apply_retention(AsyncSessionLocal) if datetime.now(timezone.utc).hour == 0 else 0
+        return shrunk, removed
+
+    return asyncio.run(_run())
+
+
+@celery_app.task(name="app.tasks.sync_reyloo_videos_task", ignore_result=True)
+def sync_reyloo_videos_task():
+    """Every five minutes: copy waiting videos to Reyloo and switch over the ones whose preview is ready."""
+    from app.services.videos import sync_reyloo
+    return asyncio.run(sync_reyloo(AsyncSessionLocal))
+
+
 celery_app.conf.beat_schedule = {
+    "sync-reyloo-videos": {
+        "task": "app.tasks.sync_reyloo_videos_task",
+        "schedule": 300.0,
+        "options": {"expires": 280},
+    },
+    "video-housekeeping-hourly": {
+        "task": "app.tasks.video_housekeeping_task",
+        "schedule": crontab(minute=20),  # retention runs in the 03:20 Istanbul tick
+    },
     "closing-reminders-daily": {
         "task": "app.tasks.send_closing_reminders_task",
         "schedule": crontab(hour=7, minute=0),  # 10:00 Istanbul

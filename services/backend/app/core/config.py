@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     CERT_SERVICE_PORT: int = 8443
     DEV_DEFAULT_ORG_SLUG: str = "hicret-dernegi"  # localhost fallback outside production
     MEDIA_ROOT: str = "./media"  # uploaded logos and images
+    # e-infak's own Reyloo account (reyloo.com/studio/keys): when set, donation videos of every
+    # organisation are kept there as private files unless the organisation chose otherwise.
+    REYLOO_ACCESS_KEY_ID: str = ""
+    REYLOO_SECRET_ACCESS_KEY: str = ""
     CREDENTIALS_ENCRYPTION_KEY: str = ""  # Fernet key(s), comma separated, newest first
 
     # Tenant headers are accepted only from the trusted web gateway in

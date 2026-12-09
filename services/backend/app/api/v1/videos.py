@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +64,7 @@ async def _row(db: AsyncSession, v: DonationVideo) -> dict:
     return {
         "id": str(v.id), "title": v.title or v.original_name, "original_name": v.original_name,
         "size_bytes": v.size_bytes, "received_bytes": v.received_bytes, "status": v.status,
-        "content_type": v.content_type, "target": target,
+        "content_type": v.content_type, "target": target, "storage": v.storage,
         "kurban_animal_id": str(v.kurban_animal_id) if v.kurban_animal_id else None,
         "donation_id": str(v.donation_id) if v.donation_id else None,
         "campaign_id": str(v.campaign_id) if v.campaign_id else None,
@@ -136,7 +136,19 @@ async def upload_chunk(video_id: UUID, request: Request, index: int = PathParam(
 
                 await notify_on_video(db, animal, await db.get(Organization, org_id))
     await db.commit()
+    if video.status == "ready":
+        _queue_after_upload(video.id)
     return {"received_bytes": video.received_bytes, "status": video.status}
+
+
+def _queue_after_upload(video_id: UUID) -> None:
+    """Shrink, or copy to Reyloo, in the worker; the periodic sweeps catch it if the queue is down."""
+    try:
+        from app.tasks import shrink_video_task
+
+        shrink_video_task.delay(str(video_id))
+    except Exception:  # noqa: BLE001 - broker down: the sweep will pick it up
+        pass
 
 
 # --- library -----------------------------------------------------------------------------------
@@ -155,10 +167,105 @@ async def list_videos(request: Request, unattached: bool = False, q: Optional[st
         query = query.where(DonationVideo.original_name.ilike(like) | DonationVideo.title.ilike(like))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
     used = (await db.execute(select(func.coalesce(func.sum(DonationVideo.size_bytes), 0)).where(
-        DonationVideo.organization_id == org_id))).scalar_one()
+        DonationVideo.organization_id == org_id, DonationVideo.storage != "reyloo"))).scalar_one()
     rows = (await db.execute(query.order_by(DonationVideo.created_at.desc())
                              .offset((page - 1) * page_size).limit(page_size))).scalars().all()
-    return {"total": total, "used_bytes": int(used or 0), "items": [await _row(db, v) for v in rows]}
+    org = await db.get(Organization, org_id)
+    return {"total": total, "used_bytes": int(used or 0), "items": [await _row(db, v) for v in rows],
+            "retention_months": vs.retention_months(org), "retention_choices": list(vs.RETENTION_CHOICES),
+            "shrinking": vs.ffmpeg_available()}
+
+
+class RetentionIn(BaseModel):
+    retention_months: int = Field(ge=0, le=24)
+
+
+class StorageIn(BaseModel):
+    storage: Literal["local", "reyloo"]
+    values: dict[str, Optional[str]] = Field(default_factory=dict)
+
+
+async def _storage(db: AsyncSession, org_id: UUID) -> dict:
+    from app.services.integrations import INTEGRATIONS
+    from app.services.tenant_credentials import get_credentials, masked
+
+    org = await db.get(Organization, org_id)
+    creds = await get_credentials(db, org_id, "reyloo")
+    counts = dict((await db.execute(select(DonationVideo.storage, func.count()).where(
+        DonationVideo.organization_id == org_id, DonationVideo.status == "ready").group_by(DonationVideo.storage))).all())
+    return {"storage": vs.storage_of(org), "configured": await vs.reyloo_creds(db, org_id) is not None,
+            "fields": INTEGRATIONS["reyloo"]["fields"], "values": masked("reyloo", creds) if creds else {},
+            "counts": counts, "platform": vs.platform_creds() is not None,
+            "own": await vs.own_reyloo_creds(db, org_id) is not None}
+
+
+@router.get("/storage")
+async def get_storage(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(reader)):
+    return await _storage(db, _org_id(request))
+
+
+@router.put("/storage")
+async def update_storage(payload: StorageIn, request: Request, db: AsyncSession = Depends(get_db),
+                         current_user: User = Depends(writer)):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.services import reyloo
+    from app.services.tenant_credentials import save_credentials
+
+    org_id = _org_id(request)
+    values = {k: (v or "").strip() for k, v in payload.values.items() if (v or "").strip() and "••" not in (v or "")}
+    if values:
+        await save_credentials(db, org_id, "reyloo", values, actor=str(current_user.id))
+    if payload.storage == "reyloo":
+        creds = await vs.reyloo_creds(db, org_id)
+        if not creds:
+            raise HTTPException(status_code=400, detail="Reyloo için Access Key ID ve Secret Access Key girin")
+        try:
+            await reyloo.account(creds)
+        except reyloo.ReylooError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    org = await db.get(Organization, org_id)
+    conf = dict((org.settings or {}).get("videos") or {})
+    conf["storage"] = payload.storage
+    org.settings = {**(org.settings or {}), "videos": conf}
+    flag_modified(org, "settings")
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="video_depolama",
+                    details={"storage": payload.storage, "credentials_changed": bool(values)}))
+    await db.commit()
+    return await _storage(db, org_id)
+
+
+@router.post("/storage/test")
+async def test_storage(request: Request, db: AsyncSession = Depends(get_db), _: User = Depends(writer)):
+    from app.services import reyloo
+
+    creds = await vs.reyloo_creds(db, _org_id(request))
+    if not creds:
+        raise HTTPException(status_code=400, detail="Önce Reyloo anahtarlarını kaydedin")
+    try:
+        return await reyloo.account(creds)
+    except reyloo.ReylooError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/settings")
+async def update_settings(payload: RetentionIn, request: Request, db: AsyncSession = Depends(get_db),
+                          current_user: User = Depends(writer)):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    if payload.retention_months not in vs.RETENTION_CHOICES:
+        raise HTTPException(status_code=400, detail="Geçersiz saklama süresi")
+    org_id = _org_id(request)
+    org = await db.get(Organization, org_id)
+    conf = dict((org.settings or {}).get("videos") or {})
+    conf["retention_months"] = payload.retention_months
+    conf.pop("warned_on", None)
+    org.settings = {**(org.settings or {}), "videos": conf}
+    flag_modified(org, "settings")
+    db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="video_saklama_suresi",
+                    details={"months": payload.retention_months}))
+    await db.commit()
+    return {"retention_months": payload.retention_months}
 
 
 class LinkIn(BaseModel):
@@ -206,16 +313,9 @@ async def delete_video(video_id: UUID, request: Request, db: AsyncSession = Depe
                        current_user: User = Depends(writer)):
     org_id = _org_id(request)
     video = await _video(db, org_id, video_id)
-    if video.kurban_animal_id:
-        animal = await db.get(KurbanAnimal, video.kurban_animal_id)
-        if animal and animal.video_url == vs.watch_path(video.id):
-            animal.video_url = None
-            if animal.video_status == "recorded":
-                animal.video_status = "none"
-    vs.remove_file(video)
     db.add(AuditLog(organization_id=org_id, user_id=current_user.id, action="video_sil",
                     details={"video": str(video.id), "name": video.original_name}))
-    await db.delete(video)
+    await vs.delete_video(db, video)
     await db.commit()
     return {"ok": True}
 
@@ -410,8 +510,18 @@ async def watch_card(token: str, db: AsyncSession = Depends(get_db)):
 
 
 @public_router.get("/{token}/file")
-async def stream(token: str, request: Request, db: AsyncSession = Depends(get_db)):
+async def stream(token: str, request: Request, indir: bool = False, db: AsyncSession = Depends(get_db)):
     video, _ = await _public_video(db, token)
+    if video.storage == "reyloo":
+        from app.services.reyloo import ReylooError
+
+        try:
+            link = await vs.remote_link(db, video, download=indir)
+        except ReylooError:
+            link = None
+        if not link:
+            raise HTTPException(status_code=503, detail="Video şu an açılamıyor, biraz sonra yeniden deneyin")
+        return RedirectResponse(link, status_code=302, headers={"Cache-Control": "no-store"})
     path = vs.video_path(video)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Video dosyası bulunamadı")
