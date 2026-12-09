@@ -638,3 +638,38 @@ async def test_portal_profile_opt_out_is_explicit(db_session):
     await portal.update_my_profile(update(allow_sms=True), donor, db_session)
     out = await portal.update_my_profile(update(allow_sms=False), donor, db_session)
     assert out["sms_opt_out"] is True
+
+
+async def test_receipts_audience_reaches_only_people_with_a_paid_receipt(db_session):
+    from datetime import date
+
+    from app.services.sms_audience import Audience, audience_label, resolve
+
+    org, _admin, campaign, paid_old = await _setup(db_session, allow_sms=True)
+    paid_new = Donor(organization_id=org.id, first_name="Ali", phone="0532 111 22 33", allow_sms=True)
+    pending_only = Donor(organization_id=org.id, first_name="Veli", phone="0533 111 22 33", allow_sms=True)
+    no_receipt = Donor(organization_id=org.id, first_name="Can", phone="0534 111 22 33", allow_sms=True)
+    db_session.add_all([paid_new, pending_only, no_receipt])
+    await db_session.flush()
+
+    def receipt(donor, status, paid_at):
+        return Donation(organization_id=org.id, campaign_id=campaign.id, donor_id=donor.id,
+                        receipt_number=f"R-{uuid.uuid4().hex[:8]}", amount_cents=10_000, paid_at=paid_at,
+                        payment_method=PaymentMethod.CASH, status=status)
+
+    db_session.add_all([
+        receipt(paid_old, DonationStatus.CONFIRMED, datetime(2025, 3, 1, 9, tzinfo=timezone.utc)),
+        receipt(paid_new, DonationStatus.CONFIRMED, datetime(2026, 6, 1, 9, tzinfo=timezone.utc)),
+        receipt(pending_only, DonationStatus.PENDING, datetime(2026, 6, 1, 9, tzinfo=timezone.utc)),
+        receipt(pending_only, DonationStatus.CANCELLED, datetime(2026, 6, 1, 9, tzinfo=timezone.utc)),
+    ])
+    await db_session.flush()
+
+    recipients, _stats = await resolve(db_session, org.id, Audience(kind="receipts"))
+    assert {r.donor_id for r in recipients} == {paid_old.id, paid_new.id}
+
+    ranged = Audience(kind="receipts", receipt_start=date(2026, 1, 1), receipt_end=date(2026, 6, 1))
+    recipients, _stats = await resolve(db_session, org.id, ranged)
+    assert [r.donor_id for r in recipients] == [paid_new.id]
+    assert await audience_label(db_session, org.id, ranged) == "Makbuz kesilen kişiler (01.01.2026–01.06.2026)"
+    assert ranged.model_dump(mode="json")["receipt_start"] == "2026-01-01"

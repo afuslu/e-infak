@@ -65,6 +65,7 @@ interface SmsAccount {
 
 const KIND_LABEL: Record<string, string> = {
   all_donors: 'Tüm bağışçılar',
+  receipts: 'Makbuz kesilen kişiler',
   active_donors: 'Son aylarda bağış yapanlar',
   lapsed_donors: 'Bir süredir bağış yapmayanlar',
   never_donated: 'Henüz bağış yapmamış kişiler',
@@ -121,6 +122,8 @@ export default function BulkSmsPage() {
   const [campaignId, setCampaignId] = useState('')
   const [listId, setListId] = useState('')
   const [year, setYear] = useState('')
+  const [receiptStart, setReceiptStart] = useState('')
+  const [receiptEnd, setReceiptEnd] = useState('')
   const [numbers, setNumbers] = useState('')
   const [filterCity, setFilterCity] = useState('')
   const [filterTag, setFilterTag] = useState('')
@@ -236,6 +239,8 @@ export default function BulkSmsPage() {
       year: Number(year) || null,
       numbers: kind === 'numbers' ? numbers : null,
       list_id: kind === 'list' ? listId || null : null,
+      receipt_start: kind === 'receipts' ? receiptStart || null : null,
+      receipt_end: kind === 'receipts' ? receiptEnd || null : null,
       filter_city: kind !== 'numbers' && kind !== 'city' ? filterCity || null : null,
       filter_tag: kind !== 'numbers' && kind !== 'tag' ? filterTag || null : null,
       filter_donor_type: kind !== 'numbers' && filterDonorType ? filterDonorType : null,
@@ -273,6 +278,8 @@ export default function BulkSmsPage() {
     campaignId,
     listId,
     year,
+    receiptStart,
+    receiptEnd,
     numbers,
     filterCity,
     filterTag,
@@ -655,6 +662,12 @@ export default function BulkSmsPage() {
                     ))}
                   </select>
                 </Label>
+              )}
+              {kind === 'receipts' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <TextInput label="Makbuz tarihi (başlangıç)" type="date" value={receiptStart} onChange={setReceiptStart} />
+                  <TextInput label="Bitiş" type="date" value={receiptEnd} onChange={setReceiptEnd} />
+                </div>
               )}
               {kind === 'kurban' && <TextInput label="Kurban yılı" type="number" min={2000} max={2100} value={year} onChange={setYear} />}
               {kind === 'list' && (

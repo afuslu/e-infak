@@ -1,9 +1,10 @@
 """Who a bulk SMS goes to: audiences resolved to unique, valid phone numbers."""
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal, Optional
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, select
@@ -19,6 +20,7 @@ from app.utils.phone import phone_key, phone_key_sql
 
 AUDIENCE_KINDS = {
     "all_donors": "Tüm bağışçılar",
+    "receipts": "Makbuz kesilen kişiler",
     "active_donors": "Son {months} ayda bağış yapanlar",
     "lapsed_donors": "{months} aydır bağış yapmayanlar",
     "never_donated": "Henüz bağış yapmamış kişiler",
@@ -34,7 +36,7 @@ AUDIENCE_KINDS = {
 
 
 class Audience(BaseModel):
-    kind: Literal["all_donors", "active_donors", "lapsed_donors", "never_donated", "tag", "city", "campaign", "members",
+    kind: Literal["all_donors", "receipts", "active_donors", "lapsed_donors", "never_donated", "tag", "city", "campaign", "members",
                   "dues_overdue", "kurban", "numbers", "list"]
     months: int = Field(default=6, ge=1, le=120)
     tag: Optional[str] = Field(default=None, max_length=60)
@@ -43,6 +45,9 @@ class Audience(BaseModel):
     year: Optional[int] = Field(default=None, ge=2000, le=2100)
     numbers: Optional[str] = Field(default=None, max_length=400_000)
     list_id: Optional[UUID] = None  # "SMS Listeleri": a saved recipient list
+    # "receipts": people with a paid receipt, optionally only receipts dated in this (local) range.
+    receipt_start: Optional[date] = None
+    receipt_end: Optional[date] = None
     # Optional combined segment refinements (ignored for raw pasted numbers).
     filter_city: Optional[str] = Field(default=None, max_length=100)
     filter_tag: Optional[str] = Field(default=None, max_length=60)
@@ -81,6 +86,9 @@ async def audience_label(db: AsyncSession, org_id: UUID, audience: Audience) -> 
     )
     if audience.kind == "numbers":
         return base
+    if audience.kind == "receipts" and (audience.receipt_start or audience.receipt_end):
+        fmt = lambda d: d.strftime("%d.%m.%Y") if d else "…"  # noqa: E731
+        base = f"{base} ({fmt(audience.receipt_start)}–{fmt(audience.receipt_end)})"
     extras = []
     if audience.filter_city and audience.filter_city.strip():
         extras.append(f"Şehir: {audience.filter_city.strip()}")
@@ -95,6 +103,21 @@ async def audience_label(db: AsyncSession, org_id: UUID, audience: Audience) -> 
     if audience.exclude_recent_sms_days:
         extras.append(f"Son {audience.exclude_recent_sms_days}g hariç")
     return " · ".join([base, *extras]) if extras else base
+
+
+_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def _receipt_exists(org_id: UUID, start: Optional[date], end: Optional[date]):
+    """The donor has a paid receipt (dated within start–end, Istanbul calendar days, when given)."""
+    paid = func.coalesce(Donation.paid_at, Donation.created_at)
+    clause = exists().where(Donation.donor_id == Donor.id, Donation.organization_id == org_id,
+                            Donation.status == DonationStatus.CONFIRMED)
+    if start:
+        clause = clause.where(paid >= datetime.combine(start, time.min, _TZ))
+    if end:
+        clause = clause.where(paid < datetime.combine(end + timedelta(days=1), time.min, _TZ))
+    return clause
 
 
 def _apply_refinements(query, org_id: UUID, audience: Audience, now: datetime):
@@ -186,7 +209,9 @@ async def resolve(db: AsyncSession, org_id: UUID, audience: Audience, *, commerc
     query = select(Donor.id, Donor.phone, Donor.allow_sms, Donor.first_name, Donor.last_name, Donor.company_name,
                    Donor.donor_type).where(Donor.organization_id == org_id)
     now = datetime.now(timezone.utc)
-    if audience.kind == "active_donors":
+    if audience.kind == "receipts":
+        query = query.where(_receipt_exists(org_id, audience.receipt_start, audience.receipt_end))
+    elif audience.kind == "active_donors":
         query = query.where(Donor.last_donation_at >= now - timedelta(days=30 * audience.months))
     elif audience.kind == "lapsed_donors":
         query = query.where(Donor.last_donation_at.is_not(None),

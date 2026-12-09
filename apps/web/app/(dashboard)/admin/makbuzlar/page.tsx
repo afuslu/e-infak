@@ -3,7 +3,8 @@
 /** STK PRO "Makbuzlar": one row per receipt (lines summed), per-column filters and the hidden "Toplam Tutar". */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Eye, EyeOff, FileDown, FileText, Plus, UserRound } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Eye, EyeOff, FileDown, FileText, MessageSquare, Plus, UserRound } from 'lucide-react'
 import { adminGet, apiErrorMessage, can, formatMoney, useAdminAccess } from '../../../../lib/admin-access'
 import { Modal, toast } from '../../../../components/admin/ui'
 import { type ListColumn, ListView, RowAction, usePageSize } from '../../../../components/admin/ListView'
@@ -45,6 +46,8 @@ export default function ReceiptsPage() {
   const [referrals, setReferrals] = useState<string[]>([])
   const [totals, setTotals] = useState<{ currency: string; total_cents: number }[] | null>(null)
   const [newOpen, setNewOpen] = useState(false)
+  const [preparingSms, setPreparingSms] = useState(false)
+  const router = useRouter()
 
   // F2 / "Yeni Makbuz" shortcut opens the form straight away.
   useEffect(() => {
@@ -84,6 +87,42 @@ export default function ReceiptsPage() {
       setTotals(res.data.totals)
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Toplam tutar alınamadı'))
+    }
+  }
+
+  // Every receipt matching the current filters → one "phone,name" line per number → Toplu SMS (pasted list).
+  const sendSms = async () => {
+    const SMS_PAGE = 200
+    const MAX_PAGES = 50
+    setPreparingSms(true)
+    try {
+      const rows: ReceiptRow[] = []
+      let total = 0
+      for (let p = 1; p <= MAX_PAGES; p++) {
+        const res = await adminGet<{ total: number; items: ReceiptRow[] }>('/receipts', { ...params, page: p, page_size: SMS_PAGE })
+        total = res.data.total
+        rows.push(...res.data.items)
+        if (res.data.items.length < SMS_PAGE || rows.length >= total) break
+      }
+      const lines = new Map<string, string>()
+      for (const r of rows) {
+        if (!r.donor_phone || r.donor_phone.includes('*')) continue  // masked for this viewer
+        const phone = r.donor_phone.replace(/\D/g, '')
+        if (phone && !lines.has(phone)) lines.set(phone, `${phone},${(r.donor_name || '').replace(/[,;\t]/g, ' ').trim()}`)
+      }
+      if (!lines.size) {
+        toast.error('Filtredeki makbuzlarda kayıtlı telefon numarası yok')
+        return
+      }
+      if (rows.length < total) toast.error(`İlk ${rows.length} makbuz alındı; tamamı için filtreyi daraltın`)
+      try {
+        sessionStorage.setItem('broadcast_prefill_numbers', Array.from(lines.values()).join('\n'))
+      } catch { /* ignore */ }
+      router.push('/admin/broadcast?kind=numbers')
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Makbuz telefonları alınamadı'))
+    } finally {
+      setPreparingSms(false)
     }
   }
 
@@ -140,6 +179,11 @@ export default function ReceiptsPage() {
             <button type="button" onClick={showTotals} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-[13px] font-semibold text-gray-700 hover:bg-gray-50">
               {totals ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               {totals ? totals.map((t) => formatMoney(t.total_cents, t.currency)).join(' · ') || formatMoney(0) : 'Toplam Tutar'}
+            </button>
+          )}
+          {can(access, 'sms.bulk') && (
+            <button type="button" onClick={sendSms} disabled={preparingSms || !data.total} title="Filtredeki makbuz sahiplerine Toplu SMS" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-[13px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              <MessageSquare className="h-4 w-4" /> {preparingSms ? 'Hazırlanıyor…' : 'SMS Gönder'}
             </button>
           )}
           {can(access, 'receipts.create') && (
