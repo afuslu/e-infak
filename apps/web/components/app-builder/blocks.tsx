@@ -300,15 +300,41 @@ function Progress({ props }: P) {
   )
 }
 
+function Stories({ props, ink }: P) {
+  const { b, open } = useP()
+  const items = listOf(props.items).filter((i) => i?.label)
+  if (!items.length) return <Empty text="Hikaye halkaları ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} /></div>
+      <div style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '4px 16px' }}>
+        {items.map((item, i) => {
+          const uri = media(item.image_url)
+          return (
+            <div key={i} role="button" onClick={() => open(item.action)} style={{ width: 68, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, cursor: usable(item.action) ? 'pointer' : 'default' }}>
+              <div style={{ position: 'relative', width: 62, height: 62, borderRadius: 99, padding: 2.5, border: `2.5px solid ${i % 2 === 0 ? b.primary : b.accent}`, background: b.surface }}>
+                {uri ? <img src={uri} alt={item.label} style={{ width: '100%', height: '100%', borderRadius: 99, objectFit: 'cover' }} /> : <div style={{ width: '100%', height: '100%', borderRadius: 99, background: `${b.primary}18` }} />}
+                {item.badge && <span style={{ position: 'absolute', bottom: -3, left: '50%', transform: 'translateX(-50%)', background: b.accent, color: b.onAccent, fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 99, whiteSpace: 'nowrap' }}>{item.badge}</span>}
+              </div>
+              <span style={{ fontSize: b.fs(11), fontWeight: 700, color: ink, textAlign: 'center', maxWidth: 68, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function QuickDonate({ props }: P) {
   const { b } = useP()
   const c = usePicked(props.campaign)
   const amounts = listOf(props.amounts).map((a) => Number(a?.amount)).filter((n) => n > 0)
   const choices = amounts.length ? amounts : [100, 250, 500]
   if (!c) return <Empty text="Kampanya bulunamadı." />
+  const floating = props.look === 'floating'
   return (
-    <div style={pad}>
-      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: b.radius, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ ...pad, ...(floating ? { marginTop: -28, position: 'relative', zIndex: 10 } : {}) }}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 18), padding: 16, display: 'flex', flexDirection: 'column', gap: 12, ...(floating ? { boxShadow: '0 10px 26px rgba(15,23,42,0.14)' } : {}) }}>
         {props.title && <div style={{ fontSize: b.fs(17), fontWeight: 800, color: b.text }}>{props.title}</div>}
         {props.text && <div style={{ fontSize: b.fs(13), color: b.muted }}>{props.text}</div>}
         <div style={{ fontSize: b.fs(12), fontWeight: 700, color: b.primary }}>{c.title}</div>
@@ -568,6 +594,7 @@ const Divider = ({ ink }: P) => <div style={pad}><div style={{ height: 1, backgr
 
 const BLOCKS: Record<string, (p: P) => ReactNode> = {
   hero: Hero,
+  stories: Stories,
   banner_slider: BannerSlider,
   quick_categories: QuickCategories,
   campaign_list: CampaignList,

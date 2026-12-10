@@ -150,14 +150,57 @@ function Hero({ props }: P) {
     );
   }
   return (
-    <View style={[s.heroBox, { backgroundColor: b.primary, borderBottomLeftRadius: b.radius + 10, borderBottomRightRadius: b.radius + 10 }]}>
+    <View style={[s.heroBox, { backgroundColor: b.primary, borderBottomLeftRadius: b.radius + 10, borderBottomRightRadius: b.radius + 10 }, onImage && { minHeight: 268, justifyContent: 'flex-end', paddingBottom: space.xl + 16 }]}>
       {onImage ? (
         <>
           <Image source={{ uri: image! }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(15,23,42,0.55)' }]} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7, 18, 22, 0.48)' }]} />
         </>
       ) : null}
       {body}
+    </View>
+  );
+}
+
+function Stories({ props, ink }: P) {
+  const b = useBrand();
+  const open = useAction();
+  const items = listOf(props.items).filter((i) => i?.label);
+  if (!items.length) return null;
+  return (
+    <View>
+      <View style={s.pad}><Title text={props.title} ink={ink} /></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.row, { paddingVertical: 4 }]}>
+        {items.map((item, i) => {
+          const uri = resolveMediaUrl(item.image_url, b.site?.url);
+          const clickable = isKnown(item.action);
+          return (
+            <Pressable
+              key={i}
+              disabled={!clickable}
+              onPress={() => open(item.action)}
+              accessibilityRole="button"
+              style={{ width: 76, alignItems: 'center', gap: 5 }}
+            >
+              <View style={{ width: 68, height: 68, borderRadius: 34, padding: 2.5, borderWidth: 2.5, borderColor: i % 2 === 0 ? b.primary : b.accent, backgroundColor: b.surface }}>
+                {uri ? (
+                  <Image source={{ uri }} style={{ width: '100%', height: '100%', borderRadius: 30, backgroundColor: b.line }} resizeMode="cover" />
+                ) : (
+                  <View style={[s.center, { width: '100%', height: '100%', borderRadius: 30, backgroundColor: `${b.primary}18` }]}>
+                    <Heart size={20} color={b.primary} />
+                  </View>
+                )}
+                {item.badge ? (
+                  <View style={{ position: 'absolute', bottom: -3, alignSelf: 'center', backgroundColor: b.accent, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 99 }}>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: b.onAccent }}>{item.badge}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text numberOfLines={1} style={{ fontSize: b.fs(11), fontWeight: '700', color: ink, textAlign: 'center' }}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 }
@@ -416,9 +459,13 @@ function QuickDonate({ props }: P) {
     if (c.min_donation_cents && cents < c.min_donation_cents) return notify(`En az ${money(c.min_donation_cents)} bağışlayabilirsiniz.`);
     add(c, cents);
   };
+  const floating = props.look === 'floating';
   return (
-    <View style={s.pad}>
-      <View style={{ backgroundColor: b.surface, borderRadius: b.radius, padding: space.lg, gap: space.md, borderWidth: 1, borderColor: b.line }}>
+    <View style={[s.pad, floating && { marginTop: -32, zIndex: 10 }]}>
+      <View style={[
+        { backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), padding: space.lg, gap: space.md, borderWidth: 1, borderColor: b.line },
+        floating && { shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+      ]}>
         {props.title ? <Text style={{ fontSize: b.fs(17), fontWeight: '800', color: b.text }}>{props.title}</Text> : null}
         {props.text ? <Text style={{ fontSize: b.fs(13), color: b.muted }}>{props.text}</Text> : null}
         <Text style={{ fontSize: b.fs(12), color: b.primary, fontWeight: '700' }}>{c.title}</Text>
@@ -755,6 +802,7 @@ function Divider({ ink }: P) {
 
 const BLOCKS: Record<string, React.ComponentType<P>> = {
   hero: Hero,
+  stories: Stories,
   banner_slider: BannerSlider,
   quick_categories: QuickCategories,
   campaign_list: CampaignList,

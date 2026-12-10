@@ -118,6 +118,16 @@ BLOCKS: dict[str, dict] = {
         secondary_label=F("text", "2. düğme", max=30),
         secondary_action=F("action", "2. düğme ne açsın?"),
     ),
+    "stories": _b(
+        "Hikaye halkaları", "Tanıtım", "⭕",
+        title=_title(),
+        items=F("list", "Hikayeler", max_items=12, item_label="label", fields={
+            "image_url": F("image", "Görsel"),
+            "label": F("text", "Başlık", max=22, required=True),
+            "badge": F("text", "Etiket", max=12),
+            "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
     "banner_slider": _b(
         "Slider", "Tanıtım", "🖼",
         items=F("list", "Slaytlar", max_items=10, item_label="title", fields={
@@ -158,6 +168,7 @@ BLOCKS: dict[str, dict] = {
     ),
     "quick_donate": _b(
         "Hızlı tutar seçimi", "Bağış", "💳",
+        look=F("select", "Görünüm", choices={"card": "Kart", "floating": "Hero üstüne yüzen"}, default="card"),
         title=_title("Hızlı Bağış"),
         text=F("textarea", "Metin", max=200),
         campaign=F("campaign", "Kampanya"),
