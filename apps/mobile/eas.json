@@ -33,6 +33,40 @@
         "EXPO_PUBLIC_TENANT": "hakder",
         "EXPO_PUBLIC_API_HOST": "hakder.e-infak.org"
       }
+    },
+    "hicret-dernegi-preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_TENANT": "hicret-dernegi",
+        "EXPO_PUBLIC_API_HOST": "hicretdernegi.org"
+      }
+    },
+    "hicret-dernegi-production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_TENANT": "hicret-dernegi",
+        "EXPO_PUBLIC_API_HOST": "hicretdernegi.org"
+      }
+    },
+    "kardeslik-payi-preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_TENANT": "kardeslik-payi",
+        "EXPO_PUBLIC_API_HOST": "kardeslikpayi.org"
+      }
+    },
+    "kardeslik-payi-production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_TENANT": "kardeslik-payi",
+        "EXPO_PUBLIC_API_HOST": "kardeslikpayi.org"
+      }
     }
   },
   "submit": {

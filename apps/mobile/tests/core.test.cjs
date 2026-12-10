@@ -201,3 +201,39 @@ test('notificationRoute: personel, bağışçı ve platform bildirim yönlendirm
   notificationRoute.openNotificationTarget(router, { route: 'platform_org', org_id: 'o5' }, undefined, 'platform');
   assert.deepEqual(pushed.pop(), { pathname: '/kurum/[id]', params: { id: 'o5' } });
 });
+
+test('tenants: tüm white-label kurumların varlık, EAS ve Expo yapılandırması geçerli', () => {
+  const fs = require('node:fs');
+  const mobileRoot = path.resolve(__dirname, '..');
+  const tenants = require(path.join(mobileRoot, 'src/config/tenants.json'));
+  const eas = require(path.join(mobileRoot, 'eas.json'));
+  const baseExpo = require(path.join(mobileRoot, 'app.json')).expo;
+  const appConfig = require(path.join(mobileRoot, 'app.config.js'));
+
+  for (const slug of ['hakder', 'hicret-dernegi', 'kardeslik-payi']) {
+    const profile = tenants[slug];
+    assert.ok(profile, `${slug} tenants.json içinde tanımlı olmalı`);
+    assert.equal(profile.slug, slug);
+    for (const file of ['icon.png', 'adaptive-icon.png', 'splash.png']) {
+      const full = path.join(mobileRoot, 'assets/tenants', slug, file);
+      assert.ok(fs.existsSync(full), `${slug}/${file} eksik`);
+    }
+    assert.ok(eas.build[`${slug}-preview`], `${slug}-preview EAS profili eksik`);
+    assert.ok(eas.build[`${slug}-production`], `${slug}-production EAS profili eksik`);
+    assert.equal(eas.build[`${slug}-production`].env.EXPO_PUBLIC_TENANT, slug);
+    assert.equal(eas.build[`${slug}-production`].env.EXPO_PUBLIC_API_HOST, profile.host);
+
+    const prevTenant = process.env.EXPO_PUBLIC_TENANT;
+    try {
+      process.env.EXPO_PUBLIC_TENANT = slug;
+      const resolved = appConfig({ config: baseExpo });
+      assert.equal(resolved.name, profile.name);
+      assert.equal(resolved.scheme, profile.scheme);
+      assert.equal(resolved.android.package, profile.packageAndroid);
+      assert.equal(resolved.ios.bundleIdentifier, profile.bundleIos);
+    } finally {
+      if (prevTenant === undefined) delete process.env.EXPO_PUBLIC_TENANT;
+      else process.env.EXPO_PUBLIC_TENANT = prevTenant;
+    }
+  }
+});

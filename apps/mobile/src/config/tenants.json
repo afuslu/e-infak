@@ -13,5 +13,35 @@
     "scheme": "hakder",
     "splashColor": "#FFFFFF",
     "adaptiveColor": "#FFFFFF"
+  },
+  "hicret-dernegi": {
+    "slug": "hicret-dernegi",
+    "name": "Hicret Derneği",
+    "fullName": "Hicret Eğitim ve Yardımlaşma Derneği",
+    "tagline": "İlimle Yetişen Nesiller",
+    "intro": "Hafızlık, Arapça, sıbyan-ibtida eğitimi, vekalet kurban, su kuyusu ve yetim bağışlarınızı güvenle uygulama içinden ulaştırabilirsiniz.",
+    "host": "hicretdernegi.org",
+    "primaryColor": "#0E7A5F",
+    "accentColor": "#B47B1E",
+    "packageAndroid": "org.hicretdernegi.mobile",
+    "bundleIos": "org.hicretdernegi.mobile",
+    "scheme": "hicretdernegi",
+    "splashColor": "#FFFFFF",
+    "adaptiveColor": "#FFFFFF"
+  },
+  "kardeslik-payi": {
+    "slug": "kardeslik-payi",
+    "name": "Kardeşlik Payı",
+    "fullName": "Kardeşlik Payı Sosyal Yardımlaşma Derneği",
+    "tagline": "Birlikte Daha Güçlüyüz",
+    "intro": "Gıda, eğitim, su kuyusu, yetim, kurban ve zekât bağışlarınızı güvenle uygulama içinden ulaştırabilirsiniz.",
+    "host": "kardeslikpayi.org",
+    "primaryColor": "#C2181B",
+    "accentColor": "#E2423C",
+    "packageAndroid": "org.kardeslikpayi.mobile",
+    "bundleIos": "org.kardeslikpayi.mobile",
+    "scheme": "kardeslikpayi",
+    "splashColor": "#FFFFFF",
+    "adaptiveColor": "#FFFFFF"
   }
 }

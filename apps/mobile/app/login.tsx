@@ -26,6 +26,12 @@ function useTenantSite() {
   return { site: data };
 }
 
+const TENANT_ICONS: Record<string, ReturnType<typeof require>> = {
+  hakder: require('../assets/tenants/hakder/icon.png'),
+  'hicret-dernegi': require('../assets/tenants/hicret-dernegi/icon.png'),
+  'kardeslik-payi': require('../assets/tenants/kardeslik-payi/icon.png'),
+};
+
 export default function Login() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
@@ -197,7 +203,13 @@ export default function Login() {
       ) : null}
       <View style={styles.brand}>
         <Image
-          source={ACTIVE_TENANT?.slug === 'hakder' ? require('../assets/tenants/hakder/icon.png') : tenantLogo ? { uri: tenantLogo } : require('../assets/icon.png')}
+          source={
+            (ACTIVE_TENANT?.slug && TENANT_ICONS[ACTIVE_TENANT.slug])
+              ? TENANT_ICONS[ACTIVE_TENANT.slug]
+              : tenantLogo
+                ? { uri: tenantLogo }
+                : require('../assets/icon.png')
+          }
           style={styles.logo}
           accessibilityIgnoresInvertColors
         />
