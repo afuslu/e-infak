@@ -4052,7 +4052,6 @@ EXTRA_BLOCKS: dict[str, dict] = {
     },
     "stories": {
         "label": "Hikaye Halkaları", "group": "Tanıtım", "icon": "⭕",
-        "zones": PAGE,
         "help": "Instagram Story tarzı dairesel fotoğraflı hikaye ve gündem halkaları.",
         "fields": _head(
             items=F("list", "Hikayeler", fields={
@@ -4065,7 +4064,6 @@ EXTRA_BLOCKS: dict[str, dict] = {
     },
     "impact_calculator": {
         "label": "Etki Hesaplayıcı", "group": "Bağış", "icon": "🧮",
-        "zones": PAGE,
         "help": "Bağış tutarının sahadaki somut etkisini (ör. kaç aileye sıcak yemek) gösterir.",
         "fields": _head(
             unit_amount=F("number", "Birim Tutar (TL)", min=10, max=100000, default=250),
