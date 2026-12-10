@@ -60,6 +60,17 @@ TONES = {"": "Yok", "white": "Beyaz", "soft": "Açık ana renk", "brand": "Ana r
 SPACES = {"none": "Yok", "small": "Az", "normal": "Normal", "large": "Geniş"}
 ALIGN = {"left": "Sola", "center": "Ortaya"}
 
+FONT_PAIRS = {
+    "system": "Sistem (Varsayılan)", "inter-lora": "Inter + Lora (Vakıf)", "nunito": "Nunito (Yumuşak)",
+    "poppins": "Poppins (Modern)", "plus-jakarta": "Plus Jakarta (Temiz)", "merriweather": "Merriweather (Klasik)",
+    "playfair": "Playfair + Sans (Editoryal)", "rubik": "Rubik (Yuvarlak)", "outfit": "Outfit (Geometrik)",
+    "cairo": "Cairo (Arapça & Türkçe)",
+}
+SURFACE_STYLES = {
+    "soft": "Yumuşak gölge (Soft)", "flat": "Düz çizgili (Flat)", "neumorphic": "Kabartmalı (Neumorphic)",
+    "glass": "Cam efektli (Glassmorphism)", "brutalist": "Keskin çerçeveli (Brutalist)",
+}
+
 THEME_FIELDS = {
     "primary": F("color", "Ana renk"),
     "accent": F("color", "Vurgu rengi"),
@@ -68,6 +79,8 @@ THEME_FIELDS = {
     "text": F("color", "Yazı rengi", default="#0F172A"),
     "radius": F("select", "Köşeler", choices=RADII, default="medium"),
     "text_size": F("select", "Yazı boyutu", choices=TEXT_SIZES, default="normal"),
+    "font_pair": F("select", "Yazı tipi eşleşmesi", choices=FONT_PAIRS, default="system"),
+    "surface_style": F("select", "Kart & gölge profili", choices=SURFACE_STYLES, default="soft"),
 }
 HEADER_FIELDS = {
     "style": F("select", "Üst bar", choices={
@@ -379,6 +392,166 @@ BLOCKS: dict[str, dict] = {
         button_label=F("text", "Düğme", max=30, default="Başvuruyu Gönder"),
         action=F("action", "Gönderilince yönlendir"),
     ),
+    "coverflow_slider": _b(
+        "3D Kapak Akışı (Coverflow)", "Tanıtım", "🎞",
+        title=_title("ÖNE ÇIKAN KARELER"),
+        items=F("list", "Kartlar", max_items=10, item_label="title", fields={
+            "image_url": F("image", "Görsel"), "title": F("text", "Başlık", max=50, required=True),
+            "badge": F("text", "Etiket", max=18), "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
+    "swipe_deck": _b(
+        "Kart Destesi (Swipeable)", "Tanıtım", "🃏",
+        title=_title("KEŞFET"),
+        items=F("list", "Kartlar", max_items=8, item_label="title", fields={
+            "image_url": F("image", "Görsel"), "title": F("text", "Başlık", max=60, required=True),
+            "text": F("textarea", "Açıklama", max=160), "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
+    "marquee": _b(
+        "Kayan Şerit (Marquee)", "Tanıtım", "📜",
+        items=F("list", "Öğeler", max_items=12, item_label="text", fields={
+            "text": F("text", "Metin / Sponsor / Duyuru", max=40, required=True),
+        }),
+        style=F("select", "Renk", choices={"primary": "Ana renk", "dark": "Koyu", "soft": "Açık"}, default="soft"),
+    ),
+    "reels_feed": _b(
+        "Dikey Video Akışı (Reels)", "İçerik", "📱",
+        title=_title("SAHADAN KISA VİDEOLAR"),
+        items=F("list", "Videolar", max_items=10, item_label="title", fields={
+            "image_url": F("image", "Kapak görseli"), "title": F("text", "Başlık", max=60, required=True),
+            "duration": F("text", "Süre (ör. 0:45)", max=10), "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
+    "audio_player": _b(
+        "Sesli Mesaj / Kıraat", "İçerik", "🎧",
+        title=_title("Günün Kıraati / Sesli Mesaj"),
+        speaker=F("text", "Okuyan / Konuşmacı", max=60),
+        duration=F("text", "Süre", max=12, default="03:24"),
+        audio_url=F("text", "Ses bağlantısı (https://)", max=300),
+    ),
+    "water_well_map": _b(
+        "Su Kuyusu Haritası", "Bağış", "💧",
+        title=_title("SU KUYUSU COĞRAFYAMIZ"),
+        total_wells=F("number", "Toplam kuyu", min=0, max=100_000, default=142),
+        countries=F("list", "Ülkeler", max_items=12, item_label="name", fields={
+            "name": F("text", "Ülke", max=30, required=True),
+            "wells": F("number", "Kuyu sayısı", min=1, max=10_000, default=12),
+            "amount": F("number", "Hisse / Kuyu tutarı", min=100, max=1_000_000, unit="₺", default=1000),
+        }),
+        action=F("action", "Bağış düğmesi ne açsın?"),
+    ),
+    "orphan_cards": _b(
+        "Yetim Seçme Kartları", "Bağış", "🧒",
+        title=_title("BİR YETİMİN ELİNDEN TUTUN"),
+        monthly_amount=F("number", "Aylık hamîlik", min=50, max=100_000, unit="₺", default=750),
+        items=F("list", "Kategoriler / Bölgeler", max_items=8, item_label="label", fields={
+            "label": F("text", "Bölge / Başlık", max=36, required=True),
+            "count": F("text", "Sayı / Not", max=30),
+            "image_url": F("image", "Görsel"),
+            "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
+    "meal_counter": _b(
+        "İftar / Kumanya Adet Seçici", "Bağış", "🍲",
+        title=_title("SOFRAYA ORTAK OLUN"),
+        item_label=F("text", "Kalem adı", max=40, default="1 Kişilik Sıcak Yemek"),
+        unit_amount=F("number", "Birim fiyat", min=10, max=100_000, unit="₺", default=150),
+        button_label=F("text", "Düğme", max=30, default="Bağışla"),
+        action=F("action", "Düğme ne açsın?"),
+    ),
+    "gift_certificate": _b(
+        "Hediye / Sertifika Bağışı", "Bağış", "🎁",
+        badge=F("text", "Etiket", max=24, default="SEVDİKLERİNİZ ADINA"),
+        title=_title("Adına Hayır Sertifikası Hediye Edin"),
+        text=F("textarea", "Açıklama", max=200, default="Doğum günü, kandil ve özel günlerde sevdikleriniz adına fidan, su kuyusu veya yemek bağışlayın."),
+        button_label=F("text", "Düğme", max=30, default="Sertifika Oluştur"),
+        action=F("action", "Dokununca ne açsın?"),
+    ),
+    "currency_donate": _b(
+        "Çoklu Para Birimi Bağış", "Bağış", "💱",
+        title=_title("HIZLI DÖVİZ / TL BAĞIŞI"),
+        try_amount=F("number", "TL önerilen", min=10, max=1_000_000, unit="₺", default=500),
+        usd_amount=F("number", "USD önerilen", min=1, max=100_000, default=25),
+        eur_amount=F("number", "EUR önerilen", min=1, max=100_000, default=25),
+        button_label=F("text", "Düğme", max=30, default="Bağışa Devam Et"),
+        action=F("action", "Düğme ne açsın?"),
+    ),
+    "curriculum_tabs": _b(
+        "Ders Programı / Müfredat", "Eğitim", "📚",
+        title=_title("EĞİTİM BÖLÜMLERİMİZ"),
+        items=F("list", "Bölümler", max_items=6, item_label="label", fields={
+            "label": F("text", "Sekme (ör. Hafızlık)", max=24, required=True),
+            "age": F("text", "Yaş / Süre", max=30),
+            "text": F("textarea", "Müfredat özeti", max=220, required=True),
+            "action": F("action", "Düğme ne açsın?"),
+        }),
+    ),
+    "branch_cards": _b(
+        "Külliye / Şube Kartları", "Eğitim", "🏛",
+        title=_title("KÜLLİYE VE ŞUBELERİMİZ"),
+        items=F("list", "Şubeler", max_items=12, item_label="name", fields={
+            "name": F("text", "Şube adı", max=40, required=True),
+            "address": F("text", "Adres / İlçe", max=80),
+            "phone": F("text", "Telefon", max=20),
+        }),
+    ),
+    "team_grid": _b(
+        "Hoca / Ekip Tanıtımı", "Eğitim", "👥",
+        title=_title("EĞİTİM & YÖNETİM KADROMUZ"),
+        items=F("list", "Kişiler", max_items=12, item_label="name", fields={
+            "name": F("text", "Ad Soyad", max=40, required=True),
+            "role": F("text", "Görev", max=40),
+            "image_url": F("image", "Fotoğraf"),
+        }),
+    ),
+    "enrollment_cta": _b(
+        "Online Kayıt / Başvuru", "Eğitim", "🎓",
+        badge=F("text", "Etiket", max=24, default="YENİ DÖNEM KAYIT"),
+        title=_title("Medrese & Kurs Ön Kayıt Başvurusu"),
+        text=F("textarea", "Açıklama", max=200, default="Sıbyan, İbtida, Hafızlık ve Arapça sınıflarımız için çevrimiçi ön kayıt yapın."),
+        button_label=F("text", "Düğme", max=30, default="Ön Kayıt Yap"),
+        action=F("action", "Dokununca ne açsın?"),
+    ),
+    "goal_ring": _b(
+        "Dairesel Hedef Sayacı", "Güven", "⭕",
+        title=_title("KAMPANYA HEDEFİMİZ"),
+        percent=F("number", "Tamamlanma (%)", min=0, max=100, default=74),
+        collected_text=F("text", "Toplanan", max=30, default="740.000 ₺"),
+        target_text=F("text", "Hedef", max=30, default="1.000.000 ₺"),
+        action=F("action", "Dokununca ne açsın?"),
+    ),
+    "poll_card": _b(
+        "Anket / Oylama Kartı", "Etkileşim", "📊",
+        question=F("text", "Soru", max=120, default="Bir sonraki su kuyumuz hangi bölgede açılsın?"),
+        options=F("list", "Seçenekler", max_items=5, item_label="label", fields={
+            "label": F("text", "Seçenek", max=40, required=True),
+        }),
+    ),
+    "floating_support": _b(
+        "WhatsApp / Destek Şeridi", "Yönlendirme", "💬",
+        title=_title("Sorunuz mu var?"),
+        text=F("text", "Alt yazı", max=80, default="Bağış ve vekalet hattımızdan anında destek alın."),
+        button_label=F("text", "Düğme", max=24, default="WhatsApp'tan Yaz"),
+        action=F("action", "Dokununca ne açsın?"),
+    ),
+    "faq_search": _b(
+        "Aramalı SSS", "Metin", "🔍",
+        title=_title("SIK SORULAN SORULAR"),
+        items=F("list", "Sorular", max_items=15, item_label="q", fields={
+            "q": F("text", "Soru", max=120, required=True),
+            "a": F("textarea", "Cevap", max=400, required=True),
+        }),
+    ),
+    "timeline": _b(
+        "Kurum Zaman Çizelgesi", "Güven", "🕰",
+        title=_title("TARİHÇEMİZ"),
+        items=F("list", "Dönüm noktaları", max_items=10, item_label="year", fields={
+            "year": F("text", "Yıl", max=12, required=True),
+            "title": F("text", "Başlık", max=60, required=True),
+            "text": F("textarea", "Kısa not", max=160),
+        }),
+    ),
 }
 
 
@@ -616,14 +789,24 @@ def default_design() -> dict:
 
 
 THEMES = [
-    {"key": key, "label": label, "theme": {"primary": p, "accent": a, "background": bg, "surface": "#FFFFFF", "text": t, "radius": r}}
-    for key, label, p, a, bg, t, r in (
-        ("zumrut", "Zümrüt & Altın", "#00533C", "#C8922B", "#F6F8F7", "#0F172A", "medium"),
-        ("gece", "Gece Mavisi", "#1E3A8A", "#F59E0B", "#F5F7FB", "#0F172A", "large"),
-        ("bordo", "Bordo", "#7F1D1D", "#B45309", "#FAF7F5", "#1C1917", "small"),
-        ("turkuaz", "Turkuaz", "#0F766E", "#EA580C", "#F2FAF9", "#134E4A", "large"),
-        ("grafit", "Grafit", "#1F2937", "#DC2626", "#F4F4F5", "#18181B", "none"),
-        ("mor", "Mor", "#5B21B6", "#DB2777", "#F8F6FC", "#1E1B4B", "large"),
+    {"key": key, "label": label, "theme": {"primary": p, "accent": a, "background": bg, "surface": surf, "text": t, "radius": r}}
+    for key, label, p, a, bg, surf, t, r in (
+        ("zumrut", "Zümrüt & Altın", "#00533C", "#C8922B", "#F6F8F7", "#FFFFFF", "#0F172A", "medium"),
+        ("hicret", "Hicret Vakıf", "#0E7A5F", "#B47B1E", "#FBFAF6", "#FFFFFF", "#162923", "large"),
+        ("kardeslik", "Kardeşlik Kırmızı", "#C2181B", "#E2423C", "#F6F7F9", "#FFFFFF", "#343F52", "large"),
+        ("gece", "Gece Mavisi", "#1E3A8A", "#F59E0B", "#F5F7FB", "#FFFFFF", "#0F172A", "large"),
+        ("bordo", "Bordo & Kehribar", "#7F1D1D", "#B45309", "#FAF7F5", "#FFFFFF", "#1C1917", "small"),
+        ("turkuaz", "Turkuaz & Mercan", "#0F766E", "#EA580C", "#F2FAF9", "#FFFFFF", "#134E4A", "large"),
+        ("grafit", "Grafit Minimal", "#1F2937", "#DC2626", "#F4F4F5", "#FFFFFF", "#18181B", "none"),
+        ("mor", "Mor & Gül", "#5B21B6", "#DB2777", "#F8F6FC", "#FFFFFF", "#1E1B4B", "large"),
+        ("koyu-zumrut", "Koyu Zümrüt (Dark)", "#10B981", "#F59E0B", "#071A14", "#0E2920", "#F8FAFC", "large"),
+        ("koyu-bordo", "Koyu Bordo (Dark)", "#EF4444", "#F59E0B", "#180A0B", "#261214", "#FAF5F5", "large"),
+        ("koyu-gece", "Koyu Gece (Dark)", "#3B82F6", "#FBBF24", "#0B1120", "#131C31", "#F1F5F9", "large"),
+        ("zeytin", "Zeytin & Toprak", "#4D7C0F", "#CA8A04", "#F7F9F2", "#FFFFFF", "#1A2E05", "medium"),
+        ("col-altini", "Çöl Altını", "#92400E", "#D97706", "#FFFBEB", "#FFFFFF", "#451A03", "medium"),
+        ("safir", "Safir & Gümüş", "#0369A1", "#0284C7", "#F0F9FF", "#FFFFFF", "#0C4A6E", "large"),
+        ("indigo", "İndigo Modern", "#4338CA", "#EC4899", "#F5F3FF", "#FFFFFF", "#1E1B4B", "large"),
+        ("mercan", "Sıcak Mercan", "#C2410C", "#F59E0B", "#FFF7ED", "#FFFFFF", "#431407", "large"),
     )
 ]
 

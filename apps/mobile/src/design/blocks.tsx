@@ -19,6 +19,11 @@ import {
   AnnouncementBar, BeforeAfter, BentoGrid, ImpactCalculator, ImpactMap, KurbanPicker,
   LiveFeed, MonthlyPledge, PrayerTimes, QuickForm, Testimonials, TrustBadges,
 } from './extraBlocks';
+import {
+  AudioPlayer, BranchCards, CoverflowSlider, CurrencyDonate, CurriculumTabs, EnrollmentCta,
+  FaqSearch, FloatingSupport, GiftCertificate, GoalRing, Marquee, MealCounter, OrphanCards,
+  PollCard, ReelsFeed, SwipeDeck, TeamGrid, Timeline, WaterWellMap,
+} from './proBlocks';
 
 type P = { props: Record<string, any>; ink: string };
 
@@ -920,6 +925,25 @@ const BLOCKS: Record<string, React.ComponentType<P>> = {
   testimonials: Testimonials,
   impact_map: ImpactMap,
   quick_form: QuickForm,
+  coverflow_slider: CoverflowSlider,
+  swipe_deck: SwipeDeck,
+  marquee: Marquee,
+  reels_feed: ReelsFeed,
+  audio_player: AudioPlayer,
+  water_well_map: WaterWellMap,
+  orphan_cards: OrphanCards,
+  meal_counter: MealCounter,
+  gift_certificate: GiftCertificate,
+  currency_donate: CurrencyDonate,
+  curriculum_tabs: CurriculumTabs,
+  branch_cards: BranchCards,
+  team_grid: TeamGrid,
+  enrollment_cta: EnrollmentCta,
+  goal_ring: GoalRing,
+  poll_card: PollCard,
+  floating_support: FloatingSupport,
+  faq_search: FaqSearch,
+  timeline: Timeline,
 };
 
 const SPACE: Record<string, number> = { none: 0, small: 6, normal: space.md, large: 28 };

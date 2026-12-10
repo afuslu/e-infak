@@ -478,11 +478,9 @@ async def main() -> None:
                 await db.flush()
             if row.config:
                 db.add(MobileAppRevision(
-                    mobile_app_id=row.id,
                     organization_id=org.id,
                     config=row.config,
                     created_by="tasarım-v2-story-hero",
-                    note="Yeni fotoğraf hero + hikaye tasarımı öncesi",
                 ))
             row.config = design
             row.draft = None
@@ -490,11 +488,9 @@ async def main() -> None:
             row.published_at = now
             row.published_by = "tasarım-v2-story-hero"
             db.add(MobileAppRevision(
-                mobile_app_id=row.id,
                 organization_id=org.id,
                 config=design,
                 created_by="tasarım-v2-story-hero",
-                note="Tam ekran fotoğraf hero + hikaye halkaları + yüzen hızlı bağış",
             ))
             print(f"yayınlandı: {slug} mobil tasarım (v{row.version}, {len(design['pages'][0]['blocks'])} blok)")
         await db.commit()

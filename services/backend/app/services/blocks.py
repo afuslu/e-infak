@@ -4050,6 +4050,30 @@ EXTRA_BLOCKS: dict[str, dict] = {
             }),
         ),
     },
+    "stories": {
+        "label": "Hikaye Halkaları", "group": "Tanıtım", "icon": "⭕",
+        "zones": PAGE,
+        "help": "Instagram Story tarzı dairesel fotoğraflı hikaye ve gündem halkaları.",
+        "fields": _head(
+            items=F("list", "Hikayeler", fields={
+                "image_url": F("image", "Görsel"),
+                "label": F("text", "Başlık", max=28, translatable=True),
+                "badge": F("text", "Etiket", max=16, translatable=True),
+                "url": F("url", "Bağlantı"),
+            }),
+        ),
+    },
+    "impact_calculator": {
+        "label": "Etki Hesaplayıcı", "group": "Bağış", "icon": "🧮",
+        "zones": PAGE,
+        "help": "Bağış tutarının sahadaki somut etkisini (ör. kaç aileye sıcak yemek) gösterir.",
+        "fields": _head(
+            unit_amount=F("number", "Birim Tutar (TL)", min=10, max=100000, default=250),
+            unit_label=F("text", "Birim Etki", max=80, translatable=True, default="ihtiyaç sahibi aileye sıcak yemek"),
+            cta_label=F("text", "Düğme Yazısı", max=40, translatable=True, default="Hemen Bağış Yap"),
+            cta_url=F("url", "Bağış Bağlantısı", default="/bagis"),
+        ),
+    },
 }
 BLOCKS.update(EXTRA_BLOCKS)
 

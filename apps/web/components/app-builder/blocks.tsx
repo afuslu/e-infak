@@ -821,6 +821,306 @@ function QuickForm({ props }: P) {
   )
 }
 
+function CoverflowSlider({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.title)
+  if (!items.length) return <Empty text="3D kapak kartları ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} /></div>
+      <div style={row}>
+        {items.map((it, i) => (
+          <div key={i} style={{ position: 'relative', width: 200, height: 230, flexShrink: 0, borderRadius: Math.max(b.radius, 18), overflow: 'hidden', background: b.primary, color: '#fff', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: 12 }}>
+            {it.image_url && <img src={it.image_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
+            <div style={{ position: 'absolute', inset: 0, background: 'rgba(7,18,22,0.45)' }} />
+            <div style={{ position: 'relative', zIndex: 1 }}>
+              {it.badge && <span style={{ display: 'inline-block', background: b.accent, color: b.onAccent, fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 99, marginBottom: 4 }}>{it.badge}</span>}
+              <div style={{ fontSize: b.fs(15), fontWeight: 800 }}>{it.title}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SwipeDeck({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.title)
+  if (!items.length) return <Empty text="Kart destesi öğeleri ekleyin." />
+  const cur = items[0]
+  return (
+    <div style={pad}>
+      <Title text={props.title} ink={ink} right={`1/${items.length}`} />
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 18), overflow: 'hidden' }}>
+        {cur.image_url ? <img src={cur.image_url} alt="" style={{ width: '100%', height: 150, objectFit: 'cover' }} /> : <div style={{ height: 100, background: `${b.primary}18` }} />}
+        <div style={{ padding: 12 }}>
+          <div style={{ fontSize: b.fs(15), fontWeight: 800, color: b.text }}>{cur.title}</div>
+          {cur.text && <div style={{ fontSize: b.fs(12), color: b.muted, marginTop: 4 }}>{cur.text}</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Marquee({ props }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.text)
+  if (!items.length) return <Empty text="Kayan şerit öğeleri ekleyin." />
+  const st = props.style || 'soft'
+  const bg = st === 'primary' ? b.primary : st === 'dark' ? '#0F172A' : `${b.primary}12`
+  const fg = st === 'soft' ? b.primary : '#FFFFFF'
+  return (
+    <div style={{ ...row, background: bg, padding: '8px 16px' }}>
+      {items.map((it, i) => <span key={i} style={{ padding: '4px 10px', borderRadius: 99, background: st === 'soft' ? '#fff' : 'rgba(255,255,255,0.16)', color: fg, fontSize: b.fs(11), fontWeight: 800, whiteSpace: 'nowrap' }}>{it.text}</span>)}
+    </div>
+  )
+}
+
+function ReelsFeed({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.title)
+  if (!items.length) return <Empty text="Kısa videolar ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} /></div>
+      <div style={row}>
+        {items.map((it, i) => (
+          <div key={i} style={{ position: 'relative', width: 132, height: 210, flexShrink: 0, borderRadius: Math.max(b.radius, 16), overflow: 'hidden', background: '#0F172A', color: '#fff', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 10 }}>
+            {it.image_url && <img src={it.image_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.7 }} />}
+            <span style={{ position: 'relative', alignSelf: 'flex-end', fontSize: 10, background: 'rgba(0,0,0,0.55)', padding: '2px 6px', borderRadius: 99 }}>{it.duration || '0:45'}</span>
+            <span style={{ position: 'relative', alignSelf: 'center', width: 34, height: 34, borderRadius: 99, background: 'rgba(255,255,255,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Play size={14} /></span>
+            <span style={{ position: 'relative', fontSize: b.fs(11), fontWeight: 800 }}>{it.title}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function AudioPlayer({ props }: P) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ width: 40, height: 40, borderRadius: 99, background: b.primary, color: b.onPrimary, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Play size={16} /></span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.text }}>{props.title || 'Sesli Mesaj'}</div>
+          {props.speaker && <div style={{ fontSize: b.fs(11), color: b.muted }}>{props.speaker}</div>}
+        </div>
+        <span style={{ fontSize: b.fs(11), color: b.muted, fontWeight: 700 }}>{props.duration || '03:24'}</span>
+      </div>
+    </div>
+  )
+}
+
+function WaterWellMap({ props, ink }: P) {
+  const { b } = useP()
+  const countries = listOf(props.countries).filter((c) => c?.name)
+  return (
+    <div style={pad}>
+      <Title text={props.title} ink={ink} right={`${props.total_wells || 0} Kuyu`} />
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 12, ...wrap }}>
+        {countries.length ? countries.map((c, i) => <span key={i} style={{ padding: '6px 10px', borderRadius: 10, background: `${b.primary}12`, fontSize: b.fs(11), fontWeight: 800, color: b.text }}>{c.name} <strong style={{ color: b.primary }}>({c.wells})</strong></span>) : <Empty text="Ülkeler ekleyin." />}
+      </div>
+    </div>
+  )
+}
+
+function OrphanCards({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.label)
+  if (!items.length) return <Empty text="Yetim kartları ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} right={`${Number(props.monthly_amount || 750).toLocaleString('tr-TR')} ₺/ay`} /></div>
+      <div style={row}>
+        {items.map((it, i) => (
+          <div key={i} style={{ width: 155, flexShrink: 0, background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), overflow: 'hidden' }}>
+            {it.image_url ? <img src={it.image_url} alt="" style={{ width: '100%', height: 90, objectFit: 'cover' }} /> : <div style={{ height: 75, background: `${b.primary}15` }} />}
+            <div style={{ padding: 10 }}><div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{it.label}</div><div style={{ fontSize: b.fs(11), fontWeight: 800, color: b.primary, marginTop: 4 }}>Hamisi Ol →</div></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function MealCounter({ props }: P) {
+  const { b } = useP()
+  const unit = Math.max(10, Number(props.unit_amount || 150))
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.text }}>{props.title || 'SOFRAYA ORTAK OLUN'}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: b.fs(12) }}><span>{props.item_label || '1 Kişilik Sıcak Yemek'}</span><strong style={{ color: b.primary }}>5 × {unit} ₺</strong></div>
+        <Button label={`${props.button_label || 'Bağışla'} · ${(5 * unit).toLocaleString('tr-TR')} ₺`} always />
+      </div>
+    </div>
+  )
+}
+
+function GiftCertificate({ props }: P) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: `${b.accent}18`, border: `1px solid ${b.accent}50`, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ fontSize: 10, fontWeight: 800, color: b.accent }}>{props.badge || 'SEVDİKLERİNİZ ADINA'}</span>
+        <div style={{ fontSize: b.fs(15), fontWeight: 800, color: b.text }}>{props.title || 'Hayır Sertifikası Hediye Edin'}</div>
+        {props.text && <div style={{ fontSize: b.fs(11), color: b.muted }}>{props.text}</div>}
+        <span style={{ alignSelf: 'flex-start', background: b.accent, color: b.onAccent, padding: '7px 12px', borderRadius: b.buttonRadius, fontSize: b.fs(12), fontWeight: 800, marginTop: 4 }}>{props.button_label || 'Sertifika Oluştur'}</span>
+      </div>
+    </div>
+  )
+}
+
+function CurrencyDonate({ props }: P) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.text }}>{props.title || 'HIZLI DÖVİZ / TL BAĞIŞI'}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 6, textAlign: 'center', fontSize: b.fs(11), fontWeight: 800 }}>
+          <span style={{ padding: 7, borderRadius: 99, background: b.primary, color: b.onPrimary }}>TRY · {props.try_amount || 500} ₺</span>
+          <span style={{ padding: 7, borderRadius: 99, border: `1px solid ${b.line}`, color: b.text }}>USD · ${props.usd_amount || 25}</span>
+          <span style={{ padding: 7, borderRadius: 99, border: `1px solid ${b.line}`, color: b.text }}>EUR · €{props.eur_amount || 25}</span>
+        </div>
+        <Button label={props.button_label || 'Bağışa Devam Et'} always />
+      </div>
+    </div>
+  )
+}
+
+function CurriculumTabs({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.label)
+  if (!items.length) return <Empty text="Eğitim bölümleri ekleyin." />
+  return (
+    <div style={{ ...pad, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Title text={props.title} ink={ink} />
+      <div style={wrap}>{items.map((it, i) => <span key={i} style={{ padding: '6px 12px', borderRadius: 99, fontSize: b.fs(11), fontWeight: 800, background: i === 0 ? b.primary : b.surface, color: i === 0 ? b.onPrimary : b.text, border: `1px solid ${i === 0 ? b.primary : b.line}` }}>{it.label}</span>)}</div>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: 14, padding: 12 }}>
+        <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.primary }}>{items[0].label} {items[0].age ? `· ${items[0].age}` : ''}</div>
+        <div style={{ fontSize: b.fs(12), color: b.muted, marginTop: 4 }}>{items[0].text}</div>
+      </div>
+    </div>
+  )
+}
+
+function BranchCards({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.name)
+  if (!items.length) return <Empty text="Şubeler ekleyin." />
+  return (
+    <div style={{ ...pad, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <Title text={props.title} ink={ink} right={`${items.length} Şube`} />
+      {items.map((it, i) => <div key={i} style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: 12, padding: 10 }}><div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{it.name}</div>{it.address && <div style={{ fontSize: b.fs(11), color: b.muted }}>{it.address}</div>}</div>)}
+    </div>
+  )
+}
+
+function TeamGrid({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.name)
+  if (!items.length) return <Empty text="Ekip üyeleri ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} /></div>
+      <div style={row}>
+        {items.map((it, i) => (
+          <div key={i} style={{ width: 120, flexShrink: 0, background: b.surface, border: `1px solid ${b.line}`, borderRadius: 14, padding: 10, textAlign: 'center' }}>
+            {it.image_url ? <img src={it.image_url} alt="" style={{ width: 52, height: 52, borderRadius: 99, objectFit: 'cover', margin: '0 auto 6px' }} /> : <div style={{ width: 52, height: 52, borderRadius: 99, background: `${b.primary}18`, margin: '0 auto 6px' }} />}
+            <div style={{ fontSize: b.fs(11), fontWeight: 800, color: b.text }}>{it.name}</div>
+            {it.role && <div style={{ fontSize: 10, color: b.muted }}>{it.role}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function EnrollmentCta({ props }: P) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: b.primary, color: b.onPrimary, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {props.badge && <span style={{ fontSize: 10, fontWeight: 800, color: '#E8D8A0' }}>{props.badge}</span>}
+        <div style={{ fontSize: b.fs(16), fontWeight: 800 }}>{props.title || 'Online Kayıt Başvurusu'}</div>
+        {props.text && <div style={{ fontSize: b.fs(12), opacity: 0.9 }}>{props.text}</div>}
+        <span style={{ alignSelf: 'flex-start', background: b.accent, color: b.onAccent, padding: '7px 14px', borderRadius: b.buttonRadius, fontSize: b.fs(12), fontWeight: 800, marginTop: 4 }}>{props.button_label || 'Ön Kayıt Yap'}</span>
+      </div>
+    </div>
+  )
+}
+
+function GoalRing({ props }: P) {
+  const { b } = useP()
+  const pct = Math.min(100, Math.max(0, Number(props.percent || 0)))
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ width: 64, height: 64, borderRadius: 99, border: `5px solid ${b.primary}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: b.primary, fontSize: b.fs(15), flexShrink: 0 }}>%{pct}</div>
+        <div><div style={{ fontSize: b.fs(11), fontWeight: 800, color: b.muted }}>{props.title || 'KAMPANYA HEDEFİMİZ'}</div><div style={{ fontSize: b.fs(16), fontWeight: 900, color: b.text }}>{props.collected_text || '740.000 ₺'}</div><div style={{ fontSize: b.fs(11), color: b.muted }}>Hedef: {props.target_text || '1.000.000 ₺'}</div></div>
+      </div>
+    </div>
+  )
+}
+
+function PollCard({ props }: P) {
+  const { b } = useP()
+  const opts = listOf(props.options).filter((o) => o?.label)
+  if (!opts.length) return <Empty text="Anket seçenekleri ekleyin." />
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.text }}>{props.question || 'Anket'}</div>
+        {opts.map((o, i) => <div key={i} style={{ padding: 9, borderRadius: 10, border: `1px solid ${i === 0 ? b.primary : b.line}`, background: i === 0 ? `${b.primary}12` : b.surface, fontSize: b.fs(12), fontWeight: 700, color: i === 0 ? b.primary : b.text }}>{o.label}</div>)}
+      </div>
+    </div>
+  )
+}
+
+function FloatingSupport({ props }: P) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: '#16A34A', color: '#fff', borderRadius: Math.max(b.radius, 16), padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <div><div style={{ fontSize: b.fs(13), fontWeight: 800 }}>{props.title || 'Sorunuz mu var?'}</div>{props.text && <div style={{ fontSize: b.fs(11), opacity: 0.9 }}>{props.text}</div>}</div>
+        <span style={{ background: '#fff', color: '#16A34A', padding: '5px 10px', borderRadius: 99, fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{props.button_label || 'Yaz'}</span>
+      </div>
+    </div>
+  )
+}
+
+function FaqSearch({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.q)
+  return (
+    <div style={{ ...pad, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <Title text={props.title} ink={ink} />
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: b.buttonRadius, padding: '8px 10px', fontSize: b.fs(12), color: b.muted }}>Soru ara...</div>
+      {items.slice(0, 3).map((it, i) => <div key={i} style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: 10, padding: 10 }}><div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{it.q}</div>{i === 0 && <div style={{ fontSize: b.fs(11), color: b.muted, marginTop: 4 }}>{it.a}</div>}</div>)}
+    </div>
+  )
+}
+
+function Timeline({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.year && i?.title)
+  if (!items.length) return <Empty text="Tarihçe maddeleri ekleyin." />
+  return (
+    <div style={{ ...pad, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Title text={props.title} ink={ink} />
+      {items.map((it, i) => (
+        <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <span style={{ background: b.primary, color: b.onPrimary, padding: '2px 8px', borderRadius: 99, fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{it.year}</span>
+          <div style={{ flex: 1, background: b.surface, border: `1px solid ${b.line}`, borderRadius: 12, padding: 10 }}><div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{it.title}</div>{it.text && <div style={{ fontSize: b.fs(11), color: b.muted, marginTop: 2 }}>{it.text}</div>}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 const BLOCKS: Record<string, (p: P) => ReactNode> = {
   hero: Hero,
   stories: Stories,
@@ -859,6 +1159,25 @@ const BLOCKS: Record<string, (p: P) => ReactNode> = {
   testimonials: Testimonials,
   impact_map: ImpactMap,
   quick_form: QuickForm,
+  coverflow_slider: CoverflowSlider,
+  swipe_deck: SwipeDeck,
+  marquee: Marquee,
+  reels_feed: ReelsFeed,
+  audio_player: AudioPlayer,
+  water_well_map: WaterWellMap,
+  orphan_cards: OrphanCards,
+  meal_counter: MealCounter,
+  gift_certificate: GiftCertificate,
+  currency_donate: CurrencyDonate,
+  curriculum_tabs: CurriculumTabs,
+  branch_cards: BranchCards,
+  team_grid: TeamGrid,
+  enrollment_cta: EnrollmentCta,
+  goal_ring: GoalRing,
+  poll_card: PollCard,
+  floating_support: FloatingSupport,
+  faq_search: FaqSearch,
+  timeline: Timeline,
 }
 
 const SPACE: Record<string, number> = { none: 0, small: 6, normal: 12, large: 28 }

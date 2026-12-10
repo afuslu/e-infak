@@ -5449,6 +5449,60 @@ export function extraContent(block: Block, o: Record<string, any>, ctx: Ctx): Re
         </div>
       )
     }
+    case 'stories': {
+      const items: Record<string, any>[] = Array.isArray(o.items) ? o.items.filter((i: any) => i?.label) : []
+      if (!items.length) return <Empty editing={editing} text="Hikaye halkaları ekleyin" />
+      return (
+        <div className="py-6">
+          <div className={container}>
+            {(o.title || o.kicker) && <Head o={o} />}
+            <div className="flex gap-5 overflow-x-auto pb-2">
+              {items.map((item, i) => (
+                <Go key={i} href={item.url || '/kampanyalar'} className="group flex w-24 shrink-0 flex-col items-center gap-2 text-center">
+                  <div className="relative h-20 w-20 rounded-full bg-gradient-to-tr from-primary-600 to-accent-500 p-[3px] shadow-md transition-transform group-hover:scale-105">
+                    <div className="h-full w-full overflow-hidden rounded-full bg-white p-[2px]">
+                      {item.image_url ? (
+                        <img src={item.image_url} alt={item.label} className="h-full w-full rounded-full object-cover" loading="lazy" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center rounded-full bg-primary-50 font-bold text-primary-700">{String(item.label).slice(0, 2)}</div>
+                      )}
+                    </div>
+                    {item.badge && (
+                      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent-500 px-2 py-0.5 text-[10px] font-extrabold text-white shadow">{item.badge}</span>
+                    )}
+                  </div>
+                  <span className="line-clamp-1 text-xs font-bold text-gray-800">{item.label}</span>
+                </Go>
+              ))}
+            </div>
+          </div>
+        </div>
+      )
+    }
+    case 'impact_calculator': {
+      const unit = Math.max(10, Number(o.unit_amount || 250))
+      const unitLabel = o.unit_label || 'ihtiyaç sahibi aileye sıcak yemek'
+      return (
+        <div className="py-10">
+          <div className={container}>
+            <div className="mx-auto max-w-3xl rounded-3xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+              <Head o={{ kicker: o.kicker || 'BAĞIŞINIZIN ETKİSİ', title: o.title || 'Her Katkı Bir Hayata Dokunur', text: o.subtitle }} />
+              <div className="mt-6 grid gap-3 sm:grid-cols-4">
+                {[1, 2, 4, 8].map((m) => (
+                  <Go key={m} href={o.cta_url || '/bagis'} className="rounded-2xl border border-gray-200 bg-gray-50 p-4 text-center transition hover:border-primary-600 hover:bg-primary-50">
+                    <div className="font-heading text-xl font-extrabold text-primary-700">{(unit * m).toLocaleString('tr-TR')} ₺</div>
+                    <div className="mt-1 text-xs font-semibold text-gray-600">{m} × {unitLabel}</div>
+                  </Go>
+                ))}
+              </div>
+              <div className="mt-6 text-center">
+                <Go href={o.cta_url || '/bagis'} className="inline-flex rounded-xl bg-primary-700 px-6 py-3 text-sm font-extrabold text-white shadow hover:bg-primary-800">{o.cta_label || 'Hemen Bağış Yap'} →</Go>
+              </div>
+            </div>
+          </div>
+        </div>
+      )
+    }
     default:
       return undefined
   }
