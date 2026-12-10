@@ -32,7 +32,7 @@ export interface DonorDonation {
   id: string; receipt_number: string; campaign_title: string | null; amount_cents: number; currency: string
   status: string; payment_method_label: string; paid_at: string; on_behalf_of: string | null; is_manual: boolean
   issued_by_name?: string | null; intent?: string | null
-  removable?: boolean; movable?: boolean; bank_matched?: boolean
+  removable?: boolean; movable?: boolean; purgeable?: boolean; bank_matched?: boolean
   campaign_id?: string; editable?: boolean; amount_editable?: boolean
   /** Paid by card on the site: cancelling the receipt does not refund the money. */
   online?: boolean

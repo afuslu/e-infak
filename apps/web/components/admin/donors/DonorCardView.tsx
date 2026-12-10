@@ -104,7 +104,7 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
 
   const remove = async () => {
     if (card.donations.length) {
-      toast.error('Makbuzu olan kart silinemez (iptal edilmiş makbuzlar dahil). Mükerrer kartsa “Birleştir” ile asıl karta taşıyın.')
+      toast.error('Makbuzu olan kart silinemez (iptal edilmiş makbuzlar dahil). Mükerrer kartsa “Birleştir” ile asıl karta taşıyın; iptal edilmiş deneme makbuzunu yönetici “Kalıcı sil” ile silebilir.')
       return
     }
     const ok = await confirmDialog({ title: `"${card.full_name}" silinsin mi?`, text: 'Bu bağışçının hiç bağışı bulunmuyor. Kayıt, notları ve onay kayıtlarıyla birlikte kalıcı olarak silinecek.', danger: true })
@@ -118,7 +118,25 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
     }
   }
 
+  // Deletes a cancelled receipt for good; the server allows organisation admins only.
+  const purge = async (d: DonorDonation) => {
+    const ok = await confirmDialog({
+      title: 'Makbuz kalıcı olarak silinsin mi?',
+      text: `#${d.receipt_number} · ${formatMoney(d.amount_cents, d.currency)} makbuzu geri getirilemez. Çok kalemli makbuzun tüm kalemleri silinir. Numarası bir daha kullanılmaz; kimin sildiği kayıtlarda kalır.`,
+      danger: true, confirmLabel: 'Kalıcı sil',
+    })
+    if (!ok) return
+    try {
+      await adminSend('post', `/donations/${d.id}/purge`)
+      toast.ok('Makbuz kalıcı olarak silindi')
+      load()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Makbuz silinemedi'))
+    }
+  }
+
   const canCancel = can(access, 'receipts.cancel')
+  const canPurge = !!access && (access.me.is_platform_admin || access.me.role === 'stk_admin')
   const avg = card.total_donations > 0 ? Math.round(card.total_donated_cents / card.total_donations) : 0
   const tabBtn = (active: boolean) => `-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-[13.5px] font-semibold ${active ? 'border-primary-600 text-primary-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`
   const th = 'whitespace-nowrap px-3 py-2 text-left text-[12px] font-bold text-gray-500'
@@ -292,7 +310,7 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
                         <td className={td}>
                           <div className="font-medium text-gray-900">{d.campaign_title || 'Genel Bağış'}</div>
                           <div className="text-[11px] text-gray-400">{d.payment_method_label}{d.on_behalf_of ? ` · Adına: ${d.on_behalf_of}` : ''}{d.intent ? ` · Niyet: ${d.intent}` : ''}</div>
-                          {canCancel && (d.editable || d.movable || d.removable) && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                          {canCancel && (d.editable || d.movable || d.removable || (canPurge && d.purgeable)) && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                             {d.editable && (
                               <button type="button" onClick={() => setEditingReceipt(d)}
                                 className="text-left text-[12px] font-bold text-amber-700 hover:underline">Düzenle</button>
@@ -306,6 +324,10 @@ export function DonorCardView({ donorId, staff, options, perms, canIssue }: {
                                 className="text-left text-[12px] font-bold text-rose-600 hover:underline">
                                 {d.bank_matched ? 'Makbuz ve Eşleştirme Sil' : 'Makbuzu Sil'}
                               </button>
+                            )}
+                            {canPurge && d.purgeable && (
+                              <button type="button" onClick={() => purge(d)}
+                                className="text-left text-[12px] font-bold text-rose-600 hover:underline">Kalıcı sil</button>
                             )}
                           </div>}
                         </td>

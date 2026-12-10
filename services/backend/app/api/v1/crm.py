@@ -529,6 +529,7 @@ ACTION_LABELS = {
     "bagisci_sms": "SMS gönderildi",
     "makbuz_iptal": "Makbuz iptal edildi",
     "makbuz_eslesme_sil": "Makbuz ve eşleştirme silindi",
+    "makbuz_kalici_sil": "İptal edilmiş makbuz kalıcı silindi",
     "makbuz_tasi": "Makbuz başka karta taşındı",
     "makbuz_tasindi": "Makbuz bu karta taşındı",
 }
@@ -981,6 +982,10 @@ async def send_donor_sms(request: Request, donor_id: UUID, payload: DonorSms, db
 
 # --- Donations --------------------------------------------------------------
 
+def _purgeable(d: Donation) -> bool:
+    return d.status == DonationStatus.CANCELLED and is_staff_receipt(d) and d.payment_order_item_id is None
+
+
 def _donation_row(d: Donation, names: dict) -> dict:
     return {
         "id": str(d.id),
@@ -1003,6 +1008,8 @@ def _donation_row(d: Donation, names: dict) -> dict:
         "online": not is_staff_receipt(d),
         "removable": d.status == DonationStatus.CONFIRMED or (
             is_staff_receipt(d) and d.status == DonationStatus.PENDING),
+        # POST /donations/{id}/purge (organisation admin only): a cancelled staff receipt may be deleted for good.
+        "purgeable": _purgeable(d),
         "movable": is_staff_receipt(d) or d.status == DonationStatus.CONFIRMED,
         "bank_matched": bool((d.payment_details or {}).get("bank_transaction_id")),
         # POST /donations/{id}/edit: campaign always, amount only on receipts no bank/card payment stands behind.
@@ -1908,6 +1915,70 @@ async def remove_receipt(request: Request, donation_id: UUID, payload: CancelIn,
 
             logging.getLogger(__name__).warning("Receipt cancel notification failed for %s: %s", donation_id, exc)
     return result
+
+
+@router.post("/donations/{donation_id}/purge")
+async def purge_receipt(request: Request, donation_id: UUID, db: AsyncSession = Depends(get_db),
+                        current_user: User = Depends(get_current_user)):
+    """"Kalıcı sil": iptal edilmiş, elle girilmiş makbuzu geri dönüşsüz siler; numarası bir daha verilmez."""
+    from sqlalchemy import delete as sql_delete
+
+    from app.models.automation import BankTransaction
+    from app.models.kurban import KurbanShare
+    from app.models.membership import MemberDue
+    from app.models.organization import Organization
+    from app.models.orphan import OrphanSponsorship
+    from app.models.receipt_book import ReceiptBook
+    from app.models.sponsorship import PledgeInstallment, WellShare
+    from app.models.user import UserRole
+    from app.services.receipt_books import advance, voided_numbers
+    from app.services.receipt_seq import next_receipt_seq
+
+    org_id = _org_id(request)
+    if current_user.role not in (UserRole.STK_ADMIN, UserRole.PLATFORM_ADMIN) or current_user.staff_role_id:
+        raise HTTPException(status_code=403, detail="Makbuzu yalnız kurum yöneticisi kalıcı silebilir")
+    donation = await _staff_receipt(db, org_id, donation_id, current_user)
+    lines = await _receipt_lines(db, org_id, donation)
+    if not all(_purgeable(line) for line in lines):
+        raise HTTPException(status_code=409, detail="Yalnız iptal edilmiş ve elle girilmiş makbuz kalıcı silinebilir")
+    ids = [line.id for line in lines]
+    for model, what in ((BankTransaction, "banka hareketine"), (KurbanShare, "kurban hissesine"),
+                        (WellShare, "su kuyusu hissesine"), (OrphanSponsorship, "yetim sponsorluğuna"),
+                        (PledgeInstallment, "taahhüt taksitine"), (MemberDue, "üye aidatına")):
+        if (await db.execute(select(model.id).where(model.donation_id.in_(ids)).limit(1))).first():
+            raise HTTPException(status_code=409, detail=f"Makbuz bir {what} bağlı; kalıcı silinemez")
+
+    # Numbers are never issued twice: the next "Makbuz No" is kept, a paper sheet is marked as void.
+    upcoming = await next_receipt_seq(db, org_id)
+    if any(line.receipt_seq == upcoming - 1 for line in lines):
+        org = (await db.execute(select(Organization).where(Organization.id == org_id).with_for_update()
+                                .execution_options(populate_existing=True))).scalar_one()
+        org.settings = {**(org.settings or {}), "receipt_seq_start": upcoming}
+    for line in lines:
+        if not (line.receipt_book_id and line.official_receipt_no):
+            continue
+        book = (await db.execute(select(ReceiptBook).where(ReceiptBook.id == line.receipt_book_id).with_for_update()
+                                 .execution_options(populate_existing=True))).scalar_one_or_none()
+        number = line.official_receipt_no.removeprefix(f"{book.series}-") if book else ""
+        if number.isdigit() and int(number) not in voided_numbers(book):
+            book.voided = [*(book.voided or []), {
+                "no": int(number), "reason": "Makbuz kalıcı silindi", "by": str(current_user.id),
+                "at": datetime.now(timezone.utc).isoformat()}]
+            advance(book)
+    for line in lines:
+        _audit(db, org_id, current_user, "makbuz_kalici_sil", {
+            "donation_id": str(line.id), "donor_id": str(line.donor_id),
+            "donor_name": line.donor.full_name if line.donor else None, "receipt_number": line.receipt_number,
+            "official_receipt_no": line.official_receipt_no, "receipt_seq": line.receipt_seq,
+            "amount_cents": line.amount_cents, "currency": line.currency, "campaign_id": str(line.campaign_id),
+            "campaign": line.campaign.title if line.campaign else None, "source": line.payment_provider,
+            "paid_at": line.paid_at.isoformat() if line.paid_at else None,
+            "cancel_reason": (line.payment_details or {}).get("cancel_reason"),
+        })
+    await db.flush()
+    await db.execute(sql_delete(Donation).where(Donation.id.in_(ids)))
+    await db.commit()
+    return {"deleted": len(ids)}
 
 
 class MoveReceiptIn(BaseModel):

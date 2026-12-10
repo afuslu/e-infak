@@ -634,3 +634,76 @@ async def test_only_old_failed_payments_go_with_the_donor_card(db_session):
     assert left == {fresh, pending, cancelled}
     for model in (PaymentAttempt, PaymentOrderItem):
         assert (await db_session.execute(select(func.count(model.id)).where(model.order_id == old_order))).scalar_one() == 0
+
+
+async def test_cancelled_staff_receipt_is_purged_by_admin_only_and_its_numbers_stay_used(db_session):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+    from app.models.automation import BankTransaction
+    from app.models.receipt_book import ReceiptBook
+    from app.services.receipt_seq import next_receipt_seq
+
+    org, admin, campaign = await _setup(db_session)
+    donor = Donor(organization_id=org.id, first_name="Ali", last_name="Kart")
+    clerk = User(organization_id=org.id, email=f"{uuid.uuid4().hex}@example.com", hashed_password="x",
+                 first_name="Crm", last_name="Memur", role=UserRole.MUHASEBE)
+    book = ReceiptBook(organization_id=org.id, series="A", start_no=1, end_no=50, next_no=1)
+    db_session.add_all([donor, clerk, book])
+    await db_session.flush()
+
+    def receipt(**over):
+        values = {"status": DonationStatus.CANCELLED, "payment_provider": "manual", **over}
+        return Donation(organization_id=org.id, campaign_id=campaign.id, donor_id=donor.id,
+                        receipt_number=f"R-{uuid.uuid4().hex[:10]}", amount_cents=100_000, currency="TRY",
+                        payment_method=PaymentMethod.CASH, **values)
+
+    target = receipt(receipt_seq=41, receipt_book_id=book.id, official_receipt_no="A-7", payment_details={"cancel_reason": "deneme"})
+    confirmed = receipt(status=DonationStatus.CONFIRMED)
+    online = receipt(payment_provider="ziraatpay")
+    bank = receipt(payment_provider="bank:ziraat")
+    group = uuid.uuid4().hex
+    half_a = receipt(payment_details={"receipt_group": group})
+    half_b = receipt(payment_details={"receipt_group": group}, status=DonationStatus.CONFIRMED)
+    db_session.add_all([target, confirmed, online, bank, half_a, half_b])
+    await db_session.flush()
+    db_session.add(BankTransaction(organization_id=org.id, external_id=uuid.uuid4().hex, amount_cents=100_000,
+                                   booked_at=datetime.now(timezone.utc), donation_id=bank.id))
+    await db_session.commit()
+    target_id, donor_id = target.id, donor.id
+
+    with pytest.raises(HTTPException) as denied:
+        await crm.purge_receipt(_request(org, "POST"), target_id, db_session, clerk)
+    assert denied.value.status_code == 403
+    for kept in (confirmed, online, bank, half_a):
+        with pytest.raises(HTTPException) as refused:
+            await crm.purge_receipt(_request(org, "POST"), kept.id, db_session, admin)
+        assert refused.value.status_code == 409
+
+    other_org, other_admin, _ = await _setup(db_session)
+    with pytest.raises(HTTPException) as foreign:
+        await crm.purge_receipt(_request(other_org, "POST"), target_id, db_session, other_admin)
+    assert foreign.value.status_code == 404
+
+    assert await crm.purge_receipt(_request(org, "POST"), target_id, db_session, admin) == {"deleted": 1}
+    assert (await db_session.execute(select(Donation.id).where(Donation.id == target_id))).first() is None
+    assert await next_receipt_seq(db_session, org.id) == 42
+    await db_session.refresh(book)
+    assert [v["no"] for v in book.voided] == [7]
+    log = (await db_session.execute(select(AuditLog).where(
+        AuditLog.organization_id == org.id, AuditLog.action == "makbuz_kalici_sil"))).scalar_one()
+    assert log.user_id == admin.id and log.details["donor_id"] == str(donor_id) and log.details["amount_cents"] == 100_000
+
+
+async def test_donor_card_can_be_deleted_after_its_cancelled_receipt_is_purged(db_session):
+    org, admin, campaign = await _setup(db_session)
+    donor = Donor(organization_id=org.id, first_name="Ali", last_name="Kart")
+    db_session.add(donor)
+    await db_session.flush()
+    receipt = Donation(organization_id=org.id, campaign_id=campaign.id, donor_id=donor.id, receipt_number=f"R-{uuid.uuid4().hex[:10]}",
+                       amount_cents=100_000, currency="TRY", payment_method=PaymentMethod.CASH,
+                       status=DonationStatus.CANCELLED, payment_provider="stkpro")
+    db_session.add(receipt)
+    await db_session.commit()
+    await crm.purge_receipt(_request(org, "POST"), receipt.id, db_session, admin)
+    assert await crm.delete_donor(_request(org, "DELETE"), donor.id, db_session, admin) == {"deleted": True}
