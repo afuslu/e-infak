@@ -67,7 +67,10 @@ ORNEK_ADRESLER = [
     "Beyazıt Mahallesi, Mektep Caddesi No:31, İstanbul",
 ]
 
-HICRET_RE = re.compile(r"h[iİıI]cret", re.IGNORECASE)
+HICRET_RE = re.compile(
+    r"h[iİıI]cret\s*derne[gğ][iİıI]|h[iİıI]cretderneg[iİıI]|h[iİıI]cret|hakder|karde[sş]l[iİıI]k\s*pay[iİıI]|kardesl[iİıI]kpay[iİıI]",
+    re.IGNORECASE,
+)
 PHONE_RE = re.compile(r"(?<!\d)(?:\+?90[\s.-]?)?0?5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)")
 IBAN_RE = re.compile(r"\bTR\s?\d{2}(?:[\s-]?\d{4}){5}[\s-]?\d{2}\b", re.IGNORECASE)
 TCKN_RE = re.compile(r"(?<!\d)([1-9]\d{10})(?!\d)")
@@ -236,43 +239,85 @@ async def run_anonymization(args: argparse.Namespace) -> None:
             # 2. Kurum (organizations) anonimleştirme + demo subdomain atama
             primary_org_id = None
             if "organizations" in existing_tables:
-                orgs = (
-                    await conn.execute(
-                        text("SELECT id, name, settings FROM organizations ORDER BY is_active DESC, created_at ASC")
+                # En zengin veriye sahip (en çok bağış / kampanya) aktif kurumu 1. sıraya al
+                order_sql = (
+                    "SELECT o.id, o.name, o.settings, o.site FROM organizations o "
+                    "ORDER BY o.is_active DESC, "
+                    "(SELECT COUNT(*) FROM donations d WHERE d.organization_id = o.id) DESC, "
+                    "(SELECT COUNT(*) FROM campaigns c WHERE c.organization_id = o.id) DESC, "
+                    "o.created_at ASC"
+                )
+                orgs = (await conn.execute(text(order_sql))).fetchall()
+                # UNIQUE slug / subdomain / primary_domain çakışmalarını önle
+                await conn.execute(
+                    text(
+                        "UPDATE organizations SET "
+                        "slug = '__tmp_' || id::text, "
+                        "subdomain = NULL, "
+                        "primary_domain = '__tmp_' || id::text || '.invalid'"
                     )
-                ).fetchall()
-                for idx, (org_id, _name, org_settings) in enumerate(orgs, start=1):
+                )
+                for idx, (org_id, _name, org_settings, org_site) in enumerate(orgs, start=1):
                     new_settings = scrub_json_obj(org_settings or {}, kurum_adi, domain)
                     if not isinstance(new_settings, dict):
                         new_settings = {}
                     new_settings["payment_provider"] = "demo"
+                    new_site = scrub_json_obj(org_site or {}, kurum_adi, domain)
+                    if not isinstance(new_site, dict):
+                        new_site = {}
                     if idx == 1:
                         primary_org_id = org_id
                         await conn.execute(
                             text(
-                                "UPDATE organizations SET name = :name, slug = :slug, subdomain = :sub, "
-                                "is_active = true, settings = CAST(:settings AS jsonb) WHERE id = :id"
+                                "UPDATE organizations SET "
+                                "name = :name, legal_name = :legal_name, slug = :slug, subdomain = :sub, "
+                                "primary_domain = :pdom, custom_domains = '[]'::jsonb, "
+                                "email = :email, phone = :phone, address = :addr, city = 'İstanbul', "
+                                "tax_number = '1234567890', bank_name = 'Demo Katılım Bankası', "
+                                "iban = :iban, account_holder = :legal_name, "
+                                "payment_secret_ref = NULL, platform_notes = NULL, "
+                                "is_active = true, settings = CAST(:settings AS jsonb), "
+                                "site = CAST(:site AS jsonb) WHERE id = :id"
                             ),
                             {
                                 "id": org_id,
                                 "name": kurum_adi,
+                                "legal_name": kurum_adi,
                                 "slug": "anadolu-ilim",
                                 "sub": args.subdomain,
+                                "pdom": f"{args.subdomain}.e-infak.org",
+                                "email": f"iletisim@{domain}",
+                                "phone": "0212 000 00 00",
+                                "addr": ORNEK_ADRESLER[0],
+                                "iban": _fake_iban("primary-org"),
                                 "settings": json.dumps(new_settings, ensure_ascii=False),
+                                "site": json.dumps(new_site, ensure_ascii=False),
                             },
                         )
                     else:
                         await conn.execute(
                             text(
-                                "UPDATE organizations SET name = :name, slug = :slug, subdomain = :sub, "
-                                "is_active = false, settings = CAST(:settings AS jsonb) WHERE id = :id"
+                                "UPDATE organizations SET "
+                                "name = :name, legal_name = :name, slug = :slug, subdomain = :sub, "
+                                "primary_domain = :pdom, custom_domains = '[]'::jsonb, "
+                                "email = :email, phone = '0212 000 00 00', address = :addr, city = 'İstanbul', "
+                                "tax_number = '1234567890', bank_name = 'Demo Katılım Bankası', "
+                                "iban = :iban, account_holder = :name, "
+                                "payment_secret_ref = NULL, platform_notes = NULL, "
+                                "is_active = false, settings = CAST(:settings AS jsonb), "
+                                "site = CAST(:site AS jsonb) WHERE id = :id"
                             ),
                             {
                                 "id": org_id,
                                 "name": f"{kurum_adi} ({idx})",
                                 "slug": f"demo-kurum-{idx}",
                                 "sub": f"demo-{idx}",
+                                "pdom": f"demo-{idx}.e-infak.org",
+                                "email": f"iletisim{idx}@{domain}",
+                                "addr": ORNEK_ADRESLER[idx % len(ORNEK_ADRESLER)],
+                                "iban": _fake_iban(f"org-{idx}"),
                                 "settings": json.dumps(new_settings, ensure_ascii=False),
+                                "site": json.dumps(new_site, ensure_ascii=False),
                             },
                         )
             print("  [2/6] Kurum bilgileri anonimleştirildi ve demo.e-infak.org subdomain'i bağlandı.", flush=True)
@@ -337,7 +382,7 @@ async def run_anonymization(args: argparse.Namespace) -> None:
                             text(
                                 "INSERT INTO users (id, organization_id, email, hashed_password, first_name, last_name, "
                                 "phone, role, is_active, is_verified, must_change_password, totp_enabled) "
-                                "VALUES (:id, :org, :email, :pw, :fn, :ln, :ph, :role, true, true, false, false)"
+                                "VALUES (:id, :org, :email, :pw, :fn, :ln, :ph, CAST(:role AS userrole), true, true, false, false)"
                             ),
                             {
                                 "id": new_id,
