@@ -39,8 +39,8 @@ chmod +x "${DEMO_DIR}/demo-sifirla.sh"
 if [[ "${DO_BUILD}" -eq 1 ]]; then
     DEMO_TAG="demo-$(date +%Y%m%d%H%M%S)"
     echo "[0/6] İzole e-infak demo Docker imajları derleniyor (${DEMO_TAG})..."
-    docker build --cpus=2 -m 4g -f "${SCRIPT_DIR}/backend.Dockerfile" -t "einfak-backend:${DEMO_TAG}" "${REPO_ROOT}"
-    docker build --cpus=2 -m 4g -f "${SCRIPT_DIR}/web.Dockerfile" -t "einfak-web:${DEMO_TAG}" "${REPO_ROOT}"
+    docker build -f "${SCRIPT_DIR}/backend.Dockerfile" -t "einfak-backend:${DEMO_TAG}" "${REPO_ROOT}/services/backend"
+    docker build -f "${SCRIPT_DIR}/web.Dockerfile" -t "einfak-web:${DEMO_TAG}" "${REPO_ROOT}"
 fi
 
 if [[ -z "${DEMO_TAG:-}" ]]; then
