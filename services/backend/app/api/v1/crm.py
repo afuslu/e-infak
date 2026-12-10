@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -698,8 +698,8 @@ async def delete_donor(request: Request, donor_id: UUID, db: AsyncSession = Depe
     ensure_capability(current_user, "donors.delete", "Bağışçı silme yetkiniz yok")
     if donor.assigned_user_id != current_user.id:
         ensure_capability(current_user, "donors.update_all", "Yalnız temsilcisi olduğunuz bağışçıları silebilirsiniz")
-    for model, what in _donor_delete_blockers():
-        if (await db.execute(select(model.id).where(model.donor_id == donor.id).limit(1))).first():
+    for model, what, counts in _donor_delete_blockers():
+        if (await db.execute(select(model.id).where(model.donor_id == donor.id, *counts).limit(1))).first():
             raise HTTPException(status_code=409, detail=f"Bu bağışçının {what} var; kart silinemez. "
                                                         "Mükerrer kartsa “Birleştir” ile asıl karta taşıyın")
     _audit(db, org_id, current_user, "bagisci_sil", {"donor_id": str(donor.id), "full_name": donor.full_name})
@@ -709,8 +709,32 @@ async def delete_donor(request: Request, donor_id: UUID, db: AsyncSession = Depe
     return {"deleted": True}
 
 
+# A bank may still confirm a payment that looked failed; only older attempts may go with the card.
+DEAD_ORDER_AGE = timedelta(days=7)
+
+
+def _dead_order():
+    """A failed online payment that never became money: it may be deleted together with its donor."""
+    from app.models.automation import BankTransaction, PaymentRefund
+    from app.models.payment import PaymentOrder, PaymentOrderItem, PaymentOrderStatus
+    from app.models.subscription import Subscription
+
+    return and_(
+        PaymentOrder.status.in_([PaymentOrderStatus.FAILED, PaymentOrderStatus.CANCELLED]),
+        func.coalesce(PaymentOrder.updated_at, PaymentOrder.created_at) < datetime.now(timezone.utc) - DEAD_ORDER_AGE,
+        ~select(Donation.id).join(PaymentOrderItem, PaymentOrderItem.id == Donation.payment_order_item_id)
+        .where(PaymentOrderItem.order_id == PaymentOrder.id).exists(),
+        ~select(BankTransaction.id).where(BankTransaction.payment_order_id == PaymentOrder.id).exists(),
+        ~select(PaymentRefund.id).where(PaymentRefund.payment_order_id == PaymentOrder.id).exists(),
+        ~select(Subscription.id).where(Subscription.source_order_id == PaymentOrder.id).exists(),
+    )
+
+
 def _donor_delete_blockers() -> list:
-    """Records that keep a donor card: money, membership or a commitment. Their rows must stay."""
+    """Records that keep a donor card: money, membership or a commitment. Their rows must stay.
+
+    Each entry: model, how to call it, extra conditions a row must meet to count.
+    """
     from app.models.kurban import KurbanShare
     from app.models.membership import Member
     from app.models.payment import PaymentOrder
@@ -720,21 +744,31 @@ def _donor_delete_blockers() -> list:
     from app.models.water_well import WaterWell
 
     return [
-        (Donation, "makbuz kaydı (iptal edilmiş olanlar dahil)"), (Member, "üyelik kaydı"),
-        (PaymentOrder, "online ödeme denemesi"), (Subscription, "düzenli bağış talimatı"), (Pledge, "taahhüt kaydı"),
-        (KurbanShare, "kurban hissesi"), (WellShare, "su kuyusu hissesi"), (WaterWell, "su kuyusu kaydı"),
-        (StudentSponsorship, "öğrenci sponsorluğu"),
+        (Donation, "makbuz kaydı", (Donation.status != DonationStatus.CANCELLED,)),
+        (Donation, "iptal edilmiş makbuz kaydı", (Donation.status == DonationStatus.CANCELLED,)), (Member, "üyelik kaydı", ()),
+        (PaymentOrder, "online ödeme denemesi", (not_(_dead_order()),)),
+        (Subscription, "düzenli bağış talimatı", ()), (Pledge, "taahhüt kaydı", ()),
+        (KurbanShare, "kurban hissesi", ()), (WellShare, "su kuyusu hissesi", ()), (WaterWell, "su kuyusu kaydı", ()),
+        (StudentSponsorship, "öğrenci sponsorluğu", ()),
     ]
 
 
 async def _purge_donor_rows(db: AsyncSession, donor_ids: list) -> None:
-    """The card's own notes and consent records go with it (KVKK erasure); other links are cleared by the database."""
+    """The card's own notes, consents and failed payment attempts go with it (KVKK erasure); the database clears other links."""
     from sqlalchemy import delete as sql_delete
 
     from app.models.automation import ConsentRecord
+    from app.models.payment import PaymentAttempt, PaymentOrder, PaymentOrderItem
 
     for model in (DonorNote, ConsentRecord):
         await db.execute(sql_delete(model).where(model.donor_id.in_(donor_ids)))
+    # Locked, so a late bank answer cannot turn one into a payment while it is being deleted.
+    order_ids = (await db.execute(select(PaymentOrder.id).where(
+        PaymentOrder.donor_id.in_(donor_ids), _dead_order()).with_for_update())).scalars().all()
+    if order_ids:
+        for model in (PaymentAttempt, PaymentOrderItem):
+            await db.execute(sql_delete(model).where(model.order_id.in_(order_ids)))
+        await db.execute(sql_delete(PaymentOrder).where(PaymentOrder.id.in_(order_ids)))
 
 
 class DonorBulkUpdate(BaseModel):
@@ -854,8 +888,19 @@ async def bulk_donors(request: Request, payload: DonorBulkIn, db: AsyncSession =
         ensure_capability(current_user, "donors.delete", "Bağışçı silme yetkiniz yok")
         if not has_capability(current_user, "donors.update_all"):
             conditions.append(Donor.assigned_user_id == current_user.id)
-        kept = [~select(model.id).where(model.donor_id == Donor.id).exists() for model, _ in _donor_delete_blockers()]
-        ids = (await db.execute(select(Donor.id).where(*conditions, *kept))).scalars().all()
+        blocked = [(what, select(model.id).where(model.donor_id == Donor.id, *counts).exists())
+                   for model, what, counts in _donor_delete_blockers()]
+        ids = (await db.execute(select(Donor.id).where(*conditions, *(~has for _, has in blocked)))).scalars().all()
+        reasons = []
+        if len(ids) < count:
+            # Why the rest stays; a card may be held by more than one kind of record.
+            allowed = (await db.execute(select(func.count(Donor.id)).where(*conditions))).scalar_one()
+            if allowed < count:
+                reasons.append({"label": "temsilcisi olmadığınız bağışçı", "count": count - allowed})
+            for what, has in blocked:
+                held = (await db.execute(select(func.count(Donor.id)).where(*conditions, has))).scalar_one()
+                if held:
+                    reasons.append({"label": what, "count": held})
         if ids:
             from sqlalchemy import delete as sql_delete
 
@@ -863,7 +908,7 @@ async def bulk_donors(request: Request, payload: DonorBulkIn, db: AsyncSession =
             await db.execute(sql_delete(Donor).where(Donor.id.in_(ids)))
         _audit(db, org_id, current_user, "bagisci_toplu_sil", {"deleted": len(ids), "selected": count})
         await db.commit()
-        return {"selected": count, "deleted": len(ids), "skipped": count - len(ids)}
+        return {"selected": count, "deleted": len(ids), "skipped": count - len(ids), "reasons": reasons}
 
     # update
     ensure_capability(current_user, "donors.update", "Bağışçı güncelleme yetkiniz yok")

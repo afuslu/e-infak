@@ -116,13 +116,19 @@ function DonorsPage() {
   const runDelete = async () => {
     const ok = await confirmDialog({
       title: `${picked.toLocaleString('tr-TR')} bağışçı silinsin mi?`,
-      text: 'Bağışı veya üyeliği olan kayıtlar silinmez, atlanır. Silinen kayıtlar geri alınamaz.',
+      text: 'Makbuzu (iptal edilmiş olsa da), üyeliği veya başka bir bağış kaydı olan kartlar silinmez. Silinen kayıtlar geri alınamaz.',
       danger: true, confirmLabel: 'Sil',
     })
     if (!ok) return
     try {
-      const r = await adminSend<{ deleted: number; skipped: number }>('post', '/donors/bulk', { action: 'delete', ...target() })
-      toast.ok(`${r.data.deleted} kayıt silindi${r.data.skipped ? `, ${r.data.skipped} kayıt bağışı olduğu için atlandı` : ''}.`)
+      const r = await adminSend<{ deleted: number; skipped: number; reasons?: { label: string; count: number }[] }>('post', '/donors/bulk', { action: 'delete', ...target() })
+      const { deleted, skipped, reasons = [] } = r.data
+      if (skipped) {
+        const why = reasons.map((x) => (picked > 1 ? `${x.label} (${x.count} kart)` : x.label)).join(', ')
+        toast.error(`${deleted ? `${deleted} kayıt silindi, ${skipped} kayıt silinemedi` : 'Silinemedi'}.${why ? ` Sebep: ${why}.` : ''}${reasons.length ? ' Mükerrer kartsa kartı açıp “Birleştir”i kullanın.' : ''}`)
+      } else {
+        toast.ok(`${deleted} kayıt silindi.`)
+      }
       setSelection(EMPTY_SELECTION)
       load()
     } catch (err) {

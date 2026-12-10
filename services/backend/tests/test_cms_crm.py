@@ -352,7 +352,8 @@ async def test_donor_column_filters_and_bulk_actions(db_session):
     assert exported["rows"] == [["25739", "Ali Veli", 9600.0, "Erp"]]
 
     deleted = await crm.bulk_donors(_request(org, "POST"), crm.DonorBulkIn(action="delete", ids=[a.id, c.id]), db_session, admin)
-    assert deleted == {"selected": 2, "deleted": 1, "skipped": 1}  # the donor with a donation stays
+    assert deleted == {"selected": 2, "deleted": 1, "skipped": 1,  # the donor with a donation stays
+                       "reasons": [{"label": "makbuz kaydı", "count": 1}]}
     assert await listed() == ["Ayşe", "Ali"]
 
 
@@ -583,3 +584,53 @@ async def test_donor_with_notes_is_deleted_and_payment_attempt_keeps_the_card(db
     with pytest.raises(HTTPException) as kept:
         await crm.delete_donor(_request(org, "DELETE"), tried.id, db_session, admin)
     assert kept.value.status_code == 409 and "online ödeme denemesi" in kept.value.detail
+
+
+async def test_only_old_failed_payments_go_with_the_donor_card(db_session):
+    from sqlalchemy import func, select
+
+    from app.models.payment import PaymentAttempt, PaymentOrder, PaymentOrderItem, PaymentOrderStatus
+
+    org, admin = (await _setup(db_session))[:2]
+    campaign = Campaign(organization_id=org.id, title="Su", summary="s", target_cents=1, slug=f"su-{uuid.uuid4().hex[:8]}")
+    db_session.add(campaign)
+    await db_session.flush()
+
+    async def tried(name, status, days, donated=False):
+        donor = Donor(organization_id=org.id, first_name=name, last_name="Kart")
+        db_session.add(donor)
+        await db_session.flush()
+        order = PaymentOrder(organization_id=org.id, donor_id=donor.id, merchant_payment_id=uuid.uuid4().hex,
+                             idempotency_key=uuid.uuid4().hex, payment_method="credit_card", total_cents=10_000,
+                             status=status, created_at=datetime.now(timezone.utc) - timedelta(days=days))
+        db_session.add(order)
+        await db_session.flush()
+        item = PaymentOrderItem(order_id=order.id, campaign_id=campaign.id, unit_amount_cents=10_000, total_amount_cents=10_000)
+        db_session.add_all([item, PaymentAttempt(order_id=order.id)])
+        await db_session.flush()
+        if donated:
+            db_session.add(Donation(organization_id=org.id, campaign_id=campaign.id, donor_id=donor.id,
+                                    receipt_number=f"R-{uuid.uuid4().hex[:8]}", amount_cents=10_000, currency="TRY",
+                                    payment_method=PaymentMethod.CREDIT_CARD, status=DonationStatus.CANCELLED,
+                                    payment_order_item_id=item.id))
+            await db_session.flush()
+        return donor.id, order.id
+
+    old, old_order = await tried("Eski", PaymentOrderStatus.FAILED, 8)
+    single, _ = await tried("Tekli", PaymentOrderStatus.CANCELLED, 8)
+    fresh, _ = await tried("Yeni", PaymentOrderStatus.FAILED, 1)
+    pending, _ = await tried("Bekleyen", PaymentOrderStatus.PENDING, 30)
+    cancelled, _ = await tried("Iptal", PaymentOrderStatus.FAILED, 30, donated=True)
+    await db_session.commit()
+
+    assert await crm.delete_donor(_request(org, "DELETE"), single, db_session, admin) == {"deleted": True}
+    out = await crm.bulk_donors(_request(org, "POST"), crm.DonorBulkIn(
+        action="delete", ids=[old, fresh, pending, cancelled]), db_session, admin)
+    assert out == {"selected": 4, "deleted": 1, "skipped": 3, "reasons": [
+        {"label": "iptal edilmiş makbuz kaydı", "count": 1},
+        {"label": "online ödeme denemesi", "count": 3},
+    ]}
+    left = set((await db_session.execute(select(Donor.id).where(Donor.id.in_([old, single, fresh, pending, cancelled])))).scalars())
+    assert left == {fresh, pending, cancelled}
+    for model in (PaymentAttempt, PaymentOrderItem):
+        assert (await db_session.execute(select(func.count(model.id)).where(model.order_id == old_order))).scalar_one() == 0
