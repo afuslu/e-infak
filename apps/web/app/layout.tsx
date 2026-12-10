@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import './globals.css'
 import { Providers } from './providers'
+import { DemoBar } from '../components/DemoBar'
 import { DonationCart } from '../components/DonationCart'
 import { SiteWidgets } from '../components/site/SiteWidgets'
 import { VersionWatcher } from '../components/VersionWatcher'
@@ -81,6 +82,7 @@ export default async function RootLayout({
     <html lang={locale} dir={isRtl(locale) ? 'rtl' : 'ltr'} className={fontVariables}>
       <body className="font-sans" style={brandStyle}>
         <Providers>
+          <DemoBar />
           {children}
           {showCart && <DonationCart cartStyle={site?.design?.cart_style} />}
           {site && <SiteWidgets />}

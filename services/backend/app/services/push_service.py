@@ -23,6 +23,9 @@ async def _post(messages: list[dict], errors: Optional[list[str]] = None) -> tup
 
     Every other rejection is logged and its code appended to `errors`: a refused push is not a missing device.
     """
+    from app.core.config import settings
+    if settings.DEMO_MODE:
+        return 0, []
     dead: list[str] = []
     errors = [] if errors is None else errors
     try:

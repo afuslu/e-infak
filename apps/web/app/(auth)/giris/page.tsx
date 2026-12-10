@@ -40,6 +40,20 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true)
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const [brand, setBrand] = useState<SiteBrand | null>(null)
+  const [demoInfo, setDemoInfo] = useState<{
+    demo_mode: boolean
+    kurum_adi?: string
+    reset_saati?: string
+    accounts?: Array<{
+      key: string
+      role_label: string
+      description: string
+      full_name: string
+      email: string
+      password: string
+    }>
+  } | null>(null)
+  const [demoBusyKey, setDemoBusyKey] = useState<string | null>(null)
 
   const {
     register,
@@ -76,10 +90,35 @@ export default function LoginPage() {
       .catch(() => {
         // Fallback to default E-İnfak branding
       })
+    axios
+      .get(`${adminApiBase()}/api/v1/public/demo-info`)
+      .then((res) => {
+        if (active && res.data?.demo_mode) setDemoInfo(res.data)
+      })
+      .catch(() => {
+        // Ignore outside demo mode
+      })
     return () => {
       active = false
     }
   }, [])
+
+  const handleDemoLogin = async (account: { key: string; email: string; password: string }) => {
+    if (login.isPending || demoBusyKey) return
+    setErrorMsg('')
+    setPlatformHint(false)
+    setDemoBusyKey(account.key)
+    setValue('email', account.email)
+    setValue('password', account.password)
+    try {
+      await login.mutateAsync({ email: account.email, password: account.password })
+      router.push('/admin')
+    } catch (err) {
+      setErrorMsg(authErrorText(err, 'Demo girişi yapılamadı, tekrar deneyin.'))
+    } finally {
+      setDemoBusyKey(null)
+    }
+  }
 
   const toggleTheme = () => {
     setTheme((prev) => {
@@ -358,6 +397,39 @@ export default function LoginPage() {
                 {login.isPending ? 'Giriş yapılıyor…' : 'Giriş Yap'}
               </button>
             </form>
+
+            {demoInfo?.demo_mode && demoInfo.accounts && demoInfo.accounts.length > 0 && (
+              <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                    <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                    Tek Tıkla Demo Girişi
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-800/80">
+                    {demoInfo.kurum_adi || 'Anadolu İlim ve Kültür Vakfı'}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {demoInfo.accounts.map((acc) => (
+                    <button
+                      key={acc.key}
+                      type="button"
+                      disabled={login.isPending || demoBusyKey !== null}
+                      onClick={() => handleDemoLogin(acc)}
+                      className="w-full cursor-pointer rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-left transition hover:border-emerald-400 hover:bg-emerald-50/50 disabled:opacity-60"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-gray-900">{acc.role_label}</span>
+                        <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                          {demoBusyKey === acc.key ? 'Giriliyor…' : 'Giriş Yap'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-gray-600">{acc.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="mt-6 flex items-center justify-between border-t border-pt-line pt-5 text-xs text-pt-faint">
               <Link href="/" className="inline-flex items-center gap-1.5 font-semibold text-pt-muted transition-colors hover:text-pt-brand">

@@ -1,9 +1,10 @@
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.middleware.tenant import TenantMiddleware
-from app.api.v1 import campaigns, auth, donations, kurban, kurban_links, orphans, donor_portal, parent_portal, finance, admin_features, public_forms, checkout, reconciliation, bank_sync, staff, reports, cms, crm, sponsorship, field_ops, site, provider_accounts, platform, site_builder, media, poverty, receipt_books, data_export, data_tools, membership, accounting, inventory, sms, security, public_api, mobile, reminders, whatsapp, call_center, sms_donations, videos, campaign_tabs, mailing, site_forms, mobile_app
+from app.api.v1 import campaigns, auth, donations, kurban, kurban_links, orphans, donor_portal, parent_portal, finance, admin_features, public_forms, checkout, reconciliation, bank_sync, staff, reports, cms, crm, sponsorship, field_ops, site, provider_accounts, platform, site_builder, media, poverty, receipt_books, data_export, data_tools, membership, accounting, inventory, sms, security, public_api, mobile, reminders, whatsapp, call_center, sms_donations, videos, campaign_tabs, mailing, site_forms, mobile_app, demo
 from app.core.db import AsyncSessionLocal
 from app.core.security import decode_token
 from app.models.audit_log import AuditLog
@@ -37,8 +38,32 @@ app.add_middleware(
 )
 
 
+_DEMO_BLOCKED_PATH_PARTS = (
+    "/auth/password",
+    "/auth/change-password",
+    "/auth/set-password",
+    "/password-reset",
+    "/provider-accounts",
+    "/ip-rules",
+    "/security/",
+    "/domains",
+)
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
+    if settings.DEMO_MODE and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        path_lower = (request.url.path or "").lower()
+        if any(part in path_lower for part in _DEMO_BLOCKED_PATH_PARTS):
+            return JSONResponse(
+                {
+                    "detail": (
+                        "Tanıtım (demo) ortamında şifre, ödeme/entegrasyon hesabı, alan adı ve "
+                        "güvenlik kuralı değişiklikleri diğer ziyaretçileri korumak için kapalıdır."
+                    )
+                },
+                status_code=403,
+            )
     response = await call_next(request)
     if (
         request.method in {"POST", "PUT", "PATCH", "DELETE"}
@@ -85,6 +110,7 @@ async def security_headers(request, call_next):
     return response
 
 # Include routers
+app.include_router(demo.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(campaigns.router, prefix="/api/v1")
 app.include_router(donations.router, prefix="/api/v1")

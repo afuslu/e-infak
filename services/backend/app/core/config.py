@@ -100,8 +100,28 @@ class Settings(BaseSettings):
     # Monitoring
     SENTRY_DSN: str = ""
 
+    # Demo Mode (only enabled on isolated demo.e-infak.org environment)
+    DEMO_MODE: bool = False
+    DEMO_KURUM_ADI: str = "Anadolu İlim ve Kültür Vakfı"
+    DEMO_DEFAULT_PASSWORD: str = "Demo2026!"
+    DEMO_RESET_SAATI: str = "04:00"
+
     @model_validator(mode="after")
     def validate_production_gate(self):
+        if self.DEMO_MODE:
+            # Demo ortamından gerçek Sanal POS, SMS, e-posta veya Reyloo'ya
+            # tek bir istek gitmesini kesin olarak engelle.
+            self.PAYMENTS_LIVE_ENABLED = False
+            self.SENDGRID_API_KEY = ""
+            self.NETGSM_USERNAME = ""
+            self.NETGSM_PASSWORD = ""
+            self.ZIRAATPAY_MERCHANT = ""
+            self.ZIRAATPAY_MERCHANT_USER = ""
+            self.ZIRAATPAY_MERCHANT_PASSWORD = ""
+            self.ZIRAATPAY_SECRET_KEY = ""
+            self.ZIRAATPAY_TENANT_CREDENTIALS = ""
+            self.REYLOO_ACCESS_KEY_ID = ""
+            self.REYLOO_SECRET_ACCESS_KEY = ""
         if self.ENVIRONMENT != "production":
             return self
         if self.DEBUG:

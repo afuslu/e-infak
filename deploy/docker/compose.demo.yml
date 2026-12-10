@@ -1,0 +1,84 @@
+# E-İnfak Demo ortamı (demo.e-infak.org) — canlı e-infak ve e-medrese'den %100 izole.
+# Kendi PostgreSQL (`einfak_demo`), kendi Redis'i ve kendi medya hacmini kullanır.
+name: einfak-demo
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-einfak_demo_user}
+      POSTGRES_DB: ${POSTGRES_DB:-einfak_demo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD zorunlu}
+    volumes:
+      - demo_db:/var/lib/postgresql/data
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-einfak_demo_user} -d ${POSTGRES_DB:-einfak_demo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    volumes:
+      - demo_redis:/data
+    mem_limit: 192m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    image: einfak-backend:${DEMO_TAG:?DEMO_TAG zorunlu}
+    restart: unless-stopped
+    env_file: ${DEMO_ENV_FILE:-/opt/e_infak/demo/.env}
+    environment:
+      DEMO_MODE: "true"
+      PAYMENTS_LIVE_ENABLED: "false"
+      ENVIRONMENT: "production"
+      DEBUG: "false"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-einfak_demo_user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-einfak_demo}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      MEDIA_ROOT: /data/media
+      CERT_SERVICE_HOST: ""
+    volumes:
+      - demo_media:/data/media
+    ports:
+      - "127.0.0.1:${DEMO_API_PORT:-8096}:8000"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 768m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  web:
+    image: einfak-web:${DEMO_TAG:?DEMO_TAG zorunlu}
+    restart: unless-stopped
+    environment:
+      INTERNAL_API_URL: http://backend:8000
+      TENANT_PROXY_SECRET: ${TENANT_PROXY_SECRET:?TENANT_PROXY_SECRET zorunlu}
+      PLATFORM_BASE_DOMAIN: e-infak.org
+    ports:
+      - "127.0.0.1:${DEMO_WEB_PORT:-3096}:3000"
+    depends_on:
+      backend: { condition: service_healthy }
+    mem_limit: 512m
+    cpus: 0.5
+
+volumes:
+  demo_db:
+  demo_redis:
+  demo_media:

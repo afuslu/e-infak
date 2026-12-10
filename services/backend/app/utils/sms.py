@@ -29,6 +29,9 @@ async def send_sms(phone: str, message: str, organization_id=None, log_text: str
     code masked) the send is recorded in the organisation's SMS log.
     Without any configured account the message is only logged outside production.
     """
+    if settings.DEMO_MODE:
+        logger.info("[DEMO_MODE] SMS gönderimi atlandı: %s", phone)
+        return False
     ok, error = await _send_now(phone, message, organization_id)
     if log_text and organization_id:
         await _record(organization_id, phone, log_text, ok, source, error)
@@ -46,6 +49,8 @@ async def send_login_code(phone: str, message: str, code: str, organization_id=N
 
 
 async def _send_whatsapp_otp(phone: str, code: str, organization_id) -> bool:
+    if settings.DEMO_MODE:
+        return False
     from datetime import datetime, timezone
     from uuid import UUID
 

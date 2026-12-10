@@ -13,7 +13,7 @@ from app.models.organization import Organization
 from app.services.tenancy import normalize_host, resolve_org_slug
 
 # Paths that are not bound to one organisation.
-BYPASS_PATHS = {"/health", "/docs", "/redoc", "/openapi.json"}
+BYPASS_PATHS = {"/health", "/docs", "/redoc", "/openapi.json", "/api/v1/public/demo-info"}
 # Login & password-reset work on the platform host too; the user is then found by e-mail or phone.
 ORGLESS_PATHS = {
     "/api/v1/auth/login",
