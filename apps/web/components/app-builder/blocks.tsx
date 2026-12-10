@@ -309,7 +309,7 @@ function Stories({ props, ink }: P) {
       <div style={pad}><Title text={props.title} ink={ink} /></div>
       <div style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '4px 16px' }}>
         {items.map((item, i) => {
-          const uri = media(item.image_url)
+          const uri = item.image_url || ''
           return (
             <div key={i} role="button" onClick={() => open(item.action)} style={{ width: 68, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, cursor: usable(item.action) ? 'pointer' : 'default' }}>
               <div style={{ position: 'relative', width: 62, height: 62, borderRadius: 99, padding: 2.5, border: `2.5px solid ${i % 2 === 0 ? b.primary : b.accent}`, background: b.surface }}>
@@ -592,6 +592,235 @@ function Countdown({ props, ink }: P) {
 const Spacer = ({ props }: P) => <div style={{ height: props.size || 24 }} />
 const Divider = ({ ink }: P) => <div style={pad}><div style={{ height: 1, background: ink, opacity: 0.15 }} /></div>
 
+function AnnouncementBar({ props }: P) {
+  const { b, open } = useP()
+  if (!props.text) return <Empty text="Duyuru metni girin." />
+  const st = props.style || 'accent'
+  const bg = st === 'primary' ? b.primary : st === 'dark' ? '#0F172A' : st === 'soft' ? `${b.primary}14` : b.accent
+  const fg = st === 'soft' ? b.primary : '#FFFFFF'
+  return (
+    <div style={pad}>
+      <div role="button" onClick={() => open(props.action)} style={{ background: bg, color: fg, borderRadius: Math.min(b.radius, 14), padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 8, cursor: usable(props.action) ? 'pointer' : 'default' }}>
+        {props.badge && <span style={{ background: st === 'soft' ? b.primary : 'rgba(255,255,255,0.22)', color: '#FFFFFF', fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 99 }}>{props.badge}</span>}
+        <span style={{ fontSize: b.fs(12), fontWeight: 700, flex: 1 }}>{props.text}</span>
+        {usable(props.action) && <ChevronRight size={15} />}
+      </div>
+    </div>
+  )
+}
+
+function BentoGrid({ props, ink }: P) {
+  const { b, open } = useP()
+  const items = listOf(props.items).filter((i) => i?.title)
+  if (!items.length) return <Empty text="Bento kutuları ekleyin." />
+  const [first, ...rest] = items
+  const box = (item: any, tall: boolean, key: number) => {
+    const uri = item.image_url || ''
+    return (
+      <div key={key} role="button" onClick={() => open(item.action)} style={{ position: 'relative', height: tall ? 170 : 110, borderRadius: Math.max(b.radius, 16), overflow: 'hidden', background: b.primary, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: 12, color: '#FFFFFF', cursor: usable(item.action) ? 'pointer' : 'default' }}>
+        {uri && <img src={uri} alt={item.title} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
+        <div style={{ position: 'absolute', inset: 0, background: uri ? 'rgba(7,18,22,0.48)' : 'transparent' }} />
+        <div style={{ position: 'relative', zIndex: 1 }}>
+          {item.badge && <span style={{ display: 'inline-block', background: b.accent, color: b.onAccent, fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 99, marginBottom: 4 }}>{item.badge}</span>}
+          <div style={{ fontSize: b.fs(tall ? 16 : 13), fontWeight: 800 }}>{item.title}</div>
+          {item.subtitle && <div style={{ fontSize: b.fs(11), opacity: 0.85 }}>{item.subtitle}</div>}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div style={{ ...pad, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Title text={props.title} ink={ink} />
+      {box(first, true, 0)}
+      {rest.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>{rest.slice(0, 4).map((it, idx) => box(it, false, idx + 1))}</div>}
+    </div>
+  )
+}
+
+function LiveFeed({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.donor && i?.campaign)
+  if (!items.length) return <Empty text="Bağış akışı öğeleri ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} right="Canlı" /></div>
+      <div style={row}>
+        {items.map((item, i) => (
+          <div key={i} style={{ width: 210, flexShrink: 0, background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.min(b.radius, 16), padding: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: b.fs(12), fontWeight: 800, color: b.text }}><span>{item.donor}</span><span style={{ fontSize: 10, color: b.muted, fontWeight: 500 }}>{item.ago || 'Az önce'}</span></div>
+            <div style={{ fontSize: b.fs(11), color: b.muted, marginTop: 2 }}>{item.campaign}</div>
+            <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.primary, marginTop: 4 }}>{Number(item.amount || 0).toLocaleString('tr-TR')} ₺</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function TrustBadges({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.label)
+  if (!items.length) return <Empty text="Güvence rozetleri ekleyin." />
+  return (
+    <div style={pad}>
+      <Title text={props.title} ink={ink} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {items.map((item, i) => {
+          const Icon = iconOf(item.icon || 'file-check')
+          return (
+            <div key={i} style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.min(b.radius, 14), padding: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ width: 32, height: 32, borderRadius: 10, background: `${b.primary}14`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon size={16} color={b.primary} /></span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{item.label}</div>
+                {item.text && <div style={{ fontSize: b.fs(10), color: b.muted }}>{item.text}</div>}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ImpactCalculator({ props }: P) {
+  const { b } = useP()
+  const unit = Math.max(10, Number(props.unit_amount || 250))
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 18), padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.text }}>{props.title || 'BAĞIŞINIZIN ETKİSİ'}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6 }}>
+          {[1, 2, 4, 8].map((m, i) => <span key={m} style={{ textAlign: 'center', padding: '7px 4px', borderRadius: 99, fontSize: b.fs(11), fontWeight: 800, background: i === 1 ? b.primary : b.surface, color: i === 1 ? b.onPrimary : b.text, border: `1px solid ${i === 1 ? b.primary : b.line}` }}>{(unit * m).toLocaleString('tr-TR')} ₺</span>)}
+        </div>
+        <div style={{ background: `${b.primary}10`, borderRadius: 12, padding: 10, fontSize: b.fs(13), fontWeight: 800, color: b.primary }}>{(unit * 2).toLocaleString('tr-TR')} ₺ → 2 × {props.unit_label || 'ihtiyaç sahibine destek'}</div>
+        <Button label={props.button_label || 'Bu Tutarı Bağışla'} always />
+      </div>
+    </div>
+  )
+}
+
+function MonthlyPledge({ props }: P) {
+  const { b, open } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: b.primary, color: b.onPrimary, borderRadius: Math.max(b.radius, 18), padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {props.badge && <span style={{ alignSelf: 'flex-start', background: 'rgba(255,255,255,0.2)', padding: '2px 8px', borderRadius: 99, fontSize: 10, fontWeight: 800 }}>{props.badge}</span>}
+        <div style={{ fontSize: b.fs(17), fontWeight: 800 }}>{props.title || 'Aylık Düzenli Destek'}</div>
+        {props.text && <div style={{ fontSize: b.fs(12), opacity: 0.9 }}>{props.text}</div>}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+          <span style={{ fontSize: b.fs(18), fontWeight: 900 }}>{Number(props.amount || 750).toLocaleString('tr-TR')} ₺/ay</span>
+          <button type="button" onClick={() => open(props.action)} style={{ background: b.accent, color: b.onAccent, border: 0, borderRadius: b.buttonRadius, padding: '8px 14px', fontSize: b.fs(12), fontWeight: 800, cursor: 'pointer' }}>{props.button_label || 'Destek Başlat'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PrayerTimes({ props }: P) {
+  const { b } = useP()
+  const slots = [['İmsak', props.imsak || '05:42'], ['Güneş', props.gunes || '07:08'], ['Öğle', props.ogle || '12:58'], ['İkindi', props.ikindi || '15:39'], ['Akşam', props.aksam || '18:02'], ['Yatsı', props.yatsi || '19:24']]
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: b.fs(11), fontWeight: 800, marginBottom: 8 }}><span style={{ color: b.primary }}>NAMAZ VAKİTLERİ</span><span style={{ color: b.muted }}>{props.city || 'Eskişehir'}</span></div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 4, textAlign: 'center' }}>
+          {slots.map(([n, t]) => <div key={n} style={{ background: `${b.primary}0C`, borderRadius: 8, padding: '5px 2px' }}><div style={{ fontSize: 9, color: b.muted, fontWeight: 700 }}>{n}</div><div style={{ fontSize: b.fs(11), fontWeight: 800, color: b.text }}>{t}</div></div>)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function KurbanPicker({ props, ink }: P) {
+  const { b, open } = useP()
+  const items = listOf(props.items).filter((i) => i?.label)
+  if (!items.length) return <Empty text="Kurban seçenekleri ekleyin." />
+  return (
+    <div style={{ ...pad, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Title text={props.title} ink={ink} />
+      {items.map((item, i) => (
+        <div key={i} role="button" onClick={() => open(item.action)} style={{ background: b.surface, border: `1px solid ${item.badge ? b.primary : b.line}`, borderRadius: Math.min(b.radius, 16), padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, cursor: 'pointer' }}>
+          <div>
+            <div style={{ fontSize: b.fs(13), fontWeight: 800, color: b.text }}>{item.label} {item.badge && <span style={{ background: b.accent, color: b.onAccent, fontSize: 9, padding: '1px 6px', borderRadius: 99 }}>{item.badge}</span>}</div>
+            {item.sub && <div style={{ fontSize: b.fs(11), color: b.muted }}>{item.sub}</div>}
+          </div>
+          <span style={{ background: b.primary, color: b.onPrimary, borderRadius: b.buttonRadius, padding: '7px 10px', fontSize: b.fs(12), fontWeight: 800, flexShrink: 0 }}>{Number(item.amount || 0).toLocaleString('tr-TR')} ₺</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function BeforeAfter({ props, ink }: P) {
+  const { b } = useP()
+  const uri = props.after_image || props.before_image || ''
+  return (
+    <div style={pad}>
+      <Title text={props.title} ink={ink} />
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), overflow: 'hidden' }}>
+        {uri ? <img src={uri} alt="" style={{ width: '100%', height: 150, objectFit: 'cover' }} /> : <div style={{ height: 110, background: `${b.primary}12`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Heart size={24} color={b.primary} /></div>}
+        <div style={{ padding: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, textAlign: 'center', fontSize: b.fs(11), fontWeight: 800 }}>
+            <span style={{ padding: 6, borderRadius: 99, background: `${b.primary}12`, color: b.primary }}>{props.before_label || 'Öncesi'}</span>
+            <span style={{ padding: 6, borderRadius: 99, background: b.primary, color: b.onPrimary }}>{props.after_label || 'Sonrası'}</span>
+          </div>
+          {props.caption && <div style={{ fontSize: b.fs(11), color: b.muted, marginTop: 6 }}>{props.caption}</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Testimonials({ props, ink }: P) {
+  const { b } = useP()
+  const items = listOf(props.items).filter((i) => i?.quote)
+  if (!items.length) return <Empty text="Sahadan notlar ekleyin." />
+  return (
+    <div>
+      <div style={pad}><Title text={props.title} ink={ink} /></div>
+      <div style={row}>
+        {items.map((item, i) => (
+          <div key={i} style={{ width: 240, flexShrink: 0, background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 12 }}>
+            <div style={{ fontSize: b.fs(12), fontStyle: 'italic', color: b.text }}>“{item.quote}”</div>
+            <div style={{ fontSize: b.fs(11), fontWeight: 800, color: b.primary, marginTop: 8 }}>{item.author}</div>
+            {item.role && <div style={{ fontSize: b.fs(10), color: b.muted }}>{item.role}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ImpactMap({ props, ink }: P) {
+  const { b } = useP()
+  const regions = listOf(props.regions).filter((r) => r?.name)
+  if (!regions.length) return <Empty text="Faaliyet bölgeleri ekleyin." />
+  return (
+    <div style={pad}>
+      <Title text={props.title} ink={ink} />
+      {props.subtitle && <div style={{ fontSize: b.fs(11), color: b.muted, marginBottom: 6 }}>{props.subtitle}</div>}
+      <div style={wrap}>
+        {regions.map((r, i) => <span key={i} style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: 99, padding: '6px 11px', fontSize: b.fs(11), fontWeight: 800, color: b.text }}>{r.name}{r.count ? ` · ${r.count}` : ''}</span>)}
+      </div>
+    </div>
+  )
+}
+
+function QuickForm({ props }: P) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 18), padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ fontSize: b.fs(15), fontWeight: 800, color: b.text }}>{props.title || 'Gönüllümüz Olun'}</div>
+        {props.text && <div style={{ fontSize: b.fs(11), color: b.muted }}>{props.text}</div>}
+        <div style={{ border: `1px solid ${b.line}`, borderRadius: b.buttonRadius, padding: 9, fontSize: b.fs(12), color: b.muted }}>Ad Soyad</div>
+        <div style={{ border: `1px solid ${b.line}`, borderRadius: b.buttonRadius, padding: 9, fontSize: b.fs(12), color: b.muted }}>Telefon (05XX ...)</div>
+        <Button label={props.button_label || 'Başvuruyu Gönder'} always />
+      </div>
+    </div>
+  )
+}
+
 const BLOCKS: Record<string, (p: P) => ReactNode> = {
   hero: Hero,
   stories: Stories,
@@ -618,6 +847,18 @@ const BLOCKS: Record<string, (p: P) => ReactNode> = {
   countdown: Countdown,
   spacer: Spacer,
   divider: Divider,
+  announcement_bar: AnnouncementBar,
+  bento_grid: BentoGrid,
+  live_feed: LiveFeed,
+  trust_badges: TrustBadges,
+  impact_calculator: ImpactCalculator,
+  monthly_pledge: MonthlyPledge,
+  prayer_times: PrayerTimes,
+  kurban_picker: KurbanPicker,
+  before_after: BeforeAfter,
+  testimonials: Testimonials,
+  impact_map: ImpactMap,
+  quick_form: QuickForm,
 }
 
 const SPACE: Record<string, number> = { none: 0, small: 6, normal: 12, large: 28 }

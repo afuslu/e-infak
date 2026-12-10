@@ -70,13 +70,15 @@ THEME_FIELDS = {
     "text_size": F("select", "Yazı boyutu", choices=TEXT_SIZES, default="normal"),
 }
 HEADER_FIELDS = {
-    "style": F("select", "Üst bar", choices={"brand": "Ana renk", "light": "Açık zemin"}, default="brand"),
+    "style": F("select", "Üst bar", choices={
+        "brand": "Ana renk", "light": "Açık zemin", "transparent": "Şeffaf (hero üstü)", "greeting": "Selamlamalı"}, default="brand"),
     "logo_url": F("image", "Logo (boşsa site logosu)"),
     "title": F("text", "Logo yerine yazı", max=40),
     "show_menu": F("bool", "Menü düğmesi", default=True),
     "show_profile": F("bool", "Profil düğmesi", default=True),
     "tab_style": F("select", "Alt sekme çubuğu", choices={
-        "raised": "Yükseltilmiş orta düğme", "flat": "Düz", "pill": "Seçili sekme dolgulu"}, default="raised"),
+        "raised": "Yükseltilmiş orta düğme", "flat": "Düz", "pill": "Seçili sekme dolgulu",
+        "floating": "Yüzen ada bar", "dark": "Koyu bar", "minimal": "Sade ikon"}, default="raised"),
 }
 TAB_FIELDS = {
     "label": F("text", "Ad", max=16, required=True),
@@ -107,7 +109,9 @@ def _title(default: Optional[str] = None):
 BLOCKS: dict[str, dict] = {
     "hero": _b(
         "Karşılama", "Tanıtım", "✨",
-        look=F("select", "Görünüm", choices={"brand": "Renkli zemin", "image": "Görsel zemin", "card": "Kart"}, default="brand"),
+        look=F("select", "Görünüm", choices={
+            "brand": "Renkli zemin", "image": "Görsel zemin", "card": "Kart",
+            "glass": "Cam efektli", "split": "Yarım fotoğraf", "minimal": "Minimal tipografi"}, default="brand"),
         badge=F("text", "Üst yazı", max=60, help="Boşsa kurum adı"),
         title=F("text", "Başlık", max=120, help="Boşsa site sloganı"),
         text=F("textarea", "Metin", max=300),
@@ -125,6 +129,9 @@ BLOCKS: dict[str, dict] = {
             "image_url": F("image", "Görsel"),
             "label": F("text", "Başlık", max=22, required=True),
             "badge": F("text", "Etiket", max=12),
+            "title": F("text", "Hikaye başlığı", max=80),
+            "text": F("textarea", "Kısa açıklama", max=240),
+            "button_label": F("text", "Düğme yazısı", max=30),
             "action": F("action", "Dokununca ne açsın?"),
         }),
     ),
@@ -133,7 +140,9 @@ BLOCKS: dict[str, dict] = {
         items=F("list", "Slaytlar", max_items=10, item_label="title", fields={
             "image_url": F("image", "Görsel"), "title": F("text", "Başlık", max=80), "text": F("text", "Alt yazı", max=120),
             "action": F("action", "Dokununca ne açsın?")}),
-        look=F("select", "Görünüm", choices={"overlay": "Yazı görsel üstünde", "below": "Yazı altta", "plain": "Yalnız görsel"}, default="overlay"),
+        look=F("select", "Görünüm", choices={
+            "overlay": "Yazı görsel üstünde", "below": "Yazı altta", "plain": "Yalnız görsel",
+            "peek": "Kenardan taşan (peek)", "cinematic": "Tam genişlik sinematik"}, default="overlay"),
         height=F("number", "Yükseklik", min=100, max=360, default=158),
     ),
     "quick_categories": _b(
@@ -144,7 +153,7 @@ BLOCKS: dict[str, dict] = {
     "campaign_list": _b(
         "Kampanya listesi", "Bağış", "📋",
         title=_title("BAĞIŞ KAMPANYALARI"),
-        look=F("select", "Görünüm", choices={"card": "Büyük kart", "compact": "Küçük satır"}, default="card"),
+        look=F("select", "Görünüm", choices={"card": "Büyük kart", "compact": "Küçük satır", "grid": "2'li ızgara"}, default="card"),
         show_filter=F("bool", "Kategori filtresi", default=True),
         limit=F("number", "En fazla kampanya", min=1, max=100, default=100),
     ),
@@ -261,6 +270,115 @@ BLOCKS: dict[str, dict] = {
     ),
     "spacer": _b("Boşluk", "Düzen", "↕️", size=F("number", "Yükseklik", min=4, max=120, default=24)),
     "divider": _b("Ayırıcı", "Düzen", "➖"),
+    "announcement_bar": _b(
+        "Duyuru şeridi", "Tanıtım", "📣",
+        badge=F("text", "Rozet", max=16, default="DUYURU"),
+        text=F("text", "Metin", max=120, required=True),
+        action=F("action", "Dokununca ne açsın?"),
+        style=F("select", "Renk", choices={"accent": "Vurgu", "primary": "Ana renk", "dark": "Koyu", "soft": "Açık"}, default="accent"),
+    ),
+    "bento_grid": _b(
+        "Bento vitrin", "Tanıtım", "🧩",
+        title=_title("ÖNE ÇIKAN ALANLAR"),
+        items=F("list", "Kutular (ilk kutu büyük)", max_items=5, item_label="title", fields={
+            "image_url": F("image", "Görsel"),
+            "badge": F("text", "Etiket", max=18),
+            "title": F("text", "Başlık", max=40, required=True),
+            "subtitle": F("text", "Alt yazı", max=60),
+            "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
+    "live_feed": _b(
+        "Canlı bağış akışı", "Güven", "⚡",
+        title=_title("SON BAĞIŞLAR"),
+        items=F("list", "Kayıtlar (KVKK maskeli)", max_items=10, item_label="donor", fields={
+            "donor": F("text", "Bağışçı (ör. Ahmet B.)", max=32, required=True),
+            "campaign": F("text", "Kampanya", max=50, required=True),
+            "amount": F("number", "Tutar", min=1, max=10_000_000, unit="₺", default=500),
+            "ago": F("text", "Zaman (ör. 3 dk önce)", max=20),
+        }),
+    ),
+    "trust_badges": _b(
+        "Güvence şeridi", "Güven", "🛡",
+        title=_title("GÜVENLE BAĞIŞ YAPIN"),
+        items=F("list", "Rozetler", max_items=6, item_label="label", fields={
+            "icon": F("icon", "İkon"),
+            "label": F("text", "Başlık", max=28, required=True),
+            "text": F("text", "Kısa not", max=50),
+        }),
+    ),
+    "impact_calculator": _b(
+        "Etki hesaplayıcı", "Bağış", "🧮",
+        title=_title("BAĞIŞINIZIN ETKİSİ"),
+        unit_amount=F("number", "Birim tutar", min=10, max=100_000, unit="₺", default=250),
+        unit_label=F("text", "Birim etki (ör. 1 sıcak yemek)", max=60, default="1 ihtiyaç sahibine sıcak öğün"),
+        campaign=F("campaign", "Bağlı kampanya"),
+        button_label=F("text", "Düğme", max=30, default="Bu Tutarı Bağışla"),
+    ),
+    "monthly_pledge": _b(
+        "Düzenli bağış / hamîlik", "Bağış", "🔁",
+        badge=F("text", "Etiket", max=24, default="AYLIK DÜZENLİ DESTEK"),
+        title=_title("Bir Yetimin veya Talebenin Hamisi Olun"),
+        text=F("textarea", "Açıklama", max=200),
+        amount=F("number", "Aylık tutar", min=10, max=1_000_000, unit="₺", default=750),
+        button_label=F("text", "Düğme", max=30, default="Aylık Destek Başlat"),
+        action=F("action", "Dokununca ne açsın?"),
+    ),
+    "prayer_times": _b(
+        "Namaz vakitleri", "İçerik", "🕌",
+        city=F("text", "Şehir", max=30, default="Eskişehir"),
+        imsak=F("text", "İmsak", max=8, default="05:42"),
+        gunes=F("text", "Güneş", max=8, default="07:08"),
+        ogle=F("text", "Öğle", max=8, default="12:58"),
+        ikindi=F("text", "İkindi", max=8, default="15:39"),
+        aksam=F("text", "Akşam", max=8, default="18:02"),
+        yatsi=F("text", "Yatsı", max=8, default="19:24"),
+    ),
+    "kurban_picker": _b(
+        "Kurban hisse seçici", "Bağış", "🐑",
+        title=_title("VEKALET KURBAN BAĞIŞI"),
+        items=F("list", "Kurban seçenekleri", max_items=6, item_label="label", fields={
+            "label": F("text", "Tür (ör. Vacip Hisse)", max=30, required=True),
+            "sub": F("text", "Açıklama", max=50),
+            "amount": F("number", "Tutar", min=100, max=1_000_000, unit="₺", default=6500),
+            "badge": F("text", "Etiket", max=16),
+            "action": F("action", "Dokununca ne açsın?"),
+        }),
+    ),
+    "before_after": _b(
+        "Öncesi / Sonrası", "İçerik", "🔄",
+        title=_title("SAHADAN DÖNÜŞÜM"),
+        before_image=F("image", "Öncesi görseli"),
+        after_image=F("image", "Sonrası görseli"),
+        before_label=F("text", "Öncesi etiketi", max=20, default="Öncesi"),
+        after_label=F("text", "Sonrası etiketi", max=20, default="Sonrası"),
+        caption=F("text", "Açıklama", max=140),
+    ),
+    "testimonials": _b(
+        "Sahadan notlar & yorumlar", "Güven", "💬",
+        title=_title("GÖNÜLDEN NOTLAR"),
+        items=F("list", "Notlar", max_items=8, item_label="author", fields={
+            "quote": F("textarea", "Söz / Not", max=200, required=True),
+            "author": F("text", "Kişi", max=40, required=True),
+            "role": F("text", "Ünvan / Şehir", max=40),
+        }),
+    ),
+    "impact_map": _b(
+        "Faaliyet bölgeleri", "Güven", "🗺",
+        title=_title("FAALİYET BÖLGELERİMİZ"),
+        subtitle=F("text", "Alt yazı", max=100),
+        regions=F("list", "Bölgeler", max_items=12, item_label="name", fields={
+            "name": F("text", "Bölge / Şehir", max=30, required=True),
+            "count": F("text", "Sayı / Etiket", max=20),
+        }),
+    ),
+    "quick_form": _b(
+        "Hızlı gönüllü / bilgi formu", "Yönlendirme", "📝",
+        title=_title("Gönüllümüz Olun"),
+        text=F("textarea", "Açıklama", max=180, default="Bilgilerinizi bırakın, ekibimiz sizinle iletişime geçsin."),
+        button_label=F("text", "Düğme", max=30, default="Başvuruyu Gönder"),
+        action=F("action", "Gönderilince yönlendir"),
+    ),
 }
 
 
@@ -510,6 +628,20 @@ THEMES = [
 ]
 
 TEMPLATES = [
+    {"key": "modern-hikaye", "label": "Modern fotoğraf & hikayeler", "blocks": [
+        _block("tpl-0001", "stories", space="small", items=[
+            {"label": "Acil Yardım", "badge": "ACİL", "title": "Acil İnsani Yardım", "text": "İhtiyaç sahiplerine hızlı destek ulaştırın.", "button_label": "Bağış Yap", "action": _screen("bagis-yap")},
+            {"label": "Kurban", "title": "Vekalet Kurban", "text": "Adak, akika ve şükür kurbanlarınız yerine ulaşsın.", "button_label": "Kurban Bağışla", "action": _screen("bagis-yap")},
+            {"label": "Su Kuyusu", "badge": "YENİ", "title": "Temiz Su Kuyusu", "text": "Kalıcı sadaka-i cariye ile suya kavuşturun.", "button_label": "Destek Ol", "action": _screen("bagis-yap")},
+            {"label": "Zekât", "title": "Zekât Hesaplama", "text": "Güncel nisap ile zekâtınızı hesaplayın.", "button_label": "Hesapla", "action": _screen("zekat")},
+        ]),
+        _block("tpl-0002", "hero", look="image", space="none", **_HERO),
+        _block("tpl-0003", "quick_donate", look="floating", space="small", title="Tek Dokunuşla Hızlı Bağış", amounts=[{"amount": v} for v in (250, 500, 1000, 2500)], button_label="Hemen Sepete Ekle"),
+        _block("tpl-0004", "quick_categories", title="BAĞIŞ KATEGORİLERİ", look="grid"),
+        _block("tpl-0005", "campaign_carousel", title="ÖNE ÇIKAN KAMPANYALAR", look="poster"),
+        _block("tpl-0006", "campaign_list", title="TÜM KAMPANYALAR", look="compact", show_filter=True, limit=12),
+        _block("tpl-0007", "tool_cards", items=_TOOLS),
+    ]},
     {"key": "klasik", "label": "Klasik vitrin", "blocks": default_design()["pages"][0]["blocks"]},
     {"key": "sade", "label": "Sade", "blocks": [
         _block("tpl-0001", "hero", look="card", **_HERO), _block("tpl-0002", "shortcuts", items=_SHORTCUTS),
@@ -531,6 +663,64 @@ TEMPLATES = [
         _block("tpl-0002", "countdown", title="Ramazan'a kalan süre", done_text="Ramazanınız mübarek olsun"),
         _block("tpl-0003", "tool_cards", items=_TOOLS), _block("tpl-0004", "quick_categories", look="grid"),
         _block("tpl-0005", "campaign_list")]},
+    {"key": "medrese", "label": "Medrese & İlim Vakfı", "blocks": [
+        _block("tpl-0001", "announcement_bar", badge="KAYIT", text="Yeni dönem hafızlık ve sıbyan kayıtları başladı", action=_screen("iletisim")),
+        _block("tpl-0002", "hero", look="image", space="none", **_HERO),
+        _block("tpl-0003", "quick_donate", look="floating", space="small", title="Talebeye Destek Ol", amounts=[{"amount": v} for v in (250, 500, 1000, 2500)]),
+        _block("tpl-0004", "prayer_times", city="Eskişehir"),
+        _block("tpl-0005", "quick_categories", look="grid"),
+        _block("tpl-0006", "monthly_pledge", title="Hafız Talebe Hamisi Olun", amount=1000, action=_screen("bagis-yap")),
+        _block("tpl-0007", "trust_badges", items=[
+            {"icon": "file-check", "label": "Anında Makbuz", "text": "Resmi e-makbuz"},
+            {"icon": "video", "label": "Şeffaf Rapor", "text": "Saha bilgilendirmesi"},
+            {"icon": "landmark", "label": "3D Güvenli", "text": "Banka korumalı"},
+        ]),
+    ]},
+    {"key": "acil-yardim", "label": "Acil İnsani Yardım", "blocks": [
+        _block("tpl-0001", "announcement_bar", badge="ACİL", text="Acil insani yardım seferberliği sürüyor", action=_screen("bagis-yap")),
+        _block("tpl-0002", "hero", look="image", space="none", **_HERO),
+        _block("tpl-0003", "quick_donate", look="floating", space="small", title="Hızlı Yardım Bağışı", amounts=[{"amount": v} for v in (250, 500, 1000, 2500)]),
+        _block("tpl-0004", "impact_calculator", unit_amount=250, unit_label="1 aileye sıcak yemek"),
+        _block("tpl-0005", "quick_categories", look="grid"),
+        _block("tpl-0006", "campaign_list", look="grid", show_filter=True, limit=10),
+        _block("tpl-0007", "impact_map", regions=[{"name": "Türkiye", "count": "81 İl"}, {"name": "Gazze", "count": "Acil"}, {"name": "Afrika", "count": "Su Kuyusu"}]),
+    ]},
+    {"key": "bento", "label": "Bento Süper Uygulama", "blocks": [
+        _block("tpl-0001", "hero", look="minimal", **_HERO),
+        _block("tpl-0002", "bento_grid", items=[
+            {"badge": "ÖNE ÇIKAN", "title": "Acil Yardım", "subtitle": "Hızlı destek", "action": _screen("bagis-yap")},
+            {"title": "Su Kuyusu", "subtitle": "Kalıcı eser", "action": _screen("bagis-yap")},
+            {"title": "Yetim", "subtitle": "Aylık hami", "action": _screen("bagis-yap")},
+        ]),
+        _block("tpl-0003", "live_feed", items=[
+            {"donor": "Ahmet B.", "campaign": "Su Kuyusu", "amount": 1000, "ago": "2 dk önce"},
+            {"donor": "Fatma K.", "campaign": "Yetim Sponsorluğu", "amount": 750, "ago": "5 dk önce"},
+        ]),
+        _block("tpl-0004", "campaign_carousel", title="Kampanyalar", look="poster"),
+        _block("tpl-0005", "quick_form", action=_screen("iletisim")),
+    ]},
+    {"key": "koyu-vakif", "label": "Koyu Premium Vakıf", "blocks": [
+        _block("tpl-0001", "hero", look="glass", tone="dark", **_HERO),
+        _block("tpl-0002", "stats", tone="dark"),
+        _block("tpl-0003", "campaign_carousel", title="Öne Çıkan Projeler", look="poster"),
+        _block("tpl-0004", "testimonials", items=[
+            {"quote": "Her bağış sonrası fotoğraf ve makbuz anında ulaştı, gönül rahatlığıyla destek oluyoruz.", "author": "Mehmet Y.", "role": "Bağışçı · İstanbul"},
+        ]),
+        _block("tpl-0005", "contact_card"),
+    ]},
+    {"key": "kurban-sezonu", "label": "Kurban Sezonu", "blocks": [
+        _block("tpl-0001", "announcement_bar", badge="KURBAN", text="Vekalet kurban kayıtları açıldı", action=_screen("bagis-yap")),
+        _block("tpl-0002", "hero", look="image", space="none", title="Kurbanınız Kardeşliğe Vesile Olsun", **_HERO),
+        _block("tpl-0003", "kurban_picker", items=[
+            {"label": "Vacip Hisse (Büyükbaş)", "sub": "7 hisseden 1 hisse · Video bildirimli", "amount": 6500, "badge": "EN ÇOK", "action": _screen("bagis-yap")},
+            {"label": "Adak / Akika (Küçükbaş)", "sub": "Aşevlerinde veya hisse dağıtımlı", "amount": 5500, "action": _screen("bagis-yap")},
+        ]),
+        _block("tpl-0004", "countdown", title="Bayrama Kalan Süre", done_text="Kurban Bayramınız mübarek olsun"),
+        _block("tpl-0005", "trust_badges", items=[
+            {"icon": "video", "label": "Kesim Videosu", "text": "WhatsApp & SMS"},
+            {"icon": "file-check", "label": "Resmi Makbuz", "text": "Anında teslim"},
+        ]),
+    ]},
 ]
 
 

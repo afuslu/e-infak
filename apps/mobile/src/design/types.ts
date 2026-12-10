@@ -21,12 +21,12 @@ export type AppDesign = {
     text_size?: 'small' | 'normal' | 'large';
   };
   header: {
-    style?: 'brand' | 'light';
+    style?: 'brand' | 'light' | 'transparent' | 'greeting';
     logo_url?: string;
     title?: string;
     show_menu?: boolean;
     show_profile?: boolean;
-    tab_style?: 'raised' | 'flat' | 'pill';
+    tab_style?: 'raised' | 'flat' | 'pill' | 'floating' | 'dark' | 'minimal';
   };
   tabs: AppTab[];
   drawer: AppMenuItem[];

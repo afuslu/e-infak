@@ -44,9 +44,10 @@ export function IddefHeader({
   const open = useAction();
   const preview = usePreview();
   const header = design.header;
-  const light = header.style === 'light' && !transparent;
-  const barColor = transparent ? 'transparent' : light ? '#FFFFFF' : primary;
-  const ink = light ? '#0F172A' : onColor(primary);
+  const isTransparent = transparent || header.style === 'transparent';
+  const light = (header.style === 'light' || header.style === 'greeting') && !isTransparent;
+  const barColor = isTransparent ? 'transparent' : light ? '#FFFFFF' : primary;
+  const ink = isTransparent ? '#FFFFFF' : light ? '#0F172A' : onColor(primary);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isDonor = status === 'signedIn' && mode === 'donor';
@@ -223,14 +224,23 @@ export function IddefBottomBar({ active, page }: { active?: VitrinTab; page?: st
   const current = active ? `screen:${TAB_SCREENS[active]}` : page === 'home' ? 'screen:home' : `page:${page}`;
   const keyOf = (a: AppAction) => (a.type === 'page' && a.target === 'home' ? 'screen:home' : `${a.type}:${a.target}`);
 
+  const darkBar = style === 'dark';
+  const floatingBar = style === 'floating';
+  const minimalBar = style === 'minimal';
+
   return (
-    <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View style={[
+      styles.bottomBar,
+      { paddingBottom: floatingBar ? 10 : Math.max(insets.bottom, 10) },
+      darkBar && { backgroundColor: '#0F172A' },
+      floatingBar && { left: 16, right: 16, bottom: Math.max(insets.bottom, 12), borderRadius: 28, backgroundColor: '#FFFFFF', elevation: 14 },
+    ]}>
       {design.tabs.filter((tab) => isKnown(tab.action)).map((tab) => {
         const Icon = iconOf(tab.icon);
         const on = keyOf(tab.action) === current;
         const raised = style === 'raised' && !!tab.highlight;
         const filled = style === 'pill' && on;
-        const color = filled ? onPrimary : on || (tab.highlight && style !== 'raised') ? primary : '#64748B';
+        const color = filled ? onPrimary : darkBar ? (on ? '#FFFFFF' : '#94A3B8') : on || (tab.highlight && style !== 'raised') ? primary : '#64748B';
         const cart = tab.action.type === 'screen' && tab.action.target === 'sepet' && totalCount > 0;
         return (
           <Pressable
@@ -255,8 +265,8 @@ export function IddefBottomBar({ active, page }: { active?: VitrinTab; page?: st
                 ) : null}
               </View>
             )}
-            <Text numberOfLines={1} style={[styles.tabLabel, { color }, on && { fontWeight: '700' }, raised && on && { color: primary }]}>{tab.label}</Text>
-            {on && !raised && style !== 'pill' ? <View style={[styles.activeDot, { backgroundColor: primary }]} /> : null}
+            {!minimalBar ? <Text numberOfLines={1} style={[styles.tabLabel, { color }, on && { fontWeight: '700' }, raised && on && { color: primary }]}>{tab.label}</Text> : null}
+            {on && !raised && style !== 'pill' ? <View style={[styles.activeDot, { backgroundColor: darkBar ? '#FFFFFF' : primary }]} /> : null}
           </Pressable>
         );
       })}

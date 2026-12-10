@@ -21,8 +21,9 @@ export function PhonePreview({ design, data, pageId, setPageId, selected, onSele
   const [over, setOver] = useState<number | null>(null)
   const b = brandOf(design, data)
   const page = design.pages.find((p) => p.id === pageId) || design.pages[0]
-  const light = design.header.style === 'light'
-  const ink = light ? '#0F172A' : onColor(b.primary)
+  const light = design.header.style === 'light' || design.header.style === 'greeting'
+  const isTransparent = design.header.style === 'transparent'
+  const ink = isTransparent ? '#FFFFFF' : light ? '#0F172A' : onColor(b.primary)
   const logo = design.header.logo_url || data.site?.logo_url
   const tabStyle = design.header.tab_style || 'raised'
   const current = fixed ? `screen:${fixed}` : page.id === 'home' ? 'screen:home' : `page:${page.id}`
@@ -54,7 +55,7 @@ export function PhonePreview({ design, data, pageId, setPageId, selected, onSele
                 : logo && !design.header.title ? <img src={logo} alt="" className="h-10 w-[148px] rounded-[10px] bg-white object-contain" />
                 : <span className="truncate text-[21px] font-black">{design.header.title || b.name}</span>}
             </div>
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ background: design.header.show_profile === false ? undefined : 'rgba(0,0,0,.22)' }}>{design.header.show_profile !== false && <User size={22} color="#E8D8A0" />}</span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ background: design.header.show_profile === false ? undefined : light ? `${b.primary}14` : 'rgba(0,0,0,.22)' }}>{design.header.show_profile !== false && <User size={22} color={light ? b.primary : '#E8D8A0'} />}</span>
           </div>
         </div>
         <PreviewProvider brand={b} data={data} open={open}>
@@ -92,18 +93,18 @@ export function PhonePreview({ design, data, pageId, setPageId, selected, onSele
             {!fixed && line(page.blocks.length)}
           </div>
         </PreviewProvider>
-        <div className="relative z-20 flex items-end rounded-t-[22px] bg-white px-1 pb-3 pt-2.5 shadow-[0_-3px_10px_rgba(0,0,0,.12)]">
+        <div className={`relative z-20 flex items-end px-1 pb-3 pt-2.5 shadow-[0_-3px_10px_rgba(0,0,0,.12)] ${tabStyle === 'floating' ? 'mx-3 mb-3 rounded-[26px] bg-white' : tabStyle === 'dark' ? 'rounded-t-[22px] bg-slate-900' : 'rounded-t-[22px] bg-white'}`}>
           {design.tabs.filter((t) => t.action?.target).map((tab) => {
             const Icon = iconOf(tab.icon)
             const on = keyOf(tab.action) === current
             const raised = tabStyle === 'raised' && !!tab.highlight
             const filled = tabStyle === 'pill' && on
-            const color = filled ? b.onPrimary : on || (tab.highlight && tabStyle !== 'raised') ? b.primary : '#64748B'
+            const color = filled ? b.onPrimary : tabStyle === 'dark' ? (on ? '#FFFFFF' : '#94A3B8') : on || (tab.highlight && tabStyle !== 'raised') ? b.primary : '#64748B'
             return (
               <button key={tab.id} type="button" onClick={() => open(tab.action)} className="flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[11px]"
                 style={{ color, fontWeight: on ? 700 : 500, background: filled ? b.primary : undefined, borderRadius: 14 }}>
                 {raised ? <span className="-mt-9 flex h-[60px] w-[60px] items-center justify-center rounded-full border-4 border-white shadow-md" style={{ background: b.primary }}><Icon size={28} color={b.onPrimary} /></span> : <Icon size={22} />}
-                <span className="w-full truncate text-center">{tab.label}</span>
+                {tabStyle !== 'minimal' && <span className="w-full truncate text-center">{tab.label}</span>}
               </button>
             )
           })}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, ChevronUp, Heart, Phone, Play, Plus, ShoppingBag } from 'lucide-react-native';
 import {
@@ -15,6 +15,10 @@ import { isKnown } from './actions';
 import { iconOf } from './icons';
 import { AppAction, onColor } from './types';
 import { Brand, useAction, useBrand, usePreview } from './useAppDesign';
+import {
+  AnnouncementBar, BeforeAfter, BentoGrid, ImpactCalculator, ImpactMap, KurbanPicker,
+  LiveFeed, MonthlyPledge, PrayerTimes, QuickForm, Testimonials, TrustBadges,
+} from './extraBlocks';
 
 type P = { props: Record<string, any>; ink: string };
 
@@ -106,10 +110,11 @@ function Hero({ props }: P) {
   const b = useBrand();
   const open = useAction();
   const look = props.look || 'brand';
-  const image = resolveMediaUrl(props.image_url || (look === 'image' ? b.site?.hero?.image_url : null), b.site?.url);
-  const onImage = look === 'image' && !!image;
-  const card = look === 'card';
-  const ink = onImage ? '#FFFFFF' : card ? b.text : b.onPrimary;
+  const image = resolveMediaUrl(props.image_url || (['image', 'glass', 'split'].includes(look) ? b.site?.hero?.image_url : null), b.site?.url);
+  const onImage = (look === 'image' || look === 'glass') && !!image;
+  const card = look === 'card' || look === 'split';
+  const minimal = look === 'minimal';
+  const ink = onImage ? '#FFFFFF' : (card || minimal) ? b.text : b.onPrimary;
   const center = props.align === 'center';
   const PrimaryIcon = props.primary_action?.target === 'bagis-yap' ? Heart : null;
   const light = ink === '#FFFFFF';
@@ -141,10 +146,17 @@ function Hero({ props }: P) {
       </View>
     </View>
   );
+  if (minimal) {
+    return (
+      <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm }}>
+        {body}
+      </View>
+    );
+  }
   if (card) {
     return (
       <View style={{ margin: space.lg, backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', borderWidth: 1, borderColor: b.line }}>
-        {image ? <Cover uri={image} height={150} /> : null}
+        {image ? <Cover uri={image} height={look === 'split' ? 190 : 150} /> : null}
         {body}
       </View>
     );
@@ -154,10 +166,14 @@ function Hero({ props }: P) {
       {onImage ? (
         <>
           <Image source={{ uri: image! }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7, 18, 22, 0.48)' }]} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: look === 'glass' ? 'rgba(7, 18, 22, 0.38)' : 'rgba(7, 18, 22, 0.48)' }]} />
         </>
       ) : null}
-      {body}
+      {look === 'glass' ? (
+        <View style={{ backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: Math.max(b.radius, 18), borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)', padding: space.md }}>
+          {body}
+        </View>
+      ) : body}
     </View>
   );
 }
@@ -166,19 +182,26 @@ function Stories({ props, ink }: P) {
   const b = useBrand();
   const open = useAction();
   const items = listOf(props.items).filter((i) => i?.label);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
   if (!items.length) return null;
+  const active = activeIdx !== null ? items[activeIdx] : null;
+  const activeUri = active ? resolveMediaUrl(active.image_url, b.site?.url) : null;
+  const onTap = (item: any, idx: number) => {
+    if (item.title || item.text) setActiveIdx(idx);
+    else if (isKnown(item.action)) open(item.action);
+  };
   return (
     <View>
       <View style={s.pad}><Title text={props.title} ink={ink} /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.row, { paddingVertical: 4 }]}>
         {items.map((item, i) => {
           const uri = resolveMediaUrl(item.image_url, b.site?.url);
-          const clickable = isKnown(item.action);
+          const clickable = Boolean(item.title || item.text || isKnown(item.action));
           return (
             <Pressable
               key={i}
               disabled={!clickable}
-              onPress={() => open(item.action)}
+              onPress={() => onTap(item, i)}
               accessibilityRole="button"
               style={{ width: 76, alignItems: 'center', gap: 5 }}
             >
@@ -201,6 +224,57 @@ function Stories({ props, ink }: P) {
           );
         })}
       </ScrollView>
+      <Modal visible={active !== null} transparent animationType="fade" onRequestClose={() => setActiveIdx(null)}>
+        {active ? (
+          <View style={{ flex: 1, backgroundColor: '#071216', justifyContent: 'space-between' }}>
+            {activeUri ? <Image source={{ uri: activeUri }} style={[StyleSheet.absoluteFill, { opacity: 0.85 }]} resizeMode="cover" /> : null}
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7,18,22,0.48)' }]} />
+            <View style={{ paddingTop: 52, paddingHorizontal: 18, gap: 12 }}>
+              <View style={{ flexDirection: 'row', gap: 4 }}>
+                {items.map((_, i) => (
+                  <View key={i} style={{ flex: 1, height: 3, borderRadius: 2, backgroundColor: i <= (activeIdx ?? 0) ? '#FFFFFF' : 'rgba(255,255,255,0.32)' }} />
+                ))}
+              </View>
+              <View style={s.between}>
+                <Text style={{ color: '#FFFFFF', fontSize: b.fs(14), fontWeight: '800' }}>{active.label}</Text>
+                <Pressable onPress={() => setActiveIdx(null)} accessibilityRole="button"
+                  style={[s.center, { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.45)' }]}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>✕</Text>
+                </Pressable>
+              </View>
+            </View>
+            <View style={{ padding: 22, paddingBottom: 42, gap: 10, backgroundColor: 'rgba(7,18,22,0.72)' }}>
+              {active.badge ? (
+                <View style={{ alignSelf: 'flex-start', backgroundColor: b.accent, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 99 }}>
+                  <Text style={{ color: b.onAccent, fontSize: 11, fontWeight: '800' }}>{active.badge}</Text>
+                </View>
+              ) : null}
+              <Text style={{ color: '#FFFFFF', fontSize: b.fs(22), fontWeight: '800' }}>{active.title || active.label}</Text>
+              {active.text ? <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: b.fs(14), lineHeight: b.fs(20) }}>{active.text}</Text> : null}
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                {isKnown(active.action) ? (
+                  <Pressable
+                    onPress={() => { const act = active.action; setActiveIdx(null); open(act); }}
+                    accessibilityRole="button"
+                    style={[s.button, { flex: 1, backgroundColor: b.primary, borderRadius: b.buttonRadius }]}
+                  >
+                    <Text style={{ color: b.onPrimary, fontSize: b.fs(14), fontWeight: '800' }}>{active.button_label || 'İncele / Bağış Yap'}</Text>
+                  </Pressable>
+                ) : null}
+                {items.length > 1 ? (
+                  <Pressable
+                    onPress={() => setActiveIdx(((activeIdx ?? 0) + 1) % items.length)}
+                    accessibilityRole="button"
+                    style={[s.button, { backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: b.buttonRadius }]}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: b.fs(13), fontWeight: '700' }}>Sonraki ›</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </Modal>
     </View>
   );
 }
@@ -209,21 +283,21 @@ function BannerSlider({ props }: P) {
   const b = useBrand();
   const open = useAction();
   const { width } = useWindowDimensions();
-  const cardW = width - space.lg * 2;
-  const slides = listOf(props.items).filter((i) => i?.image_url);
   const look = props.look || 'overlay';
-  const height = props.height || 158;
+  const cardW = look === 'peek' ? Math.round(width * 0.78) : look === 'cinematic' ? width : width - space.lg * 2;
+  const slides = listOf(props.items).filter((i) => i?.image_url);
+  const height = props.height || (look === 'cinematic' ? 210 : 158);
   if (!slides.length) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast"
-      snapToInterval={cardW + space.sm} contentContainerStyle={s.row}>
+      snapToInterval={cardW + (look === 'cinematic' ? 0 : space.sm)} contentContainerStyle={look === 'cinematic' ? undefined : s.row}>
       {slides.map((item, i) => {
-        const over = look === 'overlay';
+        const over = look === 'overlay' || look === 'peek' || look === 'cinematic';
         const texts = look !== 'plain' && (item.title || item.text);
         return (
           <Pressable key={i} disabled={!isKnown(item.action)} onPress={() => open(item.action)}
             accessibilityRole="button" accessibilityLabel={item.title || 'Slayt'}
-            style={{ width: cardW, borderRadius: b.radius, overflow: 'hidden', backgroundColor: b.surface }}>
+            style={{ width: cardW, borderRadius: look === 'cinematic' ? 0 : b.radius, overflow: 'hidden', backgroundColor: b.surface }}>
             <Cover uri={resolveMediaUrl(item.image_url, b.site?.url)} height={height} />
             {texts ? (
               <View style={over ? s.bannerOverlay : { padding: space.md }}>
@@ -364,6 +438,14 @@ function CampaignList({ props, ink }: P) {
           : shown.length === 0 ? (
             <View style={{ backgroundColor: b.surface, borderRadius: b.radius, padding: space.xl, alignItems: 'center' }}>
               <Text style={{ color: b.muted, fontSize: b.fs(14) }}>Bu kategoride aktif kampanya bulunamadı.</Text>
+            </View>
+          ) : props.look === 'grid' ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              {shown.map((c) => (
+                <View key={c.id} style={{ width: '48.2%' }}>
+                  <CampaignCard c={c} />
+                </View>
+              ))}
             </View>
           ) : shown.map((c) => <CampaignCard key={c.id} c={c} compact={props.look === 'compact'} />)}
       </View>
@@ -826,6 +908,18 @@ const BLOCKS: Record<string, React.ComponentType<P>> = {
   countdown: Countdown,
   spacer: Spacer,
   divider: Divider,
+  announcement_bar: AnnouncementBar,
+  bento_grid: BentoGrid,
+  live_feed: LiveFeed,
+  trust_badges: TrustBadges,
+  impact_calculator: ImpactCalculator,
+  monthly_pledge: MonthlyPledge,
+  prayer_times: PrayerTimes,
+  kurban_picker: KurbanPicker,
+  before_after: BeforeAfter,
+  testimonials: Testimonials,
+  impact_map: ImpactMap,
+  quick_form: QuickForm,
 };
 
 const SPACE: Record<string, number> = { none: 0, small: 6, normal: space.md, large: 28 };
