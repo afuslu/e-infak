@@ -353,7 +353,7 @@ async def test_donor_column_filters_and_bulk_actions(db_session):
 
     deleted = await crm.bulk_donors(_request(org, "POST"), crm.DonorBulkIn(action="delete", ids=[a.id, c.id]), db_session, admin)
     assert deleted == {"selected": 2, "deleted": 1, "skipped": 1,  # the donor with a donation stays
-                       "reasons": [{"label": "makbuz kaydı", "count": 1}]}
+                       "reasons": [{"label": "makbuz kaydı", "count": 1}], "cancelled_only": []}
     assert await listed() == ["Ayşe", "Ali"]
 
 
@@ -629,7 +629,7 @@ async def test_only_old_failed_payments_go_with_the_donor_card(db_session):
     assert out == {"selected": 4, "deleted": 1, "skipped": 3, "reasons": [
         {"label": "iptal edilmiş makbuz kaydı", "count": 1},
         {"label": "online ödeme denemesi", "count": 3},
-    ]}
+    ], "cancelled_only": []}
     left = set((await db_session.execute(select(Donor.id).where(Donor.id.in_([old, single, fresh, pending, cancelled])))).scalars())
     assert left == {fresh, pending, cancelled}
     for model in (PaymentAttempt, PaymentOrderItem):
@@ -755,6 +755,14 @@ async def test_staff_delete_donor_together_with_cancelled_receipts(db_session):
 
     async def left(donor_id):
         return (await db_session.execute(select(func.count(Donation.id)).where(Donation.donor_id == donor_id))).scalar_one()
+
+    async def bulk(user, *ids):
+        return await crm.bulk_donors(_request(org, "POST"), crm.DonorBulkIn(action="delete", ids=list(ids)), db_session, user)
+
+    out = await bulk(admin, plain, valid)
+    assert out["deleted"] == 0 and out["cancelled_only"] == [str(plain)]
+    out = await bulk(clerk, plain)
+    assert out["cancelled_only"] == [] and "yetkisi gerekir" in out["reasons"][0]["label"]
 
     with pytest.raises(HTTPException) as ask:
         await remove(plain, admin, False)

@@ -733,6 +733,8 @@ async def delete_donor(request: Request, donor_id: UUID, db: AsyncSession = Depe
 
 
 CANCELLED_RECEIPT = "iptal edilmiş makbuz kaydı"
+# Bulk delete offers to remove cancelled receipts too, but never for a mass selection.
+CONFIRMABLE_CARDS = 50
 
 
 # A bank may still confirm a payment that looked failed; only older attempts may go with the card.
@@ -917,8 +919,9 @@ async def bulk_donors(request: Request, payload: DonorBulkIn, db: AsyncSession =
         blocked = [(what, select(model.id).where(model.donor_id == Donor.id, *counts).exists())
                    for model, what, counts in _donor_delete_blockers()]
         ids = (await db.execute(select(Donor.id).where(*conditions, *(~has for _, has in blocked)))).scalars().all()
-        reasons = []
+        reasons, cancelled_only = [], []
         if len(ids) < count:
+            can_purge = has_capability(current_user, "receipts.cancel")
             # Why the rest stays; a card may be held by more than one kind of record.
             allowed = (await db.execute(select(func.count(Donor.id)).where(*conditions))).scalar_one()
             if allowed < count:
@@ -926,7 +929,13 @@ async def bulk_donors(request: Request, payload: DonorBulkIn, db: AsyncSession =
             for what, has in blocked:
                 held = (await db.execute(select(func.count(Donor.id)).where(*conditions, has))).scalar_one()
                 if held:
+                    if what == CANCELLED_RECEIPT and not can_purge:
+                        what = f"{what} (silmek için “Makbuz iptal edebilsin” yetkisi gerekir)"
                     reasons.append({"label": what, "count": held})
+            if can_purge and count <= CONFIRMABLE_CARDS:
+                # Only cancelled receipts hold these; the client asks, then deletes them one by one.
+                cancelled_only = [str(i) for i in (await db.execute(select(Donor.id).where(*conditions, *(
+                    has if what == CANCELLED_RECEIPT else ~has for what, has in blocked)))).scalars()]
         if ids:
             from sqlalchemy import delete as sql_delete
 
@@ -934,7 +943,8 @@ async def bulk_donors(request: Request, payload: DonorBulkIn, db: AsyncSession =
             await db.execute(sql_delete(Donor).where(Donor.id.in_(ids)))
         _audit(db, org_id, current_user, "bagisci_toplu_sil", {"deleted": len(ids), "selected": count})
         await db.commit()
-        return {"selected": count, "deleted": len(ids), "skipped": count - len(ids), "reasons": reasons}
+        return {"selected": count, "deleted": len(ids), "skipped": count - len(ids), "reasons": reasons,
+                "cancelled_only": cancelled_only}
 
     # update
     ensure_capability(current_user, "donors.update", "Bağışçı güncelleme yetkiniz yok")

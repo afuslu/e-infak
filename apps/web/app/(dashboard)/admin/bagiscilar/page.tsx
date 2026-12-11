@@ -117,16 +117,36 @@ function DonorsPage() {
   const runDelete = async () => {
     const ok = await confirmDialog({
       title: `${picked.toLocaleString('tr-TR')} bağışçı silinsin mi?`,
-      text: 'Makbuzu (iptal edilmiş olsa da), üyeliği veya başka bir bağış kaydı olan kartlar silinmez. Silinen kayıtlar geri alınamaz.',
+      text: 'Makbuzu, üyeliği veya başka bir bağış kaydı olan kartlar silinmez. Silinen kayıtlar geri alınamaz.',
       danger: true, confirmLabel: 'Sil',
     })
     if (!ok) return
     try {
-      const r = await adminSend<{ deleted: number; skipped: number; reasons?: { label: string; count: number }[] }>('post', '/donors/bulk', { action: 'delete', ...target() })
-      const { deleted, skipped, reasons = [] } = r.data
+      const r = await adminSend<{ deleted: number; skipped: number; reasons?: { label: string; count: number }[]; cancelled_only?: string[] }>('post', '/donors/bulk', { action: 'delete', ...target() })
+      const { reasons = [], cancelled_only: held = [] } = r.data
+      let { deleted, skipped } = r.data
+      let failure = ''
+      const withReceipts = held.length > 0 && await confirmDialog({
+        title: `${held.length} kartta iptal edilmiş makbuz var. Makbuzla birlikte kalıcı olarak silinsin mi?`,
+        text: 'Geri getirilemez. Makbuz numarası bir daha kullanılmaz; kimin sildiği kayıtlarda kalır.',
+        danger: true, confirmLabel: 'Hepsini sil',
+      })
+      if (withReceipts) {
+        for (const id of held) {
+          try {
+            await adminSend('delete', `/donors/${id}?with_cancelled_receipts=true`)
+            deleted += 1
+            skipped -= 1
+          } catch (err) {
+            failure = apiErrorMessage(err, 'Bağışçı silinemedi')
+          }
+        }
+      }
       if (skipped) {
-        const why = reasons.map((x) => (picked > 1 ? `${x.label} (${x.count} kart)` : x.label)).join(', ')
-        toast.error(`${deleted ? `${deleted} kayıt silindi, ${skipped} kayıt silinemedi` : 'Silinemedi'}.${why ? ` Sebep: ${why}.` : ''}${reasons.length ? ' Mükerrer kartsa kartı açıp “Birleştir”i kullanın.' : ''}`)
+        // Cards just handled above are no longer explained by the first answer.
+        const others = withReceipts && r.data.skipped === held.length ? [] : reasons
+        const why = [...others.map((x) => (picked > 1 ? `${x.label} (${x.count} kart)` : x.label)), failure].filter(Boolean).join(', ')
+        toast.error(`${deleted ? `${deleted} kayıt silindi, ${skipped} kayıt silinemedi` : 'Silinemedi'}.${why ? ` Sebep: ${why}.` : ''}`)
       } else {
         toast.ok(`${deleted} kayıt silindi.`)
       }
