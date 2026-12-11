@@ -636,7 +636,7 @@ async def test_only_old_failed_payments_go_with_the_donor_card(db_session):
         assert (await db_session.execute(select(func.count(model.id)).where(model.order_id == old_order))).scalar_one() == 0
 
 
-async def test_cancelled_staff_receipt_is_purged_by_admin_only_and_its_numbers_stay_used(db_session):
+async def test_cancelled_staff_receipt_purge_needs_permission_and_its_numbers_stay_used(db_session):
     from sqlalchemy import select
 
     from app.models.audit_log import AuditLog
@@ -647,7 +647,7 @@ async def test_cancelled_staff_receipt_is_purged_by_admin_only_and_its_numbers_s
     org, admin, campaign = await _setup(db_session)
     donor = Donor(organization_id=org.id, first_name="Ali", last_name="Kart")
     clerk = User(organization_id=org.id, email=f"{uuid.uuid4().hex}@example.com", hashed_password="x",
-                 first_name="Crm", last_name="Memur", role=UserRole.MUHASEBE)
+                 first_name="Crm", last_name="Memur", role=UserRole.READONLY)
     book = ReceiptBook(organization_id=org.id, series="A", start_no=1, end_no=50, next_no=1)
     db_session.add_all([donor, clerk, book])
     await db_session.flush()
@@ -707,3 +707,73 @@ async def test_donor_card_can_be_deleted_after_its_cancelled_receipt_is_purged(d
     await db_session.commit()
     await crm.purge_receipt(_request(org, "POST"), receipt.id, db_session, admin)
     assert await crm.delete_donor(_request(org, "DELETE"), donor.id, db_session, admin) == {"deleted": True}
+
+
+async def test_staff_delete_donor_together_with_cancelled_receipts(db_session):
+    from sqlalchemy import func, select
+
+    from app.models.automation import BankTransaction
+    from app.models.staff import StaffRole
+
+    org, admin, campaign = await _setup(db_session)
+
+    def staff(*capabilities):
+        role = StaffRole(organization_id=org.id, name=uuid.uuid4().hex[:12], permissions=list(capabilities))
+        return User(organization_id=org.id, email=f"{uuid.uuid4().hex}@example.com", hashed_password="x", first_name="Crm",
+                    last_name="Memur", role=UserRole.READONLY, staff_role=role)
+
+    donors_only = ("donors.view_all", "donors.update", "donors.update_all", "donors.delete", "receipts.view_all")
+    clerk, trusted = staff(*donors_only), staff(*donors_only, "receipts.cancel")
+    db_session.add_all([clerk, trusted])
+
+    async def card(*receipts):
+        donor = Donor(organization_id=org.id, first_name="Ali", last_name="Kart")
+        db_session.add(donor)
+        await db_session.flush()
+        made = [Donation(**{"organization_id": org.id, "campaign_id": campaign.id, "donor_id": donor.id,
+                            "receipt_number": f"R-{uuid.uuid4().hex[:10]}", "amount_cents": 100, "currency": "TRY",
+                            "payment_method": PaymentMethod.CASH, "status": DonationStatus.CANCELLED,
+                            "payment_provider": "manual", **over}) for over in receipts]
+        db_session.add_all(made)
+        await db_session.flush()
+        return donor.id, [d.id for d in made]
+
+    group = uuid.uuid4().hex
+    plain, _ = await card({"payment_details": {"receipt_group": group}}, {"payment_details": {"receipt_group": group}}, {})
+    valid, _ = await card({}, {"status": DonationStatus.CONFIRMED})
+    banked, banked_ids = await card({}, {})
+    shared = uuid.uuid4().hex
+    split, _ = await card({"payment_details": {"receipt_group": shared}})
+    await card({"payment_details": {"receipt_group": shared}})
+    for receipt_id in banked_ids[1:]:
+        db_session.add(BankTransaction(organization_id=org.id, external_id=uuid.uuid4().hex, amount_cents=100,
+                                       booked_at=datetime.now(timezone.utc), donation_id=receipt_id))
+    await db_session.commit()
+
+    async def remove(donor_id, user, confirm):
+        return await crm.delete_donor(_request(org, "DELETE"), donor_id, db_session, user, with_cancelled_receipts=confirm)
+
+    async def left(donor_id):
+        return (await db_session.execute(select(func.count(Donation.id)).where(Donation.donor_id == donor_id))).scalar_one()
+
+    with pytest.raises(HTTPException) as ask:
+        await remove(plain, admin, False)
+    assert ask.value.detail["code"] == "cancelled_receipts" and ask.value.detail["count"] == 3 and ask.value.detail["can_purge"]
+    for confirm in (False, True):
+        with pytest.raises(HTTPException):
+            await remove(plain, clerk, confirm)
+    assert await left(plain) == 3
+
+    for donor_id, receipts in ((valid, 2), (banked, 2), (split, 1)):
+        with pytest.raises(HTTPException) as refused:
+            await remove(donor_id, admin, True)
+        assert refused.value.status_code == 409 and isinstance(refused.value.detail, str)
+        await db_session.refresh(admin)
+        await db_session.refresh(org)
+        assert await left(donor_id) == receipts  # nothing is half deleted
+
+    await db_session.refresh(trusted)
+    await db_session.refresh(trusted, ["staff_role"])
+    await db_session.refresh(trusted.staff_role)
+    assert await remove(plain, trusted, True) == {"deleted": True}  # not an administrator, only receipts.cancel
+    assert await left(plain) == 0 and await db_session.get(Donor, plain) is None

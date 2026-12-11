@@ -11,6 +11,7 @@ import { QuickSmsDialog, sentNotice } from '../../../../components/admin/QuickSm
 import { QuickWhatsAppDialog } from '../../../../components/admin/QuickWhatsAppDialog'
 import { Modal, WhatsAppIcon, confirmDialog, toast } from '../../../../components/admin/ui'
 import { EMPTY_SELECTION, type ListColumn, type ListSelection, ListView, RowAction, usePageSize } from '../../../../components/admin/ListView'
+import { deleteDonor } from '../../../../components/admin/donors/deleteDonor'
 import { DonorForm } from '../../../../components/admin/donors/DonorForm'
 import { CallButton } from '../../../../components/admin/donors/DonorCardView'
 import { useDonorContext } from '../../../../components/admin/donors/useDonorContext'
@@ -279,8 +280,7 @@ function DonorsPage() {
               {d.phone && <CallButton donorId={d.id} compact />}
               {perms.remove && d.total_donations === 0 && (
                 <RowAction label="Sil" icon={Trash2} tone="danger" onClick={async () => {
-                  if (!(await confirmDialog({ title: `"${d.full_name}" silinsin mi?`, text: 'Kayıt kalıcı olarak silinecek.', danger: true }))) return
-                  try { await adminSend('delete', `/donors/${d.id}`); toast.ok('Bağışçı silindi'); load() } catch (err) { toast.error(apiErrorMessage(err, 'Silinemedi')) }
+                  if (await deleteDonor(d.id, d.full_name, 'Kayıt kalıcı olarak silinecek.')) load()
                 }} />
               )}
             </>

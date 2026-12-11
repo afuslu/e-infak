@@ -692,22 +692,47 @@ async def update_donor(request: Request, donor_id: UUID, payload: DonorUpdate, d
 
 @router.delete("/donors/{donor_id}")
 async def delete_donor(request: Request, donor_id: UUID, db: AsyncSession = Depends(get_db),
-                       current_user: User = Depends(get_current_user)):
-    """Bağışı ve üyeliği bulunmayan hatalı/test bağışçı kaydını KVKK kapsamında siler."""
+                       current_user: User = Depends(get_current_user), with_cancelled_receipts: bool = False):
+    """Bağışı ve üyeliği bulunmayan hatalı/test bağışçı kaydını KVKK kapsamında siler.
+
+    Kartı yalnız iptal edilmiş makbuz tutuyorsa 409 ``cancelled_receipts`` döner; makbuz iptal yetkilisi onaylayınca
+    ``with_cancelled_receipts`` ile makbuzlar da kalıcı silinir.
+    """
     org_id = _org_id(request)
     donor = await _get_donor(db, org_id, donor_id)
     ensure_capability(current_user, "donors.delete", "Bağışçı silme yetkiniz yok")
     if donor.assigned_user_id != current_user.id:
         ensure_capability(current_user, "donors.update_all", "Yalnız temsilcisi olduğunuz bağışçıları silebilirsiniz")
+    cancelled: list = []
     for model, what, counts in _donor_delete_blockers():
-        if (await db.execute(select(model.id).where(model.donor_id == donor.id, *counts).limit(1))).first():
+        if what == CANCELLED_RECEIPT:
+            cancelled = list((await db.execute(select(model.id).where(model.donor_id == donor.id, *counts))).scalars())
+        elif (await db.execute(select(model.id).where(model.donor_id == donor.id, *counts).limit(1))).first():
             raise HTTPException(status_code=409, detail=f"Bu bağışçının {what} var; kart silinemez. "
                                                         "Mükerrer kartsa “Birleştir” ile asıl karta taşıyın")
+    can_purge = has_capability(current_user, "receipts.cancel")
+    if cancelled and not (with_cancelled_receipts and can_purge):
+        raise HTTPException(status_code=409, detail={
+            "code": "cancelled_receipts", "count": len(cancelled), "can_purge": can_purge,
+            "message": f"Bu kartta {len(cancelled)} iptal edilmiş makbuz var; " + (
+                "silmek için onay verin" if can_purge else "silmek için makbuz iptal yetkiniz yok")})
+    if cancelled:
+        try:
+            gone: set = set()
+            for donation_id in cancelled:
+                if donation_id not in gone:
+                    gone.update(await _purge_receipt(db, org_id, donation_id, current_user, only_donor_id=donor_id))
+        except HTTPException:
+            await db.rollback()  # all or nothing: receipts already removed in this loop come back
+            raise
     _audit(db, org_id, current_user, "bagisci_sil", {"donor_id": str(donor.id), "full_name": donor.full_name})
     await _purge_donor_rows(db, [donor.id])
     await db.delete(donor)
     await db.commit()
     return {"deleted": True}
+
+
+CANCELLED_RECEIPT = "iptal edilmiş makbuz kaydı"
 
 
 # A bank may still confirm a payment that looked failed; only older attempts may go with the card.
@@ -746,7 +771,7 @@ def _donor_delete_blockers() -> list:
 
     return [
         (Donation, "makbuz kaydı", (Donation.status != DonationStatus.CANCELLED,)),
-        (Donation, "iptal edilmiş makbuz kaydı", (Donation.status == DonationStatus.CANCELLED,)), (Member, "üyelik kaydı", ()),
+        (Donation, CANCELLED_RECEIPT, (Donation.status == DonationStatus.CANCELLED,)), (Member, "üyelik kaydı", ()),
         (PaymentOrder, "online ödeme denemesi", (not_(_dead_order()),)),
         (Subscription, "düzenli bağış talimatı", ()), (Pledge, "taahhüt kaydı", ()),
         (KurbanShare, "kurban hissesi", ()), (WellShare, "su kuyusu hissesi", ()), (WaterWell, "su kuyusu kaydı", ()),
@@ -1008,7 +1033,7 @@ def _donation_row(d: Donation, names: dict) -> dict:
         "online": not is_staff_receipt(d),
         "removable": d.status == DonationStatus.CONFIRMED or (
             is_staff_receipt(d) and d.status == DonationStatus.PENDING),
-        # POST /donations/{id}/purge (organisation admin only): a cancelled staff receipt may be deleted for good.
+        # POST /donations/{id}/purge (needs receipts.cancel): a cancelled staff receipt may be deleted for good.
         "purgeable": _purgeable(d),
         "movable": is_staff_receipt(d) or d.status == DonationStatus.CONFIRMED,
         "bank_matched": bool((d.payment_details or {}).get("bank_transaction_id")),
@@ -1917,10 +1942,9 @@ async def remove_receipt(request: Request, donation_id: UUID, payload: CancelIn,
     return result
 
 
-@router.post("/donations/{donation_id}/purge")
-async def purge_receipt(request: Request, donation_id: UUID, db: AsyncSession = Depends(get_db),
-                        current_user: User = Depends(get_current_user)):
-    """"Kalıcı sil": iptal edilmiş, elle girilmiş makbuzu geri dönüşsüz siler; numarası bir daha verilmez."""
+async def _purge_receipt(db: AsyncSession, org_id: UUID, donation_id: UUID, current_user: User,
+                         *, only_donor_id: Optional[UUID] = None) -> list[UUID]:
+    """Delete a cancelled staff receipt (all its items) for good; returns the deleted ids, the caller commits."""
     from sqlalchemy import delete as sql_delete
 
     from app.models.automation import BankTransaction
@@ -1930,17 +1954,16 @@ async def purge_receipt(request: Request, donation_id: UUID, db: AsyncSession = 
     from app.models.orphan import OrphanSponsorship
     from app.models.receipt_book import ReceiptBook
     from app.models.sponsorship import PledgeInstallment, WellShare
-    from app.models.user import UserRole
     from app.services.receipt_books import advance, voided_numbers
     from app.services.receipt_seq import next_receipt_seq
 
-    org_id = _org_id(request)
-    if current_user.role not in (UserRole.STK_ADMIN, UserRole.PLATFORM_ADMIN) or current_user.staff_role_id:
-        raise HTTPException(status_code=403, detail="Makbuzu yalnız kurum yöneticisi kalıcı silebilir")
+    ensure_capability(current_user, "receipts.cancel", "Makbuz silme yetkiniz yok")
     donation = await _staff_receipt(db, org_id, donation_id, current_user)
     lines = await _receipt_lines(db, org_id, donation)
     if not all(_purgeable(line) for line in lines):
         raise HTTPException(status_code=409, detail="Yalnız iptal edilmiş ve elle girilmiş makbuz kalıcı silinebilir")
+    if only_donor_id and any(line.donor_id != only_donor_id for line in lines):
+        raise HTTPException(status_code=409, detail="Makbuzun bir kalemi başka bağışçının kartında; kart silinemez")
     ids = [line.id for line in lines]
     for model, what in ((BankTransaction, "banka hareketine"), (KurbanShare, "kurban hissesine"),
                         (WellShare, "su kuyusu hissesine"), (OrphanSponsorship, "yetim sponsorluğuna"),
@@ -1977,6 +2000,14 @@ async def purge_receipt(request: Request, donation_id: UUID, db: AsyncSession = 
         })
     await db.flush()
     await db.execute(sql_delete(Donation).where(Donation.id.in_(ids)))
+    return ids
+
+
+@router.post("/donations/{donation_id}/purge")
+async def purge_receipt(request: Request, donation_id: UUID, db: AsyncSession = Depends(get_db),
+                        current_user: User = Depends(get_current_user)):
+    """"Kalıcı sil": iptal edilmiş, elle girilmiş makbuzu geri dönüşsüz siler; numarası bir daha verilmez."""
+    ids = await _purge_receipt(db, _org_id(request), donation_id, current_user)
     await db.commit()
     return {"deleted": len(ids)}
 
