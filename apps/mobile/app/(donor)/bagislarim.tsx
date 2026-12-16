@@ -31,6 +31,8 @@ const STATUS_LABELS: Record<string, { label: string; tone: 'ok' | 'warn' | 'dang
   pending: { label: 'Bekliyor', tone: 'warn' },
   failed: { label: 'Başarısız', tone: 'danger' },
   cancelled: { label: 'İptal', tone: 'muted' },
+  refunded: { label: 'İade edildi', tone: 'muted' },
+  partially_refunded: { label: 'Kısmen iade', tone: 'muted' },
 };
 
 export default function DonorDonationsScreen() {

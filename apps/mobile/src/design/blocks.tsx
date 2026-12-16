@@ -1,20 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, ChevronUp, Heart, Phone, Play, Plus, ShoppingBag } from 'lucide-react-native';
 import {
-  CATEGORY_LABELS, fetchCampaigns, fetchContentPosts, fetchDonationCategories, PublicCampaign, resolveMediaUrl,
+  CATEGORY_LABELS, fetchContentPosts, fetchDonationCategories, PublicCampaign, resolveMediaUrl,
 } from '@/api/public';
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { notify } from '@/components/toast';
-import { useCart } from '@/context/CartContext';
-import { needsChoice } from '@/lib/donationOptions';
 import { call, money, openUrl, toCents } from '@/lib/format';
 import { radius, space } from '@/theme';
 import { isKnown } from './actions';
+import { FontContext, Text } from './Text';
+import { percent, useCampaigns, useDonateAmount, useQuickAdd } from './donate';
 import { iconOf } from './icons';
 import { AppAction, onColor } from './types';
-import { Brand, useAction, useBrand, usePreview } from './useAppDesign';
+import { Brand, useAction, useBrand } from './useAppDesign';
 import {
   AnnouncementBar, BeforeAfter, BentoGrid, ImpactCalculator, ImpactMap, KurbanPicker,
   LiveFeed, MonthlyPledge, PrayerTimes, QuickForm, Testimonials, TrustBadges,
@@ -24,38 +24,17 @@ import {
   FaqSearch, FloatingSupport, GiftCertificate, GoalRing, Marquee, MealCounter, OrphanCards,
   PollCard, ReelsFeed, SwipeDeck, TeamGrid, Timeline, WaterWellMap,
 } from './proBlocks';
+import {
+  DailyQuoteCard, DonorMilestones, FitreCounter, FundAllocation, GivingCircle,
+  GpsProofCard, LookbookGrid, ToggleDonate,
+} from './worldBlocks';
 
-type P = { props: Record<string, any>; ink: string };
+type P = { props: Record<string, any>; ink: string; id?: string };
+/** Şeffaf üst bar hero'nun üstündeyken içeriğin başlayacağı boşluk. */
+const HeroTop = createContext(0);
 
 const screen = (target: string): AppAction => ({ type: 'screen', target });
 const listOf = (value: any): any[] => (Array.isArray(value) ? value : []);
-
-export const useCampaigns = () =>
-  useQuery({ queryKey: ['public', 'campaigns', 'active'], queryFn: () => fetchCampaigns({ page_size: 100 }) });
-
-function useQuickAdd() {
-  const { addItem } = useCart();
-  const open = useAction();
-  const preview = usePreview();
-  return (c: PublicCampaign, cents?: number) => {
-    if (preview) return preview.blocked('Önizlemede sepete eklenmez.');
-    if (needsChoice(c)) return open({ type: 'campaign', target: c.slug });
-    addItem({
-      campaign_id: c.id,
-      campaign_slug: c.slug,
-      campaign_title: c.title,
-      cover_image_url: c.cover_image_url,
-      unit_amount_cents: cents || c.suggested_amounts_cents?.[0] || c.reference_amounts?.TRY || c.min_donation_cents || 10000,
-      quantity: 1,
-    });
-    notify(`${c.title} bağış sepetine eklendi.`);
-  };
-}
-
-const percent = (c: PublicCampaign) =>
-  c.show_collected !== false && c.target_cents && c.target_cents > 0
-    ? Math.min(100, Math.round(((c.collected_cents || 0) * 100) / c.target_cents))
-    : null;
 
 function Title({ text, ink, align, right }: { text?: string; ink: string; align?: string; right?: string }) {
   const b = useBrand();
@@ -113,6 +92,7 @@ function Bar({ value, track }: { value: number; track?: string }) {
 
 function Hero({ props }: P) {
   const b = useBrand();
+  const top = useContext(HeroTop);
   const open = useAction();
   const look = props.look || 'brand';
   const image = resolveMediaUrl(props.image_url || (['image', 'glass', 'split'].includes(look) ? b.site?.hero?.image_url : null), b.site?.url);
@@ -160,14 +140,14 @@ function Hero({ props }: P) {
   }
   if (card) {
     return (
-      <View style={{ margin: space.lg, backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', borderWidth: 1, borderColor: b.line }}>
+      <View style={{ margin: space.lg, backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', ...b.card }}>
         {image ? <Cover uri={image} height={look === 'split' ? 190 : 150} /> : null}
         {body}
       </View>
     );
   }
   return (
-    <View style={[s.heroBox, { backgroundColor: b.primary, borderBottomLeftRadius: b.radius + 10, borderBottomRightRadius: b.radius + 10 }, onImage && { minHeight: 268, justifyContent: 'flex-end', paddingBottom: space.xl + 16 }]}>
+    <View style={[s.heroBox, { backgroundColor: b.primary, borderBottomLeftRadius: b.radius + 10, borderBottomRightRadius: b.radius + 10 }, onImage && { minHeight: 268 + top, justifyContent: 'flex-end', paddingBottom: space.xl + 16 }, top ? { marginTop: 0, paddingTop: top } : null]}>
       {onImage ? (
         <>
           <Image source={{ uri: image! }} style={StyleSheet.absoluteFill} resizeMode="cover" />
@@ -354,7 +334,7 @@ function QuickCategories({ props, ink }: P) {
   );
 }
 
-function CampaignCard({ c, compact }: { c: PublicCampaign; compact?: boolean }) {
+function CampaignCard({ c, compact, mini }: { c: PublicCampaign; compact?: boolean; mini?: boolean }) {
   const b = useBrand();
   const open = useAction();
   const add = useQuickAdd();
@@ -376,8 +356,24 @@ function CampaignCard({ c, compact }: { c: PublicCampaign; compact?: boolean }) 
       </Pressable>
     );
   }
+  if (mini) {
+    return (
+      <Pressable onPress={go} style={{ flex: 1, backgroundColor: b.surface, borderRadius: Math.min(b.radius, 18), overflow: 'hidden', ...b.card }}>
+        <Cover uri={img} height={104} />
+        <View style={{ flex: 1, padding: 10, gap: 6 }}>
+          <Text numberOfLines={2} style={{ flex: 1, fontSize: b.fs(13), fontWeight: '800', color: b.text }}>{c.title}</Text>
+          {pct !== null ? <Bar value={pct} /> : null}
+          <Text numberOfLines={1} style={{ fontSize: b.fs(14), fontWeight: '800', color: b.primary }}>{price}</Text>
+          <View style={[s.donateBtn, { backgroundColor: b.primary, justifyContent: 'center', paddingHorizontal: 8 }]}>
+            <Heart size={14} color={b.onPrimary} />
+            <Text numberOfLines={1} style={{ color: b.onPrimary, fontSize: b.fs(12), fontWeight: '800' }}>Bağış Yap</Text>
+          </View>
+        </View>
+      </Pressable>
+    );
+  }
   return (
-    <Pressable onPress={go} style={{ backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', borderWidth: 1, borderColor: b.line }}>
+    <Pressable onPress={go} style={{ backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', ...b.card }}>
       {img ? <Cover uri={img} height={175} /> : null}
       <View style={{ padding: space.md, gap: 8 }}>
         <View style={s.between}>
@@ -448,7 +444,7 @@ function CampaignList({ props, ink }: P) {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               {shown.map((c) => (
                 <View key={c.id} style={{ width: '48.2%' }}>
-                  <CampaignCard c={c} />
+                  <CampaignCard c={c} mini />
                 </View>
               ))}
             </View>
@@ -523,7 +519,7 @@ function Progress({ props }: P) {
   return (
     <View style={s.pad}>
       <Pressable onPress={() => open({ type: 'campaign', target: c.slug })}
-        style={{ backgroundColor: b.surface, borderRadius: b.radius, padding: space.lg, gap: 10, borderWidth: 1, borderColor: b.line }}>
+        style={{ backgroundColor: b.surface, borderRadius: b.radius, padding: space.lg, gap: 10, ...b.card }}>
         <Text style={{ fontSize: b.fs(15), fontWeight: '800', color: b.text }}>{props.title || c.title}</Text>
         <Bar value={pct} />
         <Text style={{ fontSize: b.fs(12), color: b.muted }}>{money(c.collected_cents || 0)} / {money(c.target_cents || 0)}</Text>
@@ -535,14 +531,17 @@ function Progress({ props }: P) {
 function QuickDonate({ props }: P) {
   const b = useBrand();
   const add = useQuickAdd();
-  const c = usePicked(props.campaign);
+  const donate = useDonateAmount();
+  const { data: campaigns = [] } = useCampaigns();
+  // Kampanya seçilmemişse tahmin edilmez (bağış yanlış kaleme gider): tutarla bağış ekranı açılır.
+  const c = props.campaign ? campaigns.find((x) => x.id === props.campaign) : undefined;
   const amounts = listOf(props.amounts).map((a) => Number(a?.amount)).filter((n) => n > 0);
   const choices = amounts.length ? amounts : [100, 250, 500];
   const [value, setValue] = useState(String(choices[0]));
-  if (!c) return null;
   const submit = () => {
     const cents = toCents(value) || 0;
     if (!(cents > 0)) return notify('Geçerli bir tutar girin.');
+    if (!c) return donate(cents / 100);
     if (c.min_donation_cents && cents < c.min_donation_cents) return notify(`En az ${money(c.min_donation_cents)} bağışlayabilirsiniz.`);
     add(c, cents);
   };
@@ -550,12 +549,12 @@ function QuickDonate({ props }: P) {
   return (
     <View style={[s.pad, floating && { marginTop: -32, zIndex: 10 }]}>
       <View style={[
-        { backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), padding: space.lg, gap: space.md, borderWidth: 1, borderColor: b.line },
+        { backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), padding: space.lg, gap: space.md, ...b.card },
         floating && { shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
       ]}>
         {props.title ? <Text style={{ fontSize: b.fs(17), fontWeight: '800', color: b.text }}>{props.title}</Text> : null}
         {props.text ? <Text style={{ fontSize: b.fs(13), color: b.muted }}>{props.text}</Text> : null}
-        <Text style={{ fontSize: b.fs(12), color: b.primary, fontWeight: '700' }}>{c.title}</Text>
+        {c ? <Text style={{ fontSize: b.fs(12), color: b.primary, fontWeight: '700' }}>{c.title}</Text> : null}
         <View style={s.wrap}>
           {choices.map((n, i) => {
             const on = value === String(n);
@@ -569,7 +568,7 @@ function QuickDonate({ props }: P) {
         </View>
         <TextInput value={value} onChangeText={setValue} keyboardType="decimal-pad" accessibilityLabel="Bağış tutarı"
           style={{ borderWidth: 1, borderColor: b.line, borderRadius: b.buttonRadius, padding: 12, fontSize: b.fs(16), color: b.text }} />
-        <Button label={props.button_label || 'Sepete Ekle'} onPress={submit} />
+        <Button label={c ? props.button_label || 'Sepete Ekle' : 'Bağış Kalemini Seç'} onPress={submit} />
       </View>
     </View>
   );
@@ -706,7 +705,7 @@ function Faq({ props, ink }: P) {
       <Title text={props.title} ink={ink} />
       {listOf(props.items).map((item, i) => (
         <Pressable key={i} onPress={() => setOpen(open === i ? null : i)} accessibilityRole="button" accessibilityState={{ expanded: open === i }}
-          style={{ backgroundColor: b.surface, borderRadius: b.buttonRadius, borderWidth: 1, borderColor: b.line, padding: space.md, gap: 8 }}>
+          style={{ backgroundColor: b.surface, borderRadius: b.buttonRadius, ...b.card, padding: space.md, gap: 8 }}>
           <View style={s.between}>
             <Text style={{ flex: 1, fontSize: b.fs(14), fontWeight: '700', color: b.text }}>{item.question}</Text>
             {open === i ? <ChevronUp size={18} color={b.primary} /> : <ChevronDown size={18} color={b.primary} />}
@@ -728,7 +727,7 @@ function Stats({ props, ink }: P) {
       <Title text={props.title} ink={ink} />
       <View style={[s.wrap, band && { backgroundColor: b.primary, borderRadius: b.radius, padding: space.md }]}>
         {items.map((item, i) => (
-          <View key={i} style={[{ flexGrow: 1, flexBasis: '28%', alignItems: 'center', padding: space.md }, !band && { backgroundColor: b.surface, borderRadius: Math.min(b.radius, 16), borderWidth: 1, borderColor: b.line }]}>
+          <View key={i} style={[{ flexGrow: 1, flexBasis: '28%', alignItems: 'center', padding: space.md }, !band && { backgroundColor: b.surface, borderRadius: Math.min(b.radius, 16), ...b.card }]}>
             <Text style={{ fontSize: b.fs(20), fontWeight: '900', color: band ? b.onPrimary : b.primary }}>{item.value}</Text>
             <Text style={{ fontSize: b.fs(11), color: band ? b.onPrimary : b.muted, textAlign: 'center' }}>{item.label}</Text>
           </View>
@@ -743,7 +742,7 @@ function ContactCard({ props }: P) {
   const phone = b.site?.contact?.phone;
   return (
     <View style={s.pad}>
-      <View style={{ backgroundColor: b.surface, borderRadius: b.radius, padding: space.lg, borderWidth: 1, borderColor: b.line, gap: space.sm }}>
+      <View style={{ backgroundColor: b.surface, borderRadius: b.radius, padding: space.lg, ...b.card, gap: space.sm }}>
         <Text style={{ fontSize: b.fs(15), fontWeight: '800', color: b.text }}>{props.title || b.name}</Text>
         {phone ? (
           <Pressable onPress={() => call(phone)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -775,7 +774,7 @@ function NewsList({ props, ink }: P) {
     const row = look === 'list';
     return (
       <Pressable key={p.id} onPress={() => open({ type: 'news', target: p.slug })} accessibilityRole="button"
-        style={[{ backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', borderWidth: 1, borderColor: b.line }, row && s.compact, look === 'carousel' && { width: 240 }]}>
+        style={[{ backgroundColor: b.surface, borderRadius: b.radius, overflow: 'hidden', ...b.card }, row && s.compact, look === 'carousel' && { width: 240 }]}>
         {row ? <View style={{ width: 72, height: 72, borderRadius: Math.min(b.radius, 14), overflow: 'hidden' }}><Cover uri={img} height={72} /></View> : <Cover uri={img} height={140} />}
         <View style={[{ gap: 4 }, row ? { flex: 1 } : { padding: space.md }]}>
           <Text numberOfLines={2} style={{ fontSize: b.fs(14), fontWeight: '800', color: b.text }}>{p.title}</Text>
@@ -944,6 +943,14 @@ const BLOCKS: Record<string, React.ComponentType<P>> = {
   floating_support: FloatingSupport,
   faq_search: FaqSearch,
   timeline: Timeline,
+  toggle_donate: ToggleDonate,
+  fund_allocation: FundAllocation,
+  giving_circle: GivingCircle,
+  donor_milestones: DonorMilestones,
+  gps_proof_card: GpsProofCard,
+  daily_quote_card: DailyQuoteCard,
+  fitre_counter: FitreCounter,
+  lookbook_grid: LookbookGrid,
 };
 
 const SPACE: Record<string, number> = { none: 0, small: 6, normal: space.md, large: 28 };
@@ -960,11 +967,11 @@ function tone(b: Brand, value?: string): string | null {
 }
 
 /** Bir sayfanın blokları. Bu sürümün tanımadığı bloklar atlanır. */
-export function Blocks({ blocks }: { blocks: { id: string; type: string; props: Record<string, any> }[] }) {
+export function Blocks({ blocks, heroTop = 0 }: { blocks: { id: string; type: string; props: Record<string, any> }[]; heroTop?: number }) {
   const b = useBrand();
   return (
-    <>
-      {blocks.map((block) => {
+    <FontContext.Provider value={b.font}>
+      {blocks.map((block, index) => {
         const Block = BLOCKS[block.type];
         if (!Block) return null;
         const props = block.props || {};
@@ -972,13 +979,14 @@ export function Blocks({ blocks }: { blocks: { id: string; type: string; props: 
         const ink = props.tone === 'white' ? '#0F172A' : bg && props.tone !== 'soft' ? onColor(bg) : b.text;
         // Boş kalan blok (ör. banner yok) boşluk bırakmasın diye dolgu yalnız zemin rengi varken verilir.
         const pad = SPACE[props.space || 'normal'] ?? space.md;
+        const top = index === 0 ? heroTop : 0;
         return (
-          <View key={block.id} style={bg ? { backgroundColor: bg, paddingVertical: pad } : { marginVertical: pad / 2 }}>
-            <Block props={props} ink={ink} />
+          <View key={block.id} style={[bg ? { backgroundColor: bg, paddingVertical: pad } : { marginVertical: pad / 2 }, top ? { marginTop: 0, paddingTop: 0 } : null]}>
+            <HeroTop.Provider value={top}><Block id={block.id} props={props} ink={ink} /></HeroTop.Provider>
           </View>
         );
       })}
-    </>
+    </FontContext.Provider>
   );
 }
 

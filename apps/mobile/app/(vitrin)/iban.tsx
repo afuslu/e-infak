@@ -14,10 +14,28 @@ import { Copy, Landmark } from 'lucide-react-native';
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { fetchOrgSettings, fetchPublicPage } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { notify } from '@/components/toast';
+import { validTrIban } from '@/lib/format';
 import { radius, space } from '@/theme';
 
+type BankAccount = { bank: string; iban: string; holder?: string; currency?: string };
+
+function pageAccounts(blocks: unknown): BankAccount[] {
+  if (!Array.isArray(blocks)) return [];
+  return blocks.flatMap((block: any): BankAccount[] => [
+    ...(block?.type === 'bank_accounts' && Array.isArray(block.props?.items)
+      ? block.props.items
+        .filter((i: any) => typeof i?.iban === 'string')
+        .map((i: any) => ({ bank: i.bank || 'Banka Hesabı', iban: i.iban, holder: i.holder, currency: i.currency }))
+      : []),
+    ...pageAccounts(block?.children),
+  ]);
+}
+
 export default function IbanAccountsScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const { primary, site } = useBrandColors();
 
   const orgQuery = useQuery({
@@ -37,7 +55,7 @@ export default function IbanAccountsScreen() {
     notify(`${label} IBAN kopyalandı.`);
   };
 
-  const accounts: { bank: string; iban: string }[] = [];
+  const accounts: BankAccount[] = [];
   if (orgQuery.data?.bank1_iban) {
     accounts.push({
       bank: orgQuery.data.bank1_name || 'Banka Hesabı 1',
@@ -50,6 +68,12 @@ export default function IbanAccountsScreen() {
       iban: orgQuery.data.bank2_iban,
     });
   }
+
+  // Site sayfasındaki banka hesapları (döviz hesapları çoğu kez yalnız orada yazar).
+  const digits = (iban: string) => iban.replace(/\s+/g, '').toUpperCase();
+  pageAccounts(pageQuery.data?.blocks).forEach((a) => {
+    if (validTrIban(a.iban) && !accounts.some((x) => digits(x.iban) === digits(a.iban))) accounts.push(a);
+  });
 
   const legalName = orgQuery.data?.legal?.legal_name || ACTIVE_TENANT?.fullName || site?.name || '';
 
@@ -76,16 +100,16 @@ export default function IbanAccountsScreen() {
         </Text>
       </View>
 
-      {orgQuery.isLoading ? (
+      {orgQuery.isLoading || pageQuery.isLoading ? (
         <ActivityIndicator size="large" color={primary} style={{ marginTop: 24 }} />
       ) : accounts.length > 0 ? (
         accounts.map((acc, idx) => (
           <View key={idx} style={styles.card}>
             <View style={styles.cardHead}>
               <Landmark size={20} color={primary} />
-              <Text style={styles.bankName}>{acc.bank}</Text>
+              <Text style={styles.bankName}>{acc.bank}{acc.currency && acc.currency !== 'TRY' ? ` (${acc.currency})` : ''}</Text>
             </View>
-            <Text style={styles.holder}>{legalName}</Text>
+            <Text style={styles.holder}>{acc.holder || legalName}</Text>
             <Pressable
               onPress={() => copyIban(acc.iban, acc.bank)}
               style={styles.ibanBox}
@@ -116,7 +140,7 @@ export default function IbanAccountsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   noteBox: {
     borderRadius: 16,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,21 +11,25 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Href, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Heart, Search, ShoppingBag } from 'lucide-react-native';
-import { CATEGORY_LABELS, fetchCampaigns, fetchFxRates, PublicCampaign } from '@/api/public';
+import { CATEGORY_LABELS, fetchCampaigns, fetchFxRates, fetchOrgSettings, PublicCampaign } from '@/api/public';
 import { IddefBottomBar, IddefHeader, useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { useCart } from '@/context/CartContext';
 import { notify } from '@/components/toast';
-import { money, toCents } from '@/lib/format';
-import { needsChoice } from '@/lib/donationOptions';
+import { centsToInput, money, toCents } from '@/lib/format';
+import { allowsMonthly, minCentsOf, needsChoice } from '@/lib/donationOptions';
 import { radius, space } from '@/theme';
 
 export default function QuickDonateScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const router = useRouter();
   const { primary, accent } = useBrandColors();
-  const { addItem, currency } = useCart();
+  const { addItem, currency, setCurrency } = useCart();
+  const params = useLocalSearchParams<{ tutar?: string; para?: string; aylik?: string }>();
 
   const [search, setSearch] = useState('');
   const [selectedCat, setSelectedCat] = useState('all');
@@ -40,8 +44,8 @@ export default function QuickDonateScreen() {
     queryKey: ['public', 'fx-rates'],
     queryFn: fetchFxRates,
     staleTime: 10 * 60_000,
-    enabled: currency !== 'TRY',
   });
+  const orgQuery = useQuery({ queryKey: ['public', 'org-settings'], queryFn: fetchOrgSettings });
 
   const fxRate = useMemo(() => {
     if (currency === 'TRY') return 1;
@@ -49,7 +53,36 @@ export default function QuickDonateScreen() {
     return r > 0 ? r : 0;
   }, [currency, fxQuery.data]);
 
-  const campaigns = campaignsQuery.data ?? [];
+  // Ana sayfadaki bir bloktan gelen tutar (kuruş) ve para birimi.
+  const wantedCur = params.para === 'USD' || params.para === 'EUR' ? params.para : 'TRY';
+  const wantedCents = Number(params.tutar) > 0 ? Math.round(Number(params.tutar)) : 0;
+  const [dropped, setDropped] = useState(false);
+  const wantedKey = `${params.tutar}|${params.para}`;
+  const handledRef = useRef('');
+  useEffect(() => {
+    if (!wantedCents || handledRef.current === wantedKey || currency === wantedCur) return;
+    if (fxQuery.isLoading || orgQuery.isLoading) return;
+    handledRef.current = wantedKey;
+    const enabled = orgQuery.data?.enabled_payment_currencies || ['TRY'];
+    const rates: Record<string, number> = {};
+    Object.entries(fxQuery.data?.rates || {}).forEach(([k, v]) => { rates[k] = Number(v?.rate_try) || 0; });
+    const error = enabled.includes(wantedCur) ? setCurrency(wantedCur, rates) : `Kurum ${wantedCur} ile bağış almıyor.`;
+    if (error) {
+      setDropped(true);
+      notify(error);
+    }
+  }, [wantedCents, wantedKey, wantedCur, currency, fxQuery.isLoading, fxQuery.data, orgQuery.isLoading, orgQuery.data, setCurrency]);
+  const presetCents = wantedCents && !dropped && currency === wantedCur ? wantedCents : 0;
+
+  const all = campaignsQuery.data ?? [];
+  // Aylık istenmişse yalnız düzenli bağışa açık kampanyalar listelenir; hiç yoksa hepsi.
+  const wantsMonthly = !!presetCents && params.aylik === '1';
+  const monthlyOnes = useMemo(() => all.filter(allowsMonthly), [all]);
+  const campaigns = wantsMonthly && monthlyOnes.length ? monthlyOnes : all;
+  const monthly = wantsMonthly && monthlyOnes.length > 0;
+  const viaPage = (c: PublicCampaign) => needsChoice(c) || monthly;
+  const campaignHref = (c: PublicCampaign) =>
+    `/(vitrin)/kampanya/${encodeURIComponent(c.slug)}${presetCents ? `?tutar=${presetCents}&para=${currency}${monthly ? '&aylik=1' : ''}` : ''}` as Href;
 
   const categoryKeys = useMemo(() => {
     const set = new Set<string>();
@@ -85,6 +118,7 @@ export default function QuickDonateScreen() {
     if (typed !== undefined && typed.trim() !== '') {
       return toCents(typed) || 0;
     }
+    if (presetCents && c.allow_custom_amount !== false && !c.fixed_amount) return presetCents;
     const p = presetsFor(c);
     if (p.length > 0) return p[0];
     if (currency === 'TRY') return c.min_donation_cents || 10000;
@@ -96,12 +130,16 @@ export default function QuickDonateScreen() {
   };
 
   const addQuick = (c: PublicCampaign, goCart: boolean) => {
-    if (needsChoice(c)) {
-      router.push(`/(vitrin)/kampanya/${encodeURIComponent(c.slug)}` as Href);
+    if (viaPage(c)) {
+      router.push(campaignHref(c));
       return;
     }
     const cents = getCentsFor(c);
-    const min = c.min_donation_cents || 100;
+    if (c.checkout_fields_schema?.some((f) => f.required)) {
+      router.push(campaignHref(c));
+      return;
+    }
+    const min = minCentsOf(c, currency, { [currency]: fxRate });
     if (cents < min) {
       notify(`Minimum tutar ${money(min, currency)} olmalıdır.`);
       return;
@@ -127,7 +165,7 @@ export default function QuickDonateScreen() {
 
       <View style={[styles.searchWrap, { backgroundColor: primary }]}>
         <View style={styles.searchBox}>
-          <Search size={18} color="#64748B" />
+          <Search size={18} color={v.fg('#64748B')} />
           <TextInput
             value={search}
             onChangeText={setSearch}
@@ -137,6 +175,15 @@ export default function QuickDonateScreen() {
           />
         </View>
       </View>
+
+      {presetCents ? (
+        <View style={[styles.presetNote, { backgroundColor: `${primary}12` }]}>
+          <Text style={[styles.cardSub, { marginTop: 0, color: primary, fontWeight: '800' }]}>
+            {money(presetCents, currency)}{monthly ? ' / ay' : ''} bağışlıyorsunuz. Bağışınızın gideceği kalemi seçin.
+            {wantsMonthly && !monthly && !campaignsQuery.isLoading ? ' Şu an aylık bağışa açık kampanya yok; bağışınız tek seferlik olur.' : ''}
+          </Text>
+        </View>
+      ) : null}
 
       <ScrollView
         style={{ flex: 1 }}
@@ -166,10 +213,10 @@ export default function QuickDonateScreen() {
                     styles.catChip,
                     active
                       ? { backgroundColor: primary, borderColor: primary }
-                      : { backgroundColor: '#FFFFFF', borderColor: '#DCE4E0' },
+                      : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#DCE4E0') },
                   ]}
                 >
-                  <Text style={[styles.catText, { color: active ? '#FFFFFF' : '#334155' }]}>
+                  <Text style={[styles.catText, { color: active ? '#FFFFFF' : v.fg('#334155') }]}>
                     {CATEGORY_LABELS[cat] || cat.toLocaleUpperCase('tr-TR')}
                   </Text>
                 </Pressable>
@@ -201,7 +248,7 @@ export default function QuickDonateScreen() {
               const currentCents = getCentsFor(c);
               return (
                 <View key={c.id} style={styles.card}>
-                  <Pressable onPress={() => router.push(`/(vitrin)/kampanya/${encodeURIComponent(c.slug)}` as Href)}>
+                  <Pressable onPress={() => router.push(campaignHref(c))}>
                     <Text style={styles.cardTitle}>{c.title}</Text>
                     {c.summary ? (
                       <Text style={styles.cardSub} numberOfLines={2}>
@@ -210,7 +257,7 @@ export default function QuickDonateScreen() {
                     ) : null}
                   </Pressable>
 
-                  {needsChoice(c) ? null : <View style={styles.presetRow}>
+                  {viaPage(c) ? null : <View style={styles.presetRow}>
                     {presets.map((amt) => {
                       const active = currentCents === amt;
                       return (
@@ -226,10 +273,10 @@ export default function QuickDonateScreen() {
                             styles.presetBtn,
                             active
                               ? { backgroundColor: primary, borderColor: primary }
-                              : { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                              : { backgroundColor: v.bg('#F8FAFC'), borderColor: v.line('#CBD5E1') },
                           ]}
                         >
-                          <Text style={[styles.presetText, { color: active ? '#FFFFFF' : '#0F172A' }]}>
+                          <Text style={[styles.presetText, { color: active ? '#FFFFFF' : v.fg('#0F172A') }]}>
                             {money(amt, currency)}
                           </Text>
                         </Pressable>
@@ -237,7 +284,7 @@ export default function QuickDonateScreen() {
                     })}
                     {c.allow_custom_amount !== false && !c.fixed_amount ? (
                       <TextInput
-                        value={customInputs[c.id] ?? ''}
+                        value={customInputs[c.id] ?? (presetCents ? centsToInput(presetCents) : '')}
                         onChangeText={(v) => setCustomInputs((prev) => ({ ...prev, [c.id]: v }))}
                         keyboardType="decimal-pad"
                         placeholder="Tutar"
@@ -253,7 +300,7 @@ export default function QuickDonateScreen() {
                       style={[styles.outlineBtn, { borderColor: primary }]}
                     >
                       <ShoppingBag size={16} color={primary} />
-                      <Text style={[styles.outlineBtnText, { color: primary }]}>{needsChoice(c) ? 'Seçenekler' : 'Sepete Ekle'}</Text>
+                      <Text style={[styles.outlineBtnText, { color: primary }]}>{viaPage(c) ? 'Seçenekler' : 'Sepete Ekle'}</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => addQuick(c, true)}
@@ -275,7 +322,7 @@ export default function QuickDonateScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   searchWrap: {
     paddingHorizontal: space.lg,
@@ -293,6 +340,7 @@ const styles = StyleSheet.create({
     height: 44,
   },
   searchInput: { flex: 1, fontSize: 14, color: '#0F172A' },
+  presetNote: { marginHorizontal: space.lg, marginTop: space.md, padding: 12, borderRadius: radius.md },
   catRow: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: 8 },
   catChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },
   catText: { fontSize: 13, fontWeight: '700' },

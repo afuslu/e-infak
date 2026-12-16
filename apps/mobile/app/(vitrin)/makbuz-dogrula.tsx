@@ -14,11 +14,14 @@ import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, FileDown, Search, XCircle } from 'lucide-react-native';
 import { openPublicReceiptPdf, ReceiptVerifyResult, verifyPublicReceipt } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { notifyError } from '@/components/toast';
 import { dateTime, money } from '@/lib/format';
 import { radius, space } from '@/theme';
 
 export default function ReceiptVerifyScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const { primary } = useBrandColors();
   const [receiptNo, setReceiptNo] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
@@ -150,6 +153,8 @@ export default function ReceiptVerifyScreen() {
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
@@ -158,7 +163,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   card: {
     backgroundColor: '#FFFFFF',

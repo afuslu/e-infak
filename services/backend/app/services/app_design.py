@@ -60,12 +60,11 @@ TONES = {"": "Yok", "white": "Beyaz", "soft": "Açık ana renk", "brand": "Ana r
 SPACES = {"none": "Yok", "small": "Az", "normal": "Normal", "large": "Geniş"}
 ALIGN = {"left": "Sola", "center": "Ortaya"}
 
-FONT_PAIRS = {
-    "system": "Sistem (Varsayılan)", "inter-lora": "Inter + Lora (Vakıf)", "nunito": "Nunito (Yumuşak)",
-    "poppins": "Poppins (Modern)", "plus-jakarta": "Plus Jakarta (Temiz)", "merriweather": "Merriweather (Klasik)",
-    "playfair": "Playfair + Sans (Editoryal)", "rubik": "Rubik (Yuvarlak)", "outfit": "Outfit (Geometrik)",
-    "cairo": "Cairo (Arapça & Türkçe)",
-}
+# Fonts every phone already has: nothing is downloaded, so text never jumps.
+FONT_PAIRS = {"system": "Sistem (varsayılan)", "serif": "Klasik (serifli)", "modern": "Modern", "narrow": "Dar"}
+# Choices offered before; none of them was ever drawn.
+OLD_FONTS = {"inter-lora": "serif", "merriweather": "serif", "playfair": "serif", "nunito": "modern", "poppins": "modern",
+             "plus-jakarta": "modern", "rubik": "modern", "outfit": "modern", "cairo": "system"}
 SURFACE_STYLES = {
     "soft": "Yumuşak gölge (Soft)", "flat": "Düz çizgili (Flat)", "neumorphic": "Kabartmalı (Neumorphic)",
     "glass": "Cam efektli (Glassmorphism)", "brutalist": "Keskin çerçeveli (Brutalist)",
@@ -79,8 +78,8 @@ THEME_FIELDS = {
     "text": F("color", "Yazı rengi", default="#0F172A"),
     "radius": F("select", "Köşeler", choices=RADII, default="medium"),
     "text_size": F("select", "Yazı boyutu", choices=TEXT_SIZES, default="normal"),
-    "font_pair": F("select", "Yazı tipi eşleşmesi", choices=FONT_PAIRS, default="system"),
-    "surface_style": F("select", "Kart & gölge profili", choices=SURFACE_STYLES, default="soft"),
+    "font_pair": F("select", "Yazı tipi", choices=FONT_PAIRS, default="system"),
+    "surface_style": F("select", "Kart & gölge profili", choices=SURFACE_STYLES, default="flat"),
 }
 HEADER_FIELDS = {
     "style": F("select", "Üst bar", choices={
@@ -302,7 +301,7 @@ BLOCKS: dict[str, dict] = {
         }),
     ),
     "live_feed": _b(
-        "Canlı bağış akışı", "Güven", "⚡",
+        "Bağış akışı (elle girilir)", "Güven", "⚡",
         title=_title("SON BAĞIŞLAR"),
         items=F("list", "Kayıtlar (KVKK maskeli)", max_items=10, item_label="donor", fields={
             "donor": F("text", "Bağışçı (ör. Ahmet B.)", max=32, required=True),
@@ -339,21 +338,14 @@ BLOCKS: dict[str, dict] = {
     ),
     "prayer_times": _b(
         "Namaz vakitleri", "İçerik", "🕌",
-        city=F("text", "Şehir", max=30, default="Eskişehir"),
-        imsak=F("text", "İmsak", max=8, default="05:42"),
-        gunes=F("text", "Güneş", max=8, default="07:08"),
-        ogle=F("text", "Öğle", max=8, default="12:58"),
-        ikindi=F("text", "İkindi", max=8, default="15:39"),
-        aksam=F("text", "Akşam", max=8, default="18:02"),
-        yatsi=F("text", "Yatsı", max=8, default="19:24"),
+        city=F("text", "İl", max=30, default="İstanbul", help="Vakitler her gün bu il merkezine göre hesaplanır (Diyanet ölçüleri, birkaç dakika fark edebilir)."),
     ),
     "kurban_picker": _b(
         "Kurban hisse seçici", "Bağış", "🐑",
         title=_title("VEKALET KURBAN BAĞIŞI"),
-        items=F("list", "Kurban seçenekleri", max_items=6, item_label="label", fields={
+        items=F("list", "Kurban seçenekleri", max_items=6, help="Her seçeneği bir kampanyaya bağlayın; fiyat kampanyadan gelir. Boş bırakırsanız yayındaki kurban kampanyaları listelenir.", item_label="label", fields={
             "label": F("text", "Tür (ör. Vacip Hisse)", max=30, required=True),
             "sub": F("text", "Açıklama", max=50),
-            "amount": F("number", "Tutar", min=100, max=1_000_000, unit="₺", default=6500),
             "badge": F("text", "Etiket", max=16),
             "action": F("action", "Dokununca ne açsın?"),
         }),
@@ -427,13 +419,13 @@ BLOCKS: dict[str, dict] = {
         "Sesli Mesaj / Kıraat", "İçerik", "🎧",
         title=_title("Günün Kıraati / Sesli Mesaj"),
         speaker=F("text", "Okuyan / Konuşmacı", max=60),
-        duration=F("text", "Süre", max=12, default="03:24"),
-        audio_url=F("text", "Ses bağlantısı (https://)", max=300),
+        duration=F("text", "Süre (ör. 03:24)", max=12),
+        audio_url=F("text", "Ses bağlantısı (https://)", max=300, help="Boşsa blok uygulamada görünmez."),
     ),
     "water_well_map": _b(
         "Su Kuyusu Haritası", "Bağış", "💧",
         title=_title("SU KUYUSU COĞRAFYAMIZ"),
-        total_wells=F("number", "Toplam kuyu", min=0, max=100_000, default=142),
+        total_wells=F("number", "Toplam kuyu", min=0, max=100_000),
         countries=F("list", "Ülkeler", max_items=12, item_label="name", fields={
             "name": F("text", "Ülke", max=30, required=True),
             "wells": F("number", "Kuyu sayısı", min=1, max=10_000, default=12),
@@ -516,9 +508,10 @@ BLOCKS: dict[str, dict] = {
     "goal_ring": _b(
         "Dairesel Hedef Sayacı", "Güven", "⭕",
         title=_title("KAMPANYA HEDEFİMİZ"),
-        percent=F("number", "Tamamlanma (%)", min=0, max=100, default=74),
-        collected_text=F("text", "Toplanan", max=30, default="740.000 ₺"),
-        target_text=F("text", "Hedef", max=30, default="1.000.000 ₺"),
+        campaign=F("campaign", "Kampanya", help="Seçilirse yüzde ve tutarlar kampanyadan canlı gelir; aşağıdakiler kullanılmaz."),
+        percent=F("number", "Tamamlanma (%)", min=0, max=100),
+        collected_text=F("text", "Toplanan", max=30),
+        target_text=F("text", "Hedef", max=30),
         action=F("action", "Dokununca ne açsın?"),
     ),
     "poll_card": _b(
@@ -550,6 +543,81 @@ BLOCKS: dict[str, dict] = {
             "year": F("text", "Yıl", max=12, required=True),
             "title": F("text", "Başlık", max=60, required=True),
             "text": F("textarea", "Kısa not", max=160),
+        }),
+    ),
+    "toggle_donate": _b(
+        "Tek Sefer / Aylık Geçişli Bağış", "Bağış", "🔄",
+        title=_title("BAĞIŞ SIKLIĞINI SEÇİN"),
+        once_label=F("text", "Tek sefer yazısı", max=20, default="Tek Sefer"),
+        monthly_label=F("text", "Aylık yazısı", max=20, default="Aylık Düzenli"),
+        monthly_hint=F("text", "Aylık teşvik notu", max=80, default="Aylık düzenli destekle etkini 12 katına çıkar"),
+        amounts=F("list", "Tutarlar", max_items=6, item_label="amount", fields={
+            "amount": F("number", "Tutar", min=10, max=1_000_000, unit="₺", default=250),
+        }),
+        button_label=F("text", "Düğme", max=30, default="Bağışa Devam Et"),
+        action=F("action", "Düğme ne açsın?"),
+    ),
+    "fund_allocation": _b(
+        "%100 Fon Dağılımı / Şeffaflık", "Güven", "📊",
+        title=_title("BAĞIŞINIZ NEREYE GİDİYOR?"),
+        subtitle=F("text", "Alt yazı", max=100, default="Her kuruşun hesabını şeffaf biçimde paylaşıyoruz."),
+        items=F("list", "Dağılım kalemleri", max_items=5, item_label="label", fields={
+            "label": F("text", "Kalem (ör. Doğrudan Saha)", max=40, required=True),
+            "percent": F("number", "Yüzde (%)", min=1, max=100, default=94),
+        }),
+    ),
+    "giving_circle": _b(
+        "İyilik Halkası / Takım Hedefi", "Etkileşim", "🤝",
+        badge=F("text", "Etiket", max=24, default="TAKIM HEDEFİ"),
+        title=_title("Aile & Arkadaş İyilik Halkası"),
+        text=F("textarea", "Açıklama", max=180, default="Sevdiklerinizle bir araya gelin, ortak bir su kuyusu veya kumanya hedefi tamamlayın."),
+        members_text=F("text", "Katılımcı özeti", max=40),
+        percent=F("number", "Tamamlanma (%)", min=0, max=100),
+        share_text=F("text", "Paylaşım mesajı", max=160, default="İyilik halkamıza katıl, birlikte daha çok aileye ulaşalım!"),
+        button_label=F("text", "Düğme", max=30, default="Halkaya Katıl"),
+        action=F("action", "Düğme ne açsın?"),
+    ),
+    "donor_milestones": _b(
+        "Kişisel İyilik Özeti & Rozetler", "Etkileşim", "🏅",
+        title=_title("İYİLİK YOLCULUĞUNUZ"),
+        subtitle=F("text", "Alt yazı", max=100, default="Bağışlarınızla biriken iyilik izleri"),
+        badges=F("list", "Rozetler", max_items=6, item_label="label", fields={
+            "label": F("text", "Rozet (ör. Su Elçisi)", max=28, required=True),
+            "detail": F("text", "Açıklama", max=40),
+        }),
+        action=F("action", "Tümünü gör bağlantısı"),
+    ),
+    "gps_proof_card": _b(
+        "GPS / Saha Kanıt Kartı", "Güven", "📍",
+        title=_title("SAHADAN CANLI KANIT"),
+        project_name=F("text", "Proje adı", max=70),
+        location_text=F("text", "Konum", max=60),
+        coordinates=F("text", "Koordinat (lat,lng)", max=40, help="Ör. 12.1348, 15.0557"),
+        date_text=F("text", "Tarih", max=24),
+        image_url=F("image", "Teslim fotoğrafı"),
+    ),
+    "daily_quote_card": _b(
+        "Günün Ayeti / Hadisi + Paylaş", "İçerik", "🌙",
+        badge=F("text", "Üst yazı", max=24, default="GÜNÜN İLHAMI"),
+        quote=F("textarea", "Ayet / Hadis / Hikmetli söz", max=260, default="Veren el, alan elden üstündür."),
+        source=F("text", "Kaynak", max=60, default="Buhârî, Zekât 18"),
+    ),
+    "fitre_counter": _b(
+        "Hızlı Fitre / Fidye Sayacı", "Bağış", "🌾",
+        title=_title("FİTRE / FİDYE HESAPLA"),
+        unit_amount=F("number", "Kişi başı tutar", min=10, max=100_000, unit="₺", default=180),
+        unit_label=F("text", "Birim adı", max=30, default="Kişi / Gün"),
+        button_label=F("text", "Düğme", max=30, default="Fitremi Bağışla"),
+        action=F("action", "Düğme ne açsın?"),
+    ),
+    "lookbook_grid": _b(
+        "Dergi Lookbook / Karşılama", "Tanıtım", "📸",
+        title=_title("SAHADAN HİKAYELER"),
+        items=F("list", "Dergi kartları", max_items=6, item_label="title", fields={
+            "image_url": F("image", "Görsel"),
+            "kicker": F("text", "Üst etiket", max=20),
+            "title": F("text", "Başlık", max=50, required=True),
+            "action": F("action", "Dokununca ne açsın?"),
         }),
     ),
 }
@@ -586,39 +654,50 @@ def clean_action(raw: Any) -> Optional[dict]:
     return {"type": kind, "target": target[:500]}
 
 
-def _clean(specs: dict, raw: Any, where: str) -> dict:
-    """Site builder fields plus this builder's `action` and `icon` kinds (also inside lists)."""
+def _draft_action(raw: Any) -> Optional[dict]:
+    """A half-typed link, kept as it is so autosave never loses it; publishing checks it."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("type"), str) or raw["type"] not in ACTIONS:
+        return None
+    return {"type": raw["type"], "target": str(raw.get("target") or "")[:500]}
+
+
+def _clean(specs: dict, raw: Any, where: str, draft: bool = False) -> dict:
+    """Site builder fields plus this builder's `action` and `icon` kinds (also inside lists).
+
+    A draft may miss required values and hold unfinished links."""
     raw = raw if isinstance(raw, dict) else {}
     out: dict = {}
     for key, spec in specs.items():
         value, kind = raw.get(key), spec["kind"]
         if kind not in ("action", "icon", "list"):
-            cleaned = _fields({key: spec}, raw, where).get(key)
+            cleaned = _fields({key: {**spec, "required": False} if draft else spec}, raw, where).get(key)
         elif value in (None, "", [], {}):
             cleaned = None
         elif kind == "action":
             try:
                 cleaned = clean_action(value)
             except ValueError as exc:
-                raise BlockError(f"{where}: {spec['label']} geçersiz ({exc})") from exc
+                if not draft:
+                    raise BlockError(f"{where}: {spec['label']} geçersiz ({exc})") from exc
+                cleaned = _draft_action(value)
             _check_action(cleaned, spec.get("types"), where)
         elif kind == "icon":
-            if value not in ICONS:
+            if not isinstance(value, str) or value not in ICONS:
                 raise BlockError(f"{where}: ikon geçersiz")
             cleaned = value
         else:
             if not isinstance(value, list):
                 raise BlockError(f"{where}: {spec['label']} geçersiz")
-            cleaned = [_clean(spec["fields"], item, f"{where} › {i + 1}")
+            cleaned = [_clean(spec["fields"], item, f"{where} › {i + 1}", draft)
                        for i, item in enumerate(value[: spec["max_items"]]) if isinstance(item, dict)]
-        if cleaned is None and spec.get("required"):
+        if cleaned is None and spec.get("required") and not draft:
             raise BlockError(f"{where}: {spec['label']} zorunlu")
         if cleaned is not None:
             out[key] = cleaned
     return out
 
 
-def _items(raw: Any, specs: dict, where: str, limit: int) -> list[dict]:
+def _items(raw: Any, specs: dict, where: str, limit: int, draft: bool = False) -> list[dict]:
     if not isinstance(raw, list):
         raise BlockError(f"{where} bir liste olmalı")
     if len(raw) > limit:
@@ -630,28 +709,31 @@ def _items(raw: Any, specs: dict, where: str, limit: int) -> list[dict]:
         if not _ID.fullmatch(item_id) or item_id in seen:
             raise BlockError(f"{where}: kimlik geçersiz veya tekrar ediyor")
         seen.add(item_id)
-        out.append({"id": item_id, **_clean(specs, item, f"{where} › {i + 1}")})
+        out.append({"id": item_id, **_clean(specs, item, f"{where} › {i + 1}", draft)})
     return out
 
 
-def validate_design(raw: Any) -> dict:
-    """The cleaned document. Unknown keys are dropped; anything invalid raises BlockError."""
+def validate_design(raw: Any, draft: bool = False) -> dict:
+    """The cleaned document. Unknown keys are dropped; anything invalid raises BlockError.
+
+    `draft` lets unfinished work be saved (empty required fields, half-typed links, a required
+    screen not linked yet); publishing always runs the full check."""
     if not isinstance(raw, dict):
         raise BlockError("Tasarım geçersiz")
     if len(json.dumps(raw, ensure_ascii=False).encode()) > MAX_BYTES:
         raise BlockError("Tasarım çok büyük; bazı blokları silin")
-    tabs = _items(raw.get("tabs"), TAB_FIELDS, "Sekmeler", 5)
+    tabs = _items(raw.get("tabs"), TAB_FIELDS, "Sekmeler", 5, draft)
     if len(tabs) < 3:
         raise BlockError("En az 3 sekme olmalı")
     if sum(bool(t.get("highlight")) for t in tabs) > 1:
         raise BlockError("Yalnız bir sekme öne çıkarılabilir")
-    drawer = _items(raw.get("drawer"), DRAWER_FIELDS, "Yan menü", MAX_DRAWER)
-    header = _clean(HEADER_FIELDS, raw.get("header"), "Üst bar")
+    drawer = _items(raw.get("drawer"), DRAWER_FIELDS, "Yan menü", MAX_DRAWER, draft)
+    header = _clean(HEADER_FIELDS, raw.get("header"), "Üst bar", draft)
     # A hidden menu button makes the drawer unreachable, so it does not count then.
-    reachable = {i["action"]["target"] for i in tabs + (drawer if header.get("show_menu", True) else [])
-                 if i["action"]["type"] == "screen"}
+    links = [i["action"] for i in tabs + (drawer if header.get("show_menu", True) else []) if i.get("action")]
+    reachable = {a["target"] for a in links if a["type"] == "screen"}
     missing = [SCREENS[s] for s in REQUIRED_SCREENS if s not in reachable]
-    if missing:
+    if missing and not draft:
         raise BlockError(f"Sekmelerde veya açık yan menüde bulunmalı: {', '.join(missing)}")
     raw_pages = raw.get("pages")
     if not isinstance(raw_pages, list) or not raw_pages:
@@ -665,25 +747,28 @@ def validate_design(raw: Any) -> dict:
         if not _ID.fullmatch(page_id) or page_id in page_ids:
             raise BlockError("Sayfa kimliği geçersiz veya tekrar ediyor")
         page_ids.add(page_id)
-        title = _value(F("text", "Sayfa adı", max=60, required=True), page.get("title"), "Sayfa")
+        title = _value(F("text", "Sayfa adı", max=60, required=not draft), page.get("title"), "Sayfa") or ""
         blocks = page.get("blocks")
         if not isinstance(blocks, list) or len(blocks) > MAX_BLOCKS:
             raise BlockError(f"{title}: en fazla {MAX_BLOCKS} blok olabilir")
         cleaned = []
         for block in blocks:
             block = block if isinstance(block, dict) else {}
-            spec, block_id = BLOCKS.get(block.get("type")), str(block.get("id") or "")
+            spec, block_id = BLOCKS.get(str(block.get("type"))), str(block.get("id") or "")
             if not spec:
                 raise BlockError(f"{title}: bilinmeyen blok türü")
             if not _ID.fullmatch(block_id) or block_id in block_ids:
                 raise BlockError("Blok kimliği geçersiz veya tekrar ediyor")
             block_ids.add(block_id)
             cleaned.append({"id": block_id, "type": block["type"],
-                            "props": _clean(spec["fields"], block.get("props"), f"{title} › {spec['label']}")})
+                            "props": _clean(spec["fields"], block.get("props"), f"{title} › {spec['label']}", draft)})
         pages.append({"id": page_id, "title": title, "blocks": cleaned})
     if "home" not in page_ids:
         raise BlockError("Ana sayfa silinemez")
-    return {"schema": SCHEMA, "theme": _clean(THEME_FIELDS, raw.get("theme"), "Tema"),
+    theme = raw.get("theme") if isinstance(raw.get("theme"), dict) else {}
+    if theme.get("font_pair") in OLD_FONTS:
+        theme = {**theme, "font_pair": OLD_FONTS[theme["font_pair"]]}
+    return {"schema": SCHEMA, "theme": _clean(THEME_FIELDS, theme, "Tema"),
             "header": header, "tabs": tabs, "drawer": drawer, "pages": pages}
 
 
@@ -850,7 +935,7 @@ TEMPLATES = [
         _block("tpl-0001", "announcement_bar", badge="KAYIT", text="Yeni dönem hafızlık ve sıbyan kayıtları başladı", action=_screen("iletisim")),
         _block("tpl-0002", "hero", look="image", space="none", **_HERO),
         _block("tpl-0003", "quick_donate", look="floating", space="small", title="Talebeye Destek Ol", amounts=[{"amount": v} for v in (250, 500, 1000, 2500)]),
-        _block("tpl-0004", "prayer_times", city="Eskişehir"),
+        _block("tpl-0004", "prayer_times", city="İstanbul"),
         _block("tpl-0005", "quick_categories", look="grid"),
         _block("tpl-0006", "monthly_pledge", title="Hafız Talebe Hamisi Olun", amount=1000, action=_screen("bagis-yap")),
         _block("tpl-0007", "trust_badges", items=[
@@ -875,10 +960,6 @@ TEMPLATES = [
             {"title": "Su Kuyusu", "subtitle": "Kalıcı eser", "action": _screen("bagis-yap")},
             {"title": "Yetim", "subtitle": "Aylık hami", "action": _screen("bagis-yap")},
         ]),
-        _block("tpl-0003", "live_feed", items=[
-            {"donor": "Ahmet B.", "campaign": "Su Kuyusu", "amount": 1000, "ago": "2 dk önce"},
-            {"donor": "Fatma K.", "campaign": "Yetim Sponsorluğu", "amount": 750, "ago": "5 dk önce"},
-        ]),
         _block("tpl-0004", "campaign_carousel", title="Kampanyalar", look="poster"),
         _block("tpl-0005", "quick_form", action=_screen("iletisim")),
     ]},
@@ -886,18 +967,12 @@ TEMPLATES = [
         _block("tpl-0001", "hero", look="glass", tone="dark", **_HERO),
         _block("tpl-0002", "stats", tone="dark"),
         _block("tpl-0003", "campaign_carousel", title="Öne Çıkan Projeler", look="poster"),
-        _block("tpl-0004", "testimonials", items=[
-            {"quote": "Her bağış sonrası fotoğraf ve makbuz anında ulaştı, gönül rahatlığıyla destek oluyoruz.", "author": "Mehmet Y.", "role": "Bağışçı · İstanbul"},
-        ]),
         _block("tpl-0005", "contact_card"),
     ]},
     {"key": "kurban-sezonu", "label": "Kurban Sezonu", "blocks": [
         _block("tpl-0001", "announcement_bar", badge="KURBAN", text="Vekalet kurban kayıtları açıldı", action=_screen("bagis-yap")),
         _block("tpl-0002", "hero", look="image", space="none", title="Kurbanınız Kardeşliğe Vesile Olsun", **_HERO),
-        _block("tpl-0003", "kurban_picker", items=[
-            {"label": "Vacip Hisse (Büyükbaş)", "sub": "7 hisseden 1 hisse · Video bildirimli", "amount": 6500, "badge": "EN ÇOK", "action": _screen("bagis-yap")},
-            {"label": "Adak / Akika (Küçükbaş)", "sub": "Aşevlerinde veya hisse dağıtımlı", "amount": 5500, "action": _screen("bagis-yap")},
-        ]),
+        _block("tpl-0003", "kurban_picker"),
         _block("tpl-0004", "countdown", title="Bayrama Kalan Süre", done_text="Kurban Bayramınız mübarek olsun"),
         _block("tpl-0005", "trust_badges", items=[
             {"icon": "video", "label": "Kesim Videosu", "text": "WhatsApp & SMS"},

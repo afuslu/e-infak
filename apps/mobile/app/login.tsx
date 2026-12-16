@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Check } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -193,7 +193,7 @@ export default function Login() {
     <Screen style={{ paddingTop: insets.top + (whiteLabel ? space.md : space.xl * 1.5), gap: space.lg }}>
       {whiteLabel ? (
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(vitrin)' as Href))}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 4 }}
           accessibilityRole="button"
         >
@@ -395,7 +395,7 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   brand: { alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  logo: { width: 84, height: 84, borderRadius: 20 },
+  logo: { width: 84, height: 84, borderRadius: 20, backgroundColor: '#FFFFFF' },
   title: { fontSize: font.xxl, fontWeight: '800' },
   sub: { fontSize: font.md, textAlign: 'center', lineHeight: 21 },
   rememberRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },

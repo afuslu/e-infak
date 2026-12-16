@@ -36,6 +36,7 @@ import {
   SupportedCurrency,
 } from '@/api/public';
 import { IddefBottomBar, IddefHeader, useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { notify, notifyError } from '@/components/toast';
@@ -43,6 +44,8 @@ import { idempotencyKey, money, openUrl } from '@/lib/format';
 import { radius, space } from '@/theme';
 
 export default function DonationCartScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { status, mode, donorMe } = useAuth();
@@ -103,6 +106,8 @@ export default function DonationCartScreen() {
   };
 
   const cardAvailable = orgQuery.data?.card_payments !== false;
+  const transferAvailable = orgQuery.data?.transfer_available !== false;
+  const canPay = cardAvailable || transferAvailable;
   const enabledCurrencies = useMemo<SupportedCurrency[]>(() => {
     const raw = orgQuery.data?.enabled_payment_currencies || ['TRY'];
     const valid = raw.filter((c): c is SupportedCurrency => c === 'TRY' || c === 'USD' || c === 'EUR');
@@ -122,8 +127,10 @@ export default function DonationCartScreen() {
   useEffect(() => {
     if (!cardAvailable && paymentMethod === 'credit_card') {
       setPaymentMethod('bank_transfer');
+    } else if (cardAvailable && !transferAvailable && paymentMethod === 'bank_transfer') {
+      setPaymentMethod('credit_card');
     }
-  }, [cardAvailable, paymentMethod]);
+  }, [cardAvailable, transferAvailable, paymentMethod]);
 
   useEffect(() => {
     if (isDonor && donorMe) {
@@ -292,14 +299,14 @@ export default function DonationCartScreen() {
                           onPress={() => updateQuantity(item.key, -1)}
                           style={styles.stepBtn}
                         >
-                          <Minus size={14} color="#0F172A" />
+                          <Minus size={14} color={v.fg('#0F172A')} />
                         </Pressable>
                         <Text style={styles.qtyText}>{item.quantity}</Text>
                         <Pressable
                           onPress={() => updateQuantity(item.key, 1)}
                           style={styles.stepBtn}
                         >
-                          <Plus size={14} color="#0F172A" />
+                          <Plus size={14} color={v.fg('#0F172A')} />
                         </Pressable>
                       </View>
                       <Pressable onPress={() => removeItem(item.key)} style={styles.trashBtn}>
@@ -323,10 +330,10 @@ export default function DonationCartScreen() {
                               styles.curChip,
                               active
                                 ? { backgroundColor: primary, borderColor: primary }
-                                : { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                                : { backgroundColor: v.bg('#F8FAFC'), borderColor: v.line('#CBD5E1') },
                             ]}
                           >
-                            <Text style={[styles.curText, { color: active ? '#FFFFFF' : '#334155' }]}>
+                            <Text style={[styles.curText, { color: active ? '#FFFFFF' : v.fg('#334155') }]}>
                               {cur}
                             </Text>
                           </Pressable>
@@ -414,6 +421,21 @@ export default function DonationCartScreen() {
               </View>
 
               {/* Ödeme Yöntemi */}
+              {!canPay ? (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>ŞU AN BAĞIŞ ALINAMIYOR</Text>
+                  <Text style={styles.checkText}>
+                    Kurumun kart ödemesi ve banka hesabı henüz tanımlı değil. Sepetiniz saklanır; bağış için kurumla iletişime geçebilirsiniz.
+                  </Text>
+                  <Pressable
+                    onPress={() => router.push('/(vitrin)/iletisim' as Href)}
+                    style={[styles.submitBtn, { backgroundColor: primary }]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.submitText}>Kurumla İletişime Geç</Text>
+                  </Pressable>
+                </View>
+              ) : (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>ÖDEME YÖNTEMİ</Text>
                 <View style={styles.payRow}>
@@ -424,17 +446,17 @@ export default function DonationCartScreen() {
                         styles.payOption,
                         paymentMethod === 'credit_card'
                           ? { borderColor: primary, backgroundColor: `${primary}0D` }
-                          : { borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' },
+                          : { borderColor: v.line('#CBD5E1'), backgroundColor: v.bg('#FFFFFF') },
                       ]}
                     >
                       <CreditCard
                         size={22}
-                        color={paymentMethod === 'credit_card' ? primary : '#64748B'}
+                        color={paymentMethod === 'credit_card' ? primary : v.fg('#64748B')}
                       />
                       <Text
                         style={[
                           styles.payOptionTitle,
-                          { color: paymentMethod === 'credit_card' ? primary : '#0F172A' },
+                          { color: paymentMethod === 'credit_card' ? primary : v.fg('#0F172A') },
                         ]}
                       >
                         Kredi / Banka Kartı
@@ -443,29 +465,29 @@ export default function DonationCartScreen() {
                     </Pressable>
                   ) : null}
 
-                  <Pressable
+                  {transferAvailable ? <Pressable
                     onPress={() => setPaymentMethod('bank_transfer')}
                     style={[
                       styles.payOption,
                       paymentMethod === 'bank_transfer'
                         ? { borderColor: primary, backgroundColor: `${primary}0D` }
-                        : { borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' },
+                        : { borderColor: v.line('#CBD5E1'), backgroundColor: v.bg('#FFFFFF') },
                     ]}
                   >
                     <Landmark
                       size={22}
-                      color={paymentMethod === 'bank_transfer' ? primary : '#64748B'}
+                      color={paymentMethod === 'bank_transfer' ? primary : v.fg('#64748B')}
                     />
                     <Text
                       style={[
                         styles.payOptionTitle,
-                        { color: paymentMethod === 'bank_transfer' ? primary : '#0F172A' },
+                        { color: paymentMethod === 'bank_transfer' ? primary : v.fg('#0F172A') },
                       ]}
                     >
                       Havale / EFT
                     </Text>
                     <Text style={styles.payOptionSub}>IBAN ve referans kodu</Text>
-                  </Pressable>
+                  </Pressable> : null}
                 </View>
 
                 {/* Onay Kutucukları */}
@@ -476,7 +498,7 @@ export default function DonationCartScreen() {
                       styles.checkbox,
                       kvkkAccepted
                         ? { backgroundColor: primary, borderColor: primary }
-                        : { backgroundColor: '#FFFFFF', borderColor: '#94A3B8' },
+                        : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#94A3B8') },
                     ]}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: kvkkAccepted }}
@@ -502,7 +524,7 @@ export default function DonationCartScreen() {
                         styles.checkbox,
                         termsAccepted
                           ? { backgroundColor: primary, borderColor: primary }
-                          : { backgroundColor: '#FFFFFF', borderColor: '#94A3B8' },
+                          : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#94A3B8') },
                       ]}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: termsAccepted }}
@@ -555,6 +577,7 @@ export default function DonationCartScreen() {
                   )}
                 </Pressable>
               </View>
+              )}
             </>
           )}
         </ScrollView>
@@ -567,7 +590,7 @@ export default function DonationCartScreen() {
         animationType="slide"
         onRequestClose={() => setLegalModal(null)}
       >
-        <View style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+        <View style={{ flex: 1, backgroundColor: v.bg('#FFFFFF') }}>
           <View style={[styles.legalHeader, { backgroundColor: primary, paddingTop: insets.top + 8 }]}>
             <Text style={styles.legalHeaderTitle} numberOfLines={1}>
               {legalModal?.title}
@@ -589,7 +612,7 @@ export default function DonationCartScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   emptyCard: {
     backgroundColor: '#FFFFFF',

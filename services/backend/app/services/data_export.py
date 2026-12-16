@@ -78,7 +78,7 @@ DATASETS: dict[str, tuple[str, dict[str, str]]] = {
     "web-sitesi": ("Web sitesi ve formlar", {
         "site_pages": "Sayfalar", "site_page_revisions": "Sayfa geçmişi", "site_menu_items": "Menü",
         "mobile_apps": "Uygulama tasarımı", "mobile_app_revisions": "Uygulama tasarımı geçmişi",
-        "mobile_app_requests": "Mağaza başvurusu",
+        "mobile_app_requests": "Mağaza başvurusu", "mobile_app_poll_votes": "Uygulama anketi oyları",
         "content_posts": "İçerikler", "gallery_items": "Galeri", "banners": "Duyuru bandı", "site_forms": "Formlar",
         "site_form_submissions": "Form yanıtları", "contact_messages": "İletişim mesajları",
         "volunteer_applications": "Gönüllüler", "organization_settings": "Kurum bilgileri",

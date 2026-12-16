@@ -43,6 +43,8 @@ const access = require(path.join(dist, 'lib', 'access.js'));
 const format = require(path.join(dist, 'lib', 'format.js'));
 const api = require(path.join(dist, 'lib', 'api.js'));
 const offline = require(path.join(dist, 'lib', 'offlineQueue.js'));
+const cart = require(path.join(dist, 'lib', 'cart.js'));
+const payment = require(path.join(dist, 'lib', 'paymentState.js'));
 const notificationRoute = require(path.join(dist, 'lib', 'notificationRoute.js'));
 
 test('access: yetki ve paket kontrolleri', () => {
@@ -125,6 +127,7 @@ test('api: cleanHost, queryString ve errorMessage', async () => {
 
 test('offlineQueue: senkronizasyon sırasında eklenen kayıt korunur ve çıkışta temizlenir', async () => {
   store.clear();
+  offline.setOfflineOwner('hakder:u1');
   const first = await offline.enqueueOffline({
     kind: 'receipt',
     label: 'Ahmet · 500 TL',
@@ -193,13 +196,42 @@ test('notificationRoute: personel, bağışçı ve platform bildirim yönlendirm
 
   // Platform yöneticisi rotaları
   notificationRoute.openNotificationTarget(router, { route: 'platform_ticket', ticket_id: 't9' }, undefined, 'platform');
-  assert.deepEqual(pushed.pop(), { pathname: '/talep/[id]', params: { id: 't9' } });
+  assert.deepEqual(pushed.pop(), { pathname: '/(platform)/talep/[id]', params: { id: 't9' } });
 
   notificationRoute.openNotificationTarget(router, { route: 'platform_demos' }, undefined, 'platform');
-  assert.deepEqual(pushed.pop(), { pathname: '/(tabs)/talepler', params: { tab: 'demos' } });
+  assert.deepEqual(pushed.pop(), { pathname: '/(platform)/(tabs)/talepler', params: { tab: 'demos' } });
 
   notificationRoute.openNotificationTarget(router, { route: 'platform_org', org_id: 'o5' }, undefined, 'platform');
-  assert.deepEqual(pushed.pop(), { pathname: '/kurum/[id]', params: { id: 'o5' } });
+  assert.deepEqual(pushed.pop(), { pathname: '/(platform)/kurum/[id]', params: { id: 'o5' } });
+});
+
+test('sepet: döviz çevrimi anahtarı yeniler, en az adet korunur', () => {
+  const line = { campaign_id: 'c1', campaign_slug: 'c', campaign_title: 'C', unit_amount_cents: 100000, quantity: 1 };
+  const item = { ...line, key: cart.makeItemKey(line) };
+  assert.equal(cart.currencyFactor('TRY', 'USD', {}), null);
+  const usd = cart.convertItems([item], cart.currencyFactor('TRY', 'USD', { USD: 50 }));
+  assert.equal(usd[0].unit_amount_cents, 2000);
+  assert.equal(usd[0].key, cart.makeItemKey({ ...line, unit_amount_cents: 2000 }));
+  // Sonradan eklenen 1000 $ (100000 sent) çevrilmiş 20 $'lık satıra karışmaz.
+  assert.notEqual(usd[0].key, item.key);
+  // Çevrimde aynı tutara düşen iki satır tek satır olur.
+  const near = { ...line, unit_amount_cents: 100100 };
+  assert.equal(cart.convertItems([item, { ...near, key: cart.makeItemKey(near) }], 1 / 50).length, 1);
+  assert.equal(cart.changeQuantity([{ ...item, quantity: 2, min_quantity: 2 }], item.key, -1)[0].quantity, 2);
+  assert.equal(cart.changeQuantity([item], item.key, -1).length, 0);
+});
+
+test('ödeme sonucu: sunucu işliyor/inceliyorsa başarısız denmez', () => {
+  const v = payment.paymentView;
+  assert.equal(v('processing', 'fail', true), 'pending');
+  assert.equal(v('review', 'fail', true), 'review');
+  assert.equal(v('pending', 'fail', false), 'pending');
+  assert.equal(v('pending', 'fail', true), 'failed');
+  assert.equal(v('failed', 'ok', false), 'failed');
+  assert.equal(v('paid', 'fail', true), 'paid');
+  assert.equal(v('refunded', undefined, false), 'refunded');
+  assert.equal(v(undefined, 'transfer', false), 'transfer');
+  assert.equal(v(undefined, 'fail', true), 'pending');
 });
 
 test('tenants: tüm white-label kurumların varlık, EAS ve Expo yapılandırması geçerli', () => {

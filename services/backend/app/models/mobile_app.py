@@ -1,7 +1,7 @@
 """Mobil Uygulama Yapıcı: a donor app's design and the organisation's store application."""
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 
@@ -49,3 +49,16 @@ class MobileAppRequest(Base):
     submitted_by = Column(String(255))
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MobileAppPollVote(Base):
+    """One phone's answer to an "Anket" block of the published design."""
+    __tablename__ = "mobile_app_poll_votes"
+    __table_args__ = (UniqueConstraint("organization_id", "block_id", "voter", name="uq_app_poll_vote"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    block_id = Column(String(40), nullable=False)
+    voter = Column(String(64), nullable=False)
+    option = Column(String(40), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

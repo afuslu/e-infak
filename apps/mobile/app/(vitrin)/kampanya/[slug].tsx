@@ -26,14 +26,17 @@ import {
   SupportedCurrency,
 } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { useCart } from '@/context/CartContext';
 import { notify } from '@/components/toast';
 import { centsToInput, money, toCents } from '@/lib/format';
-import { initialChoice, isPriced, limits, optionsOf, packageCents, resolve } from '@/lib/donationOptions';
+import { allowsMonthly, initialChoice, isPriced, limits, minCentsOf, optionsOf, packageCents, resolve } from '@/lib/donationOptions';
 import { radius, space } from '@/theme';
 
 export default function CampaignDetailScreen() {
-  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
+  const { slug, tutar, para, aylik } = useLocalSearchParams<{ slug: string; tutar?: string; para?: string; aylik?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { primary, accent, site } = useBrandColors();
@@ -54,6 +57,11 @@ export default function CampaignDetailScreen() {
   const options = optionsOf(campaign);
   const optionsKey = options ? JSON.stringify(options) : '';
   const bounds = limits(options);
+  // Niyet kampanya seçeneklerinden soruluyorsa form alanından ikinci kez sorulmaz
+  // (sunucu seçilen niyeti "niyet" ve "kurban_type" alanlarına kendisi yazar).
+  const extraSchema = (campaign?.checkout_fields_schema || []).filter(
+    (f) => !(options?.intents?.length && (f.key === 'niyet' || f.key === 'kurban_type')),
+  );
   const fxQuery = useQuery({ queryKey: ['public', 'fx-rates'], queryFn: fetchFxRates, staleTime: 10 * 60_000 });
   const ratesTry = useMemo(() => {
     const out: Record<string, number> = {};
@@ -91,19 +99,22 @@ export default function CampaignDetailScreen() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (suggestedAmounts.length > 0) {
+    if (Number(tutar) > 0 && (para || 'TRY') === currency && campaign?.allow_custom_amount !== false && !campaign?.fixed_amount) {
+      setAmountInput(centsToInput(Math.round(Number(tutar))));
+    } else if (suggestedAmounts.length > 0) {
       setAmountInput(centsToInput(suggestedAmounts[0]));
     }
-  }, [suggestedAmounts]);
+  }, [suggestedAmounts, tutar, para, currency, campaign?.allow_custom_amount, campaign?.fixed_amount]);
 
   const [choice, setChoice] = useState(initialChoice(null));
   const pickChoice = (patch: Partial<typeof choice>) => setChoice((c) => ({ ...c, ...patch }));
   useEffect(() => {
     if (!optionsKey) return;
     const o = JSON.parse(optionsKey);
-    setChoice(initialChoice(o));
+    setChoice({ ...initialChoice(o), ...(aylik === '1' && allowsMonthly(campaign) ? { monthly: true } : {}) });
     setQuantity(limits(o).min);
-  }, [optionsKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optionsKey, aylik]);
 
   const picked = campaign && options ? resolve(campaign, choice, currency, ratesTry, toCents(amountInput) || 0) : null;
   const unitCents = picked ? picked.unit || 0 : toCents(amountInput) || 0;
@@ -120,14 +131,13 @@ export default function CampaignDetailScreen() {
       setError('Lütfen niyet seçin.');
       return null;
     }
-    const minCents = campaign.min_donation_cents || 100;
+    const minCents = minCentsOf(campaign, currency, ratesTry);
     if (!bounds.locked && unitCents < minCents) {
       setError(`Minimum bağış tutarı ${money(minCents, currency)} olmalıdır.`);
       return null;
     }
-    const schema = campaign.checkout_fields_schema || [];
     const metadata: Record<string, any> = { ...(picked?.metadata || {}) };
-    for (const f of schema) {
+    for (const f of extraSchema) {
       const val = (extraFields[f.key] || '').trim();
       if (f.required && !val) {
         setError(`${f.label || f.key} alanı zorunludur.`);
@@ -142,6 +152,7 @@ export default function CampaignDetailScreen() {
       campaign_slug: campaign.slug,
       campaign_title: `${campaign.title}${picked?.suffix || ''}`,
       locked: bounds.locked,
+      min_quantity: options ? bounds.min : undefined,
       max_quantity: options ? bounds.max : undefined,
       cover_image_url: campaign.cover_image_url,
       unit_amount_cents: unitCents,
@@ -170,8 +181,8 @@ export default function CampaignDetailScreen() {
       <View style={styles.chipRow}>
         {chips.map((c) => (
           <Pressable key={c.key} onPress={c.press} accessibilityRole="button" accessibilityState={{ selected: c.on }}
-            style={[styles.chip, c.on ? { backgroundColor: primary, borderColor: primary } : { backgroundColor: '#FFFFFF', borderColor: '#CBD5E1' }]}>
-            <Text style={[styles.chipText, { color: c.on ? '#FFFFFF' : '#0F172A' }]}>{c.label}</Text>
+            style={[styles.chip, c.on ? { backgroundColor: primary, borderColor: primary } : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#CBD5E1') }]}>
+            <Text style={[styles.chipText, { color: c.on ? '#FFFFFF' : v.fg('#0F172A') }]}>{c.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -249,7 +260,7 @@ export default function CampaignDetailScreen() {
               onPress={shareCampaign}
               accessibilityRole="button"
               accessibilityLabel="Kampanyayı paylaş"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: v.bg('#FFFFFF'), borderWidth: 1, borderColor: v.line('#CBD5E1') }}
             >
               <Share2 size={14} color={primary} />
               <Text style={{ fontSize: 12, fontWeight: '700', color: primary }}>Paylaş</Text>
@@ -294,10 +305,10 @@ export default function CampaignDetailScreen() {
                           styles.chip,
                           active
                             ? { backgroundColor: primary, borderColor: primary }
-                            : { backgroundColor: '#FFFFFF', borderColor: '#CBD5E1' },
+                            : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#CBD5E1') },
                         ]}
                       >
-                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : '#334155' }]}>
+                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : v.fg('#334155') }]}>
                           {cur}
                         </Text>
                       </Pressable>
@@ -318,6 +329,9 @@ export default function CampaignDetailScreen() {
                 { key: 'once', label: options?.mode === 'duration' ? 'Peşin' : 'Tek seferlik', on: !choice.monthly, press: () => pickChoice({ monthly: false }) },
                 { key: 'monthly', label: options?.mode === 'duration' ? 'Aylık öde' : 'Her ay düzenli', on: choice.monthly, press: () => pickChoice({ monthly: true }) },
               ]) : null}
+            {aylik === '1' && campaign && !allowsMonthly(campaign) && options?.mode !== 'duration' ? (
+              <Text style={styles.hint}>Bu kampanyada aylık düzenli bağış yok; bağışınız tek seferlik olur.</Text>
+            ) : null}
             {options?.intents?.length ? chipGroup('Niyet *', options.intents.map((i) => (
               { key: i, label: i, on: choice.intent === i, press: () => pickChoice({ intent: i }) }))) : null}
             {options && isPriced(options.mode) ? (
@@ -340,10 +354,10 @@ export default function CampaignDetailScreen() {
                         styles.chip,
                         active
                           ? { backgroundColor: primary, borderColor: primary }
-                          : { backgroundColor: '#FFFFFF', borderColor: '#CBD5E1' },
+                          : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#CBD5E1') },
                       ]}
                     >
-                      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : '#0F172A' }]}>
+                      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : v.fg('#0F172A') }]}>
                         {money(amt, currency)}
                       </Text>
                     </Pressable>
@@ -375,7 +389,7 @@ export default function CampaignDetailScreen() {
                   style={styles.stepBtn}
                   accessibilityRole="button"
                 >
-                  <Minus size={18} color="#0F172A" />
+                  <Minus size={18} color={v.fg('#0F172A')} />
                 </Pressable>
                 <Text style={styles.qtyVal}>{quantity}</Text>
                 <Pressable
@@ -383,7 +397,7 @@ export default function CampaignDetailScreen() {
                   style={styles.stepBtn}
                   accessibilityRole="button"
                 >
-                  <Plus size={18} color="#0F172A" />
+                  <Plus size={18} color={v.fg('#0F172A')} />
                 </Pressable>
               </View>
             </View>
@@ -391,7 +405,7 @@ export default function CampaignDetailScreen() {
             ) : null}
 
             {/* Kampanyaya Özel Dinamik Alanlar (Kurban vekalet, niyet vb.) */}
-            {(campaign.checkout_fields_schema || []).map((field) => (
+            {extraSchema.map((field) => (
               <View key={field.key} style={styles.fieldGroup}>
                 <Text style={styles.label}>
                   {field.label || field.key}
@@ -409,10 +423,10 @@ export default function CampaignDetailScreen() {
                             styles.chip,
                             active
                               ? { backgroundColor: primary, borderColor: primary }
-                              : { backgroundColor: '#FFFFFF', borderColor: '#CBD5E1' },
+                              : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#CBD5E1') },
                           ]}
                         >
-                          <Text style={[styles.chipText, { color: active ? '#FFFFFF' : '#334155' }]}>
+                          <Text style={[styles.chipText, { color: active ? '#FFFFFF' : v.fg('#334155') }]}>
                             {opt}
                           </Text>
                         </Pressable>
@@ -521,7 +535,7 @@ export default function CampaignDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   emptyText: { color: '#64748B', fontSize: 15 },

@@ -19,6 +19,7 @@ import { isKnown } from '@/design/actions';
 import { iconOf } from '@/design/icons';
 import { AppAction, onColor } from '@/design/types';
 import { useAction, useBrand, usePreview } from '@/design/useAppDesign';
+import { useVitrin } from '@/design/vitrin';
 import { call, initials } from '@/lib/format';
 import { radius, space } from '@/theme';
 
@@ -33,21 +34,26 @@ export function useBrandColors() {
 export function IddefHeader({
   title,
   transparent,
+  overlayInk = '#FFFFFF',
 }: {
   title?: string;
+  /** Renkli bir zeminin üstünde, kendi zemini olmadan çizilir. */
   transparent?: boolean;
+  overlayInk?: string;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { status, mode, donorMe } = useAuth();
-  const { primary, site, design, name } = useBrand();
+  const { primary, surface, text, site, design, name, dark } = useBrand();
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const open = useAction();
   const preview = usePreview();
   const header = design.header;
-  const isTransparent = transparent || header.style === 'transparent';
+  const isTransparent = !!transparent;
   const light = (header.style === 'light' || header.style === 'greeting') && !isTransparent;
-  const barColor = isTransparent ? 'transparent' : light ? '#FFFFFF' : primary;
-  const ink = isTransparent ? '#FFFFFF' : light ? '#0F172A' : onColor(primary);
+  const barColor = isTransparent ? 'transparent' : light ? (dark ? surface : '#FFFFFF') : primary;
+  const ink = isTransparent ? overlayInk : light ? (dark ? text : '#0F172A') : onColor(primary);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isDonor = status === 'signedIn' && mode === 'donor';
@@ -56,6 +62,8 @@ export function IddefHeader({
     : null;
   const logoUri = resolveMediaUrl(header.logo_url || site?.logo_url, site?.url);
   const brandText = header.title || site?.name || ACTIVE_TENANT?.name || '';
+
+  const greeting = header.style === 'greeting' && !title;
 
   const navigateFromDrawer = (route: string) => {
     setDrawerOpen(false);
@@ -91,10 +99,15 @@ export function IddefHeader({
 
         <Pressable
           onPress={() => open({ type: 'screen', target: 'home' }, true)}
-          style={styles.brandCenter}
+          style={[styles.brandCenter, greeting && { alignItems: 'flex-start' }]}
           accessibilityRole="button"
         >
-          {title ? (
+          {greeting ? (
+            <>
+              <Text style={{ color: ink, opacity: 0.7, fontSize: 12, fontWeight: '600' }}>Hoş geldiniz</Text>
+              <Text style={{ color: ink, fontSize: 17, fontWeight: '800' }} numberOfLines={1}>{donorMe?.first_name || brandText}</Text>
+            </>
+          ) : title ? (
             <Text style={[styles.headerTitle, { color: ink }]} numberOfLines={1}>
               {title}
             </Text>
@@ -197,10 +210,12 @@ function DrawerRow({
   label: string;
   onPress: () => void;
 }) {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.drawerRow, pressed && { backgroundColor: '#F1F5F9' }]}
+      style={({ pressed }) => [styles.drawerRow, pressed && { backgroundColor: v.bg('#F1F5F9') }]}
       accessibilityRole="button"
     >
       <View style={styles.drawerRowIcon}>{icon}</View>
@@ -218,6 +233,8 @@ const TAB_SCREENS: Record<VitrinTab, string> = {
 export function IddefBottomBar({ active, page }: { active?: VitrinTab; page?: string }) {
   const insets = useSafeAreaInsets();
   const { primary, onPrimary, design } = useBrand();
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const open = useAction();
   const { totalCount } = useCart();
   const style = design.header.tab_style || 'raised';
@@ -233,14 +250,14 @@ export function IddefBottomBar({ active, page }: { active?: VitrinTab; page?: st
       styles.bottomBar,
       { paddingBottom: floatingBar ? 10 : Math.max(insets.bottom, 10) },
       darkBar && { backgroundColor: '#0F172A' },
-      floatingBar && { left: 16, right: 16, bottom: Math.max(insets.bottom, 12), borderRadius: 28, backgroundColor: '#FFFFFF', elevation: 14 },
+      floatingBar && { left: 16, right: 16, bottom: Math.max(insets.bottom, 12), borderRadius: 28, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: v.bg('#FFFFFF'), elevation: 14 },
     ]}>
       {design.tabs.filter((tab) => isKnown(tab.action)).map((tab) => {
         const Icon = iconOf(tab.icon);
         const on = keyOf(tab.action) === current;
         const raised = style === 'raised' && !!tab.highlight;
         const filled = style === 'pill' && on;
-        const color = filled ? onPrimary : darkBar ? (on ? '#FFFFFF' : '#94A3B8') : on || (tab.highlight && style !== 'raised') ? primary : '#64748B';
+        const color = filled ? onPrimary : darkBar ? (on ? '#FFFFFF' : '#94A3B8') : on || (tab.highlight && style !== 'raised') ? primary : v.fg('#64748B');
         const cart = tab.action.type === 'screen' && tab.action.target === 'sepet' && totalCount > 0;
         return (
           <Pressable
@@ -274,7 +291,7 @@ export function IddefBottomBar({ active, page }: { active?: VitrinTab; page?: st
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -284,7 +301,7 @@ const styles = StyleSheet.create({
   },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   brandCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  logoImg: { height: 40, width: 148, backgroundColor: '#FFFFFF', borderRadius: 10 },
+  logoImg: { height: 40, width: 148, backgroundColor: '#fff', borderRadius: 10 },
   brandTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '900', letterSpacing: 1 },
   headerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
   profileBtn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

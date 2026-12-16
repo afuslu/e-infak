@@ -19,6 +19,8 @@ export type AppDesign = {
     text?: string;
     radius?: 'none' | 'small' | 'medium' | 'large';
     text_size?: 'small' | 'normal' | 'large';
+    font_pair?: string;
+    surface_style?: string;
   };
   header: {
     style?: 'brand' | 'light' | 'transparent' | 'greeting';

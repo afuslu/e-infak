@@ -53,6 +53,8 @@ export type PublicOrgSettings = {
   instagram_url?: string | null;
   card_payments?: boolean;
   iban_page_url?: string | null;
+  /** Sunucu eskiyse gelmez; o zaman bilinmiyor sayılır. */
+  transfer_available?: boolean;
   enabled_payment_currencies?: string[];
   legal?: {
     legal_name?: string | null;
@@ -305,6 +307,10 @@ export function fetchContentPost(slug: string): Promise<PublicContentPost> {
 
 export function fetchPublicPage(slug: string): Promise<PublicSitePage> {
   return pub<PublicSitePage>(`/public/pages/${encodeURIComponent(slug)}`);
+}
+
+export function sendContactMessage(body: { name: string; phone: string; message: string }): Promise<unknown> {
+  return pub('/public/contact-messages', { method: 'POST', body });
 }
 
 export type FxRatesResponse = {

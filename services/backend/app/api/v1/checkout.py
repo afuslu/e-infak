@@ -15,6 +15,7 @@ from app.api.deps import Permission, require_module, require_permission
 from app.services.donation_hooks import (kurban_campaign_ids, on_donation_cancelled, on_donation_confirmed,
                                          require_on_behalf)
 from app.services import donation_options
+from app.services.bank_account import transfer_account
 from app.services.fx import add_to_campaign, add_to_donor, remove_from_campaign, remove_from_donor
 from app.payments import PROVIDERS, build_provider, provider_for, provider_key_for
 from app.payments.base import CheckoutContext, CheckoutLine, PaymentProviderError, PaymentResult
@@ -385,6 +386,16 @@ async def _finalize_paid_order(
     return donation_ids
 
 
+async def _minimum_cents(db: AsyncSession, campaign, currency: str) -> int:
+    """min_donation_cents is in TL; in another currency its rounded-down value applies (1 unit without a rate)."""
+    if currency == "TRY":
+        return campaign.min_donation_cents
+    from app.services.fx import convert
+
+    converted, _ = await convert(db, campaign.min_donation_cents or 0, "TRY", currency)
+    return max(100, (converted or 0) // 100 * 100)
+
+
 class OnBehalfQuery(BaseModel):
     campaign_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
@@ -438,10 +449,14 @@ async def create_checkout_session(
             status=previous.status.value,
             redirect_url=_attempt_redirect(request, attempt),
             transfer_reference=previous.transfer_reference,
-            bank_name=request.state.organization.bank_name,
-            iban=request.state.organization.iban,
-            account_holder=request.state.organization.account_holder,
+            **(await transfer_account(db, organization, previous.currency) or {}),
         )
+
+    account = None
+    if payload.payment_method == "bank_transfer":
+        account = await transfer_account(db, organization, payload.currency)
+        if not account:
+            raise HTTPException(status_code=400, detail="Kurumun banka hesabı tanımlı değil; havale ile bağış şu an alınamıyor")
 
     campaign_ids = {item.campaign_id for item in payload.items}
     result = await db.execute(
@@ -458,7 +473,7 @@ async def create_checkout_session(
     total_cents = 0
     for item in payload.items:
         campaign = campaigns[item.campaign_id]
-        if item.unit_amount_cents < campaign.min_donation_cents:
+        if item.unit_amount_cents < await _minimum_cents(db, campaign, payload.currency):
             raise HTTPException(status_code=400, detail=f"{campaign.title} için minimum tutar karşılanmıyor")
         await donation_options.check_item(db, campaign, item, payload.currency)
         if len(json.dumps(item.metadata, ensure_ascii=False)) > 10_000:
@@ -562,14 +577,11 @@ async def create_checkout_session(
         staff_notify.queue(db, order.organization_id, "push.transfer.intent", "payment_order", order.id,
                            {"order_id": str(order.id)})
         await db.commit()
-        organization = request.state.organization
         return CheckoutSessionResponse(
             checkout_id=order.id,
             status=order.status.value,
             transfer_reference=order.transfer_reference,
-            bank_name=organization.bank_name,
-            iban=organization.iban,
-            account_holder=organization.account_holder,
+            **account,
         )
 
     provider = await provider_for(db, organization)

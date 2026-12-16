@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Calendar } from 'lucide-react-native';
 import { fetchContentPosts, resolveMediaUrl } from '@/api/public';
 import { IddefBottomBar, IddefHeader, useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { date } from '@/lib/format';
 import { radius, space } from '@/theme';
 
@@ -25,6 +26,8 @@ const KIND_TABS = [
 ];
 
 export default function NewsListScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const router = useRouter();
   const { primary, site } = useBrandColors();
   const [kind, setKind] = useState('all');
@@ -66,10 +69,10 @@ export default function NewsListScreen() {
                   styles.chip,
                   active
                     ? { backgroundColor: primary, borderColor: primary }
-                    : { backgroundColor: '#FFFFFF', borderColor: '#DCE4E0' },
+                    : { backgroundColor: v.bg('#FFFFFF'), borderColor: v.line('#DCE4E0') },
                 ]}
               >
-                <Text style={[styles.chipText, { color: active ? '#FFFFFF' : '#334155' }]}>
+                <Text style={[styles.chipText, { color: active ? '#FFFFFF' : v.fg('#334155') }]}>
                   {t.label}
                 </Text>
               </Pressable>
@@ -113,7 +116,7 @@ export default function NewsListScreen() {
                       </View>
                       {p.published_at ? (
                         <View style={styles.dateRow}>
-                          <Calendar size={13} color="#64748B" />
+                          <Calendar size={13} color={v.fg('#64748B')} />
                           <Text style={styles.dateText}>{date(p.published_at)}</Text>
                         </View>
                       ) : null}
@@ -137,7 +140,7 @@ export default function NewsListScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   filterRow: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: 8 },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },

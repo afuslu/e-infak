@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import { Platform } from 'react-native';
+import { Platform, type ViewStyle } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Href, useRouter } from 'expo-router';
 import { File, Paths } from 'expo-file-system';
@@ -8,6 +8,7 @@ import { ACTIVE_TENANT } from '@/config/tenant';
 import { useAuth } from '@/context/AuthContext';
 import { openExternal, routeOf } from './actions';
 import defaultDesign from './defaultDesign.json';
+import { fontOf } from './Text';
 import { AppAction, AppDesign, onColor, usableDesign } from './types';
 
 export const DEFAULT_DESIGN = defaultDesign as unknown as AppDesign;
@@ -81,6 +82,21 @@ export function useAppDesign(): { design: AppDesign; ready: boolean; refetch: ()
 }
 
 const RADIUS = { none: 0, small: 8, medium: 18, large: 26 };
+/** Kart görünümü; temadaki "Kart & gölge profili". */
+function cardOf(profile: string | undefined, surface: string, text: string, line: string): ViewStyle {
+  const flat: ViewStyle = { borderWidth: 1, borderColor: line };
+  switch (profile) {
+    case 'soft': return { ...flat, shadowColor: '#0F172A', shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3 };
+    case 'neumorphic': return { borderWidth: 1, borderColor: 'rgba(255,255,255,0.7)', shadowColor: '#0F172A', shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 5, height: 5 }, elevation: 6 };
+    case 'glass': return { borderWidth: 1, borderColor: 'rgba(255,255,255,0.45)', backgroundColor: `${surface}B8` };
+    case 'brutalist': return { borderWidth: 2, borderColor: text, shadowColor: text, shadowOpacity: 1, shadowRadius: 0, shadowOffset: { width: 4, height: 4 } };
+    default: return flat;
+  }
+}
+
+/** Zemin koyu mu? */
+const isDark = (hex: string) => onColor(hex) === '#FFFFFF' && hex.length >= 7;
+
 const SCALE = { small: 0.92, normal: 1, large: 1.14 };
 
 /** Tema: tasarım > kuruma özel uygulama ayarı > site renkleri. */
@@ -104,6 +120,9 @@ export function useBrand() {
     onAccent: onColor(accent),
     bg: t.background || '#F6F8F7',
     surface: t.surface || '#FFFFFF',
+    dark: !!t.background && isDark(t.background),
+    font: fontOf(t.font_pair),
+    card: cardOf(t.surface_style, t.surface || '#FFFFFF', text, t.text ? `${text}1F` : '#E2E8F0'),
     muted: t.text ? `${text}A6` : '#64748B',
     line: t.text ? `${text}1F` : '#E2E8F0',
     radius: r,

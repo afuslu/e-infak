@@ -6,6 +6,8 @@ import { AppBlockView, brandOf, onColor, PreviewProvider } from './blocks'
 import { iconOf } from './icons'
 import type { AppAction, AppDesign, PreviewData } from './types'
 
+/** Status bar + top bar, in points. */
+const HEADER = 78
 export const BLOCK_DRAG = 'application/x-app-block'
 
 /** The donor app at 375×760 points. Fixed screens (cart, account…) are named, not drawn. */
@@ -22,8 +24,14 @@ export function PhonePreview({ design, data, pageId, setPageId, selected, onSele
   const b = brandOf(design, data)
   const page = design.pages.find((p) => p.id === pageId) || design.pages[0]
   const light = design.header.style === 'light' || design.header.style === 'greeting'
-  const isTransparent = design.header.style === 'transparent'
-  const ink = isTransparent ? '#FFFFFF' : light ? '#0F172A' : onColor(b.primary)
+  const greeting = design.header.style === 'greeting' && !fixed && page.id === 'home'
+  // Same rule as the app: a transparent bar only floats over a coloured hero at the top of the page.
+  const first = page.blocks[0]
+  const look = first?.props.look || 'brand'
+  const floats = design.header.style === 'transparent' && !fixed && first?.type === 'hero' && ['brand', 'image', 'glass'].includes(look)
+  const photo = floats && look !== 'brand' && !!(first.props.image_url || data.site?.hero?.image_url)
+  const ink = photo ? '#FFFFFF' : light ? (b.dark ? b.text : '#0F172A') : onColor(b.primary)
+  const panel = b.dark ? b.surface : '#FFFFFF'
   const logo = design.header.logo_url || data.site?.logo_url
   const tabStyle = design.header.tab_style || 'raised'
   const current = fixed ? `screen:${fixed}` : page.id === 'home' ? 'screen:home' : `page:${page.id}`
@@ -44,13 +52,14 @@ export function PhonePreview({ design, data, pageId, setPageId, selected, onSele
 
   return (
     <div className={`relative mx-auto flex-none overflow-hidden border-[9px] border-slate-900 shadow-2xl ${device === 'ios' ? 'rounded-[46px]' : 'rounded-[26px]'}`} style={{ width: 393, height: 780 }}>
-      <div className="flex h-full flex-col" style={{ background: b.bg, fontFamily: 'system-ui, sans-serif' }}>
-        <div style={{ background: light ? '#FFFFFF' : b.primary, color: ink }}>
+      <div className="flex h-full flex-col" style={{ background: b.bg, fontFamily: b.font || 'system-ui, sans-serif' }}>
+        <div style={{ background: floats ? 'transparent' : light ? panel : b.primary, color: ink, ...(floats ? { position: 'relative', zIndex: 10, height: HEADER, marginBottom: -HEADER, pointerEvents: 'none' } : {}) }}>
           <div className="flex justify-between px-6 pt-2 text-[11px] font-bold"><span>09:41</span><span>{device === 'ios' ? '5G ▮' : '▲ ▮'}</span></div>
           <div className="flex items-center px-2 pb-2 pt-1">
-            <span className="flex h-11 w-11 items-center justify-center">{design.header.show_menu !== false && <button type="button" aria-label="Menüyü aç" onClick={() => setDrawer(true)}><Menu size={26} /></button>}</span>
-            <div className="flex min-w-0 flex-1 justify-center">
-              {!fixed && page.id !== 'home' ? <span className="truncate text-[18px] font-extrabold">{page.title}</span>
+            <span className="flex h-11 w-11 items-center justify-center">{design.header.show_menu !== false && <button type="button" aria-label="Menüyü aç" style={{ pointerEvents: 'auto' }} onClick={() => setDrawer(true)}><Menu size={26} /></button>}</span>
+            <div className={`flex min-w-0 flex-1 ${greeting ? '' : 'justify-center'}`}>
+              {greeting ? <span className="min-w-0"><span className="block text-[12px] font-semibold opacity-70">Hoş geldiniz</span><span className="block truncate text-[17px] font-extrabold">{design.header.title || b.name}</span></span>
+                : !fixed && page.id !== 'home' ? <span className="truncate text-[18px] font-extrabold">{page.title}</span>
                 // eslint-disable-next-line @next/next/no-img-element
                 : logo && !design.header.title ? <img src={logo} alt="" className="h-10 w-[148px] rounded-[10px] bg-white object-contain" />
                 : <span className="truncate text-[21px] font-black">{design.header.title || b.name}</span>}
@@ -86,20 +95,20 @@ export function PhonePreview({ design, data, pageId, setPageId, selected, onSele
                         <button type="button" title="Sil" className="p-1" onClick={() => onDelete(block.id)}><Trash2 size={14} /></button>
                       </div>
                     )}
-                    <AppBlockView block={block} />
+                    <AppBlockView block={block} heroTop={i === 0 && floats ? HEADER : 0} />
                   </div>
                 </div>
               ))}
             {!fixed && line(page.blocks.length)}
           </div>
         </PreviewProvider>
-        <div className={`relative z-20 flex items-end px-1 pb-3 pt-2.5 shadow-[0_-3px_10px_rgba(0,0,0,.12)] ${tabStyle === 'floating' ? 'mx-3 mb-3 rounded-[26px] bg-white' : tabStyle === 'dark' ? 'rounded-t-[22px] bg-slate-900' : 'rounded-t-[22px] bg-white'}`}>
+        <div className={`relative z-20 flex items-end px-1 pb-3 pt-2.5 shadow-[0_-3px_10px_rgba(0,0,0,.12)] ${tabStyle === 'floating' ? 'mx-3 mb-3 rounded-[26px]' : 'rounded-t-[22px]'}`} style={{ background: tabStyle === 'dark' ? '#0F172A' : panel }}>
           {design.tabs.filter((t) => t.action?.target).map((tab) => {
             const Icon = iconOf(tab.icon)
             const on = keyOf(tab.action) === current
             const raised = tabStyle === 'raised' && !!tab.highlight
             const filled = tabStyle === 'pill' && on
-            const color = filled ? b.onPrimary : tabStyle === 'dark' ? (on ? '#FFFFFF' : '#94A3B8') : on || (tab.highlight && tabStyle !== 'raised') ? b.primary : '#64748B'
+            const color = filled ? b.onPrimary : tabStyle === 'dark' ? (on ? '#FFFFFF' : '#94A3B8') : on || (tab.highlight && tabStyle !== 'raised') ? b.primary : b.dark ? b.muted : '#64748B'
             return (
               <button key={tab.id} type="button" onClick={() => open(tab.action)} className="flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[11px]"
                 style={{ color, fontWeight: on ? 700 : 500, background: filled ? b.primary : undefined, borderRadius: 14 }}>

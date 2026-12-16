@@ -109,7 +109,7 @@ function ListField({ spec, value, onChange, ctx }: { spec: FieldSpec; value: any
             </button>
             <button type="button" title="Yukarı" className="px-1 text-gray-500 hover:text-gray-900" onClick={() => move(i, -1)}>↑</button>
             <button type="button" title="Aşağı" className="px-1 text-gray-500 hover:text-gray-900" onClick={() => move(i, 1)}>↓</button>
-            <button type="button" title="Kopyala" className="px-1 text-gray-500 hover:text-gray-900" onClick={() => onChange([...items.slice(0, i + 1), { ...item }, ...items.slice(i + 1)])}>⧉</button>
+            <button type="button" title="Kopyala" disabled={items.length >= (spec.max_items || 20)} className="px-1 text-gray-500 hover:text-gray-900 disabled:opacity-30" onClick={() => onChange([...items.slice(0, i + 1), { ...item }, ...items.slice(i + 1)])}>⧉</button>
             <button type="button" title="Sil" className="px-1 text-red-500 hover:text-red-700 disabled:opacity-30"
               disabled={items.length <= (spec.min_items || 0)} onClick={() => remove(i)}>✕</button>
           </div>

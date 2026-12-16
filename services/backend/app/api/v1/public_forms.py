@@ -325,32 +325,40 @@ async def get_public_zakat_info(
     db: AsyncSession = Depends(get_db),
 ):
     """Zekât hesaplama sayfası için güncel gram altın fiyatı ve nisab tutarı"""
-    organization_id = request.state.organization_id
+    from datetime import datetime, timedelta, timezone
+    from app.services.fx import MAX_RATE_AGE, current_rates
 
-    result = await db.execute(
-        select(ZakatSetting).where(ZakatSetting.organization_id == organization_id)
-    )
-    setting = result.scalar_one_or_none()
-
-    from app.utils.tcmb import fetch_tcmb_rates
-    tcmb_data = fetch_tcmb_rates()
-    live = not tcmb_data.get("stale")
-    if setting and not setting.is_auto_sync:
-        gold, nisap = setting.gold_price_per_gram, setting.nisap_amount_lira
-    elif live and tcmb_data.get("GOLD_GRAM"):
-        gold, nisap = tcmb_data["GOLD_GRAM"], tcmb_data["NISAP_LIRA"]
-    elif setting:
-        # Last price written by the hourly sync.
-        gold, nisap = setting.gold_price_per_gram, setting.nisap_amount_lira
-    else:
-        gold, nisap = tcmb_data.get("GOLD_GRAM"), tcmb_data.get("NISAP_LIRA")
+    # Only stored values: this page is public, so it must not wait for TCMB or the gold price
+    # service. The hourly sync_zakat_rates_task writes both.
+    now = datetime.now(timezone.utc)
+    setting = (await db.execute(
+        select(ZakatSetting).where(ZakatSetting.organization_id == request.state.organization_id)
+    )).scalar_one_or_none()
+    manual = bool(setting and not setting.is_auto_sync)
+    if not manual:
+        # The gold price is the same for everyone; the newest synced row also covers
+        # organisations that never opened the zakat settings. 3000 is the column default.
+        setting = (await db.execute(
+            select(ZakatSetting)
+            .where(ZakatSetting.is_auto_sync.is_(True), ZakatSetting.gold_price_per_gram != 3000.0)
+            .order_by(ZakatSetting.updated_at.desc().nulls_last())
+            .limit(1)
+        )).scalar_one_or_none()
+    updated_at = setting.updated_at if setting else None
+    if updated_at and updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=timezone.utc)
+    rates = {
+        code: float(rate)
+        for code, (rate, fetched) in (await current_rates(db)).items()
+        if now - fetched <= MAX_RATE_AGE
+    }
     return {
-        "gold_price_per_gram": gold,
-        "nisap_amount_lira": nisap,
-        "usd_rate": tcmb_data.get("USD"),
-        "eur_rate": tcmb_data.get("EUR"),
-        "updated_at": setting.updated_at if setting else None,
-        "stale": not live,
+        "gold_price_per_gram": setting.gold_price_per_gram if setting else None,
+        "nisap_amount_lira": setting.nisap_amount_lira if setting else None,
+        "usd_rate": rates.get("USD"),
+        "eur_rate": rates.get("EUR"),
+        "updated_at": updated_at,
+        "stale": not manual and (updated_at is None or now - updated_at > timedelta(days=3)),
     }
 
 
@@ -411,6 +419,7 @@ async def get_public_org_settings(
 
     from app.api.v1.site import card_payments_available
     from app.models.cms import SitePage
+    from app.services.bank_account import IBAN_PAGE_SLUGS, transfer_account
     from app.services.site import legal_of
 
     bank_page_slug = (await db.execute(
@@ -418,7 +427,7 @@ async def get_public_org_settings(
             SitePage.organization_id == organization_id,
             SitePage.kind == "page",
             SitePage.is_published.is_(True),
-            SitePage.slug.in_(["hesap-numaralarimiz", "hesap-numaralari", "banka-hesaplari", "iban"]),
+            SitePage.slug.in_(IBAN_PAGE_SLUGS),
         ).limit(1)
     )).scalar_one_or_none()
     iban_page_url = f"/{bank_page_slug}" if bank_page_slug else "/hesap-numaralarimiz"
@@ -427,6 +436,7 @@ async def get_public_org_settings(
         "legal": legal_of(org, org_settings),
         "card_payments": await card_payments_available(db, org),
         "iban_page_url": iban_page_url,
+        "transfer_available": await transfer_account(db, org) is not None,
     }
     if not org_settings:
         return {"enabled_payment_currencies": enabled_currencies, "languages": ["tr"], **checkout_info}

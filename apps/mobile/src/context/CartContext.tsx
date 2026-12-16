@@ -4,23 +4,9 @@ import { File, Paths } from 'expo-file-system';
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { useAuth } from '@/context/AuthContext';
 import type { SupportedCurrency } from '@/api/public';
+import { changeQuantity, convertItems, currencyFactor, makeItemKey, type AddItemInput, type CartItem } from '@/lib/cart';
 
-export type CartItem = {
-  key: string;
-  campaign_id: string;
-  campaign_slug: string;
-  campaign_title: string;
-  cover_image_url?: string | null;
-  unit_amount_cents: number;
-  quantity: number;
-  on_behalf_of?: string;
-  on_behalf_of_phone?: string;
-  donor_message?: string;
-  metadata?: Record<string, any>;
-  /** Price set by the campaign: not converted when the currency changes, the donor chooses again. */
-  locked?: boolean;
-  max_quantity?: number;
-};
+export type { CartItem } from '@/lib/cart';
 
 type StoredCart = {
   currency: SupportedCurrency;
@@ -59,8 +45,6 @@ async function writeCart(KEY: string, data: StoredCart): Promise<void> {
   } catch {}
 }
 
-type AddItemInput = Omit<CartItem, 'key'>;
-
 type CartContextValue = {
   items: CartItem[];
   currency: SupportedCurrency;
@@ -75,17 +59,6 @@ type CartContextValue = {
 };
 
 const CartContext = createContext<CartContextValue | null>(null);
-
-function makeItemKey(item: AddItemInput): string {
-  const metaSig = item.metadata && Object.keys(item.metadata).length ? JSON.stringify(item.metadata) : '';
-  return [
-    item.campaign_id,
-    item.unit_amount_cents,
-    (item.on_behalf_of || '').trim().toLowerCase(),
-    (item.donor_message || '').trim().toLowerCase(),
-    metaSig,
-  ].join('|');
-}
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
@@ -124,22 +97,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (items.some((item) => item.locked)) {
         return 'Sepette sabit fiyatlı bağış var; para birimini değiştirmek için önce onu sepetten çıkarın.';
       }
-      const tryPer = (cur: SupportedCurrency): number | null => {
-        if (cur === 'TRY') return 1;
-        const r = ratesTry?.[cur];
-        return r && r > 0 ? r : null;
-      };
-      const fromRate = tryPer(currency);
-      const toRate = tryPer(next);
+      const factor = currencyFactor(currency, next, ratesTry);
       // Kur verisi olmadan sepetteki tutarı başka para birimine çevirmek 35x–40x yanlış tutar üretir.
-      if (!fromRate || !toRate) return 'Kur bilgisi yüklenemediği için para birimi değiştirilemedi. Tekrar deneyin.';
-      const factor = fromRate / toRate;
-      setItems((prev) =>
-        prev.map((item) => {
-          const converted = Math.max(100, Math.round((item.unit_amount_cents * factor) / 100) * 100);
-          return { ...item, unit_amount_cents: converted };
-        }),
-      );
+      if (!factor) return 'Kur bilgisi yüklenemediği için para birimi değiştirilemedi. Tekrar deneyin.';
+      setItems((prev) => convertItems(prev, factor));
       setCurrencyState(next);
       return null;
     },
@@ -160,11 +121,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateQuantity = useCallback((key: string, delta: number) => {
-    setItems((prev) =>
-      prev
-        .map((item) => (item.key === key ? { ...item, quantity: Math.min(item.max_quantity || 100, item.quantity + delta) } : item))
-        .filter((item) => item.quantity > 0),
-    );
+    setItems((prev) => changeQuantity(prev, key, delta));
   }, []);
 
   const removeItem = useCallback((key: string) => {

@@ -36,7 +36,6 @@ def _hicret_design() -> dict:
     base["header"] = {
         "style": "light",
         "logo_url": "/images/hicret/logo.png",
-        "title": "Hicret Derneği",
         "show_menu": True,
         "show_profile": True,
         "tab_style": "raised",
@@ -177,7 +176,6 @@ def _kardeslik_design() -> dict:
     base["header"] = {
         "style": "light",
         "logo_url": "/images/kardeslik/logo.png",
-        "title": "Kardeşlik Payı",
         "show_menu": True,
         "show_profile": True,
         "tab_style": "raised",
@@ -483,7 +481,6 @@ async def main() -> None:
                     created_by="tasarım-v2-story-hero",
                 ))
             row.config = design
-            row.draft = None
             row.version = (row.version or 0) + 1
             row.published_at = now
             row.published_by = "tasarım-v2-story-hero"

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
+import { ACTIVE_TENANT } from '@/config/tenant';
 import { getItem, setItem } from '@/lib/storage';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -60,6 +61,20 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
 export const radius = { sm: 8, md: 12, lg: 16, pill: 999 };
 export const font = { xs: 12, sm: 13, md: 15, lg: 17, xl: 20, xxl: 26 };
 
+/** Kuruma özel uygulamada giriş ve bağışçı paneli kurumun rengini kullanır (koyu temada açılmış hâli). */
+function tenantColors(base: typeof lightColors, dark: boolean): typeof lightColors {
+  const hex = ACTIVE_TENANT?.primaryColor;
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return base;
+  const mix = (target: number, amount: number) => `#${[1, 3, 5]
+    .map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - amount) + target * amount).toString(16).padStart(2, '0'))
+    .join('')}`;
+  return dark
+    ? { ...base, primary: mix(255, 0.25), primaryDark: mix(255, 0.55), primaryDeep: mix(255, 0.7), primarySoft: `${mix(255, 0.4)}29`, primaryLine: `${mix(255, 0.4)}59` }
+    : { ...base, primary: hex, primaryDark: hex, primaryDeep: mix(0, 0.2), primarySoft: mix(255, 0.92), primaryLine: mix(255, 0.65) };
+}
+const tenantLight = tenantColors(lightColors, false);
+const tenantDark = tenantColors(darkColors, true);
+
 type ThemeContextValue = {
   mode: ThemeMode;
   dark: boolean;
@@ -70,7 +85,7 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue>({
   mode: 'system',
   dark: false,
-  colors: lightColors,
+  colors: tenantLight,
   setMode: () => {},
 });
 
@@ -93,7 +108,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const dark = mode === 'dark' || (mode === 'system' && system === 'dark');
   const value = useMemo<ThemeContextValue>(
-    () => ({ mode, dark, colors: dark ? darkColors : lightColors, setMode }),
+    () => ({ mode, dark, colors: dark ? tenantDark : tenantLight, setMode }),
     [mode, dark, setMode]
   );
 

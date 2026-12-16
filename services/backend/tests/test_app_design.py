@@ -209,3 +209,32 @@ def test_renderers_cover_the_catalogue():
         for icon in ICONS:
             assert f"'{icon}':" in icons or re.search(rf"\b{icon}: ", icons), (folder, icon)
     assert json.loads((mobile / "defaultDesign.json").read_text()) == default_design()
+
+
+def test_drafts_may_be_unfinished_but_publishing_may_not():
+    for block in ({"type": "announcement_bar", "props": {}}, {"type": "stories", "props": {"items": [{}]}},
+                  {"type": "image", "props": {"action": {"type": "tel", "target": "05"}}}):
+        design = _with(pages=[{"id": "home", "title": "", "blocks": [{"id": "b-0001", **block}]}])
+        saved = validate_design(design, draft=True)
+        with pytest.raises(BlockError):
+            validate_design(saved)
+    # A half-typed link survives autosave
+    assert saved["pages"][0]["blocks"][0]["props"]["action"] == {"type": "tel", "target": "05"}
+    validate_design(_with(drawer=[], tabs=default_design()["tabs"][:3]), draft=True)
+    assert validate_design(_with(theme={"font_pair": "poppins"}))["theme"] == {"font_pair": "modern"}
+
+
+async def test_poll_votes(db_session, http):  # noqa: F811
+    _, auth, host = await _org_with_admin(db_session)
+    design = _with(pages=[{"id": "home", "title": "A", "blocks": [
+        {"id": "poll-01", "type": "poll_card", "props": {"question": "?", "options": [{"label": "Çad"}, {"label": "Nijer"}]}}]}])
+    url, headers = "/api/v1/public/app-poll/poll-01", {"Host": host}
+    await http.put(f"{BASE}/design/draft", json={"design": design, "version": 0}, headers=auth)
+    assert (await http.get(url, headers=headers)).status_code == 404  # drafts are not voted on
+    await http.post(f"{BASE}/design/publish", json={"version": 1}, headers=auth)
+    vote = {"option": "Çad", "voter": "a" * 20}
+    assert (await http.post(url, json=vote, headers=headers)).json() == {"total": 1, "counts": {"Çad": 1, "Nijer": 0}}
+    assert (await http.post(url, json={**vote, "option": "Nijer"}, headers=headers)).json()["counts"] == {"Çad": 0, "Nijer": 1}
+    assert (await http.post(url, json={**vote, "option": "yok"}, headers=headers)).status_code == 422
+    _, _, other = await _org_with_admin(db_session)
+    assert (await http.get(url, headers={"Host": other})).status_code == 404

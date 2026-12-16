@@ -12,7 +12,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_admin_route_feature, require_admin_route_permission
@@ -21,7 +22,8 @@ from app.api.v1.site import site_url
 from app.core.db import get_db
 from app.models.audit_log import AuditLog
 from app.models.media import MediaAsset
-from app.models.mobile_app import MobileApp, MobileAppRequest, MobileAppRevision
+from app.core.rate_limit import rate_limit
+from app.models.mobile_app import MobileApp, MobileAppPollVote, MobileAppRequest, MobileAppRevision
 from app.models.organization import Organization
 from app.models.platform import PlatformUser
 from app.models.user import User
@@ -105,7 +107,7 @@ async def save_draft(payload: DraftIn, request: Request, db: AsyncSession = Depe
                      user: User = Depends(get_current_user)):
     """Autosave. `version` must match: someone else's newer save is never overwritten."""
     try:
-        design = validate_design(payload.design)
+        design = validate_design(payload.design, draft=True)
     except BlockError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     app = await _app(db, _org_id(request), create=True, lock=True)
@@ -191,7 +193,7 @@ async def restore(revision_id: UUID, payload: VersionIn, request: Request, db: A
     app = await _app(db, org_id, create=True, lock=True)
     _check_version(app, payload.version)
     try:
-        app.draft = validate_design(revision.config)
+        app.draft = validate_design(revision.config, draft=True)
     except BlockError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     app.version += 1
@@ -211,6 +213,54 @@ async def public_design(request: Request, db: AsyncSession = Depends(get_db)):
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
+
+
+# --- Polls (the "Anket" block) -------------------------------------------------------------
+
+async def _poll_options(db: AsyncSession, org_id: UUID, block_id: str) -> list[str]:
+    """Options of a poll in the published design; 404 when there is none."""
+    app = await _app(db, org_id)
+    for page in ((app.config if app else None) or {}).get("pages", []):
+        for block in page.get("blocks", []):
+            if block.get("id") == block_id and block.get("type") == "poll_card":
+                return [o["label"] for o in block["props"].get("options") or [] if o.get("label")]
+    raise HTTPException(status_code=404, detail="Anket bulunamadı")
+
+
+async def _poll_result(db: AsyncSession, org_id: UUID, block_id: str, options: list[str]) -> dict:
+    rows = (await db.execute(
+        select(MobileAppPollVote.option, func.count()).where(
+            MobileAppPollVote.organization_id == org_id, MobileAppPollVote.block_id == block_id,
+            MobileAppPollVote.option.in_(options)).group_by(MobileAppPollVote.option)
+    )).all()
+    counts = {option: count for option, count in rows}
+    return {"total": sum(counts.values()), "counts": {o: counts.get(o, 0) for o in options}}
+
+
+class PollVoteIn(BaseModel):
+    option: str = Field(min_length=1, max_length=40)
+    voter: str = Field(pattern="^[a-zA-Z0-9_-]{16,64}$")  # random id kept on the phone
+
+
+@public_router.get("/public/app-poll/{block_id}")
+async def poll_result(block_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    org_id = _org_id(request)
+    return await _poll_result(db, org_id, block_id, await _poll_options(db, org_id, block_id))
+
+
+@public_router.post("/public/app-poll/{block_id}")
+async def poll_vote(block_id: str, payload: PollVoteIn, request: Request, db: AsyncSession = Depends(get_db),
+                    _: None = Depends(rate_limit("app-poll", limit=20, window_seconds=300))):
+    """One vote per phone; voting again changes it."""
+    org_id = _org_id(request)
+    options = await _poll_options(db, org_id, block_id)
+    if payload.option not in options:
+        raise HTTPException(status_code=422, detail="Seçenek bulunamadı")
+    await db.execute(
+        insert(MobileAppPollVote).values(organization_id=org_id, block_id=block_id, voter=payload.voter, option=payload.option)
+        .on_conflict_do_update(constraint="uq_app_poll_vote", set_={"option": payload.option}))
+    await db.commit()
+    return await _poll_result(db, org_id, block_id, options)
 
 
 # --- Store application --------------------------------------------------------------------

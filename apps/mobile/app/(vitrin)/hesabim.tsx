@@ -20,11 +20,14 @@ import {
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { useAuth } from '@/context/AuthContext';
 import { IddefBottomBar, IddefHeader, useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { font, radius, space } from '@/theme';
 
 const GOLD_ACCENT = '#D9CBA0';
 
 export default function AccountHubScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const router = useRouter();
   const { status, mode, donorMe, signOut } = useAuth();
   const { primary, accent, site } = useBrandColors();
@@ -137,7 +140,7 @@ export default function AccountHubScreen() {
 
         <View style={styles.card}>
           <GuestRow
-            icon={<Shield size={20} color="#475569" />}
+            icon={<Shield size={20} color={v.fg('#475569')} />}
             title="Dernek Yetkili Girişi"
             sub="Yönetici ve saha personeli paneli"
             onPress={() => router.push('/login?tab=staff' as Href)}
@@ -161,22 +164,24 @@ function GuestRow({
   sub: string;
   onPress: () => void;
 }) {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.guestRow, pressed && { backgroundColor: '#F8FAFC' }]}
+      style={({ pressed }) => [styles.guestRow, pressed && { backgroundColor: v.bg('#F8FAFC') }]}
     >
       <View style={styles.guestIcon}>{icon}</View>
       <View style={{ flex: 1 }}>
         <Text style={styles.guestRowTitle}>{title}</Text>
         <Text style={styles.guestRowSub}>{sub}</Text>
       </View>
-      <ChevronRight size={18} color="#94A3B8" />
+      <ChevronRight size={18} color={v.fg('#94A3B8')} />
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   donorRoot: { flex: 1 },
   donorScroll: {
     paddingHorizontal: space.xl,

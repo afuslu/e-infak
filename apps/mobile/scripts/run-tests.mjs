@@ -27,6 +27,8 @@ fs.writeFileSync(
     },
     files: [
       path.join(root, 'src/lib/access.ts'),
+      path.join(root, 'src/lib/cart.ts'),
+      path.join(root, 'src/lib/paymentState.ts'),
       path.join(root, 'src/lib/format.ts'),
       path.join(root, 'src/lib/storage.ts'),
       path.join(root, 'src/lib/api.ts'),

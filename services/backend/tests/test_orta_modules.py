@@ -29,7 +29,8 @@ def _request(org, method="GET"):
 async def _setup(db, role=UserRole.STK_ADMIN):
     slug = f"o-{uuid.uuid4().hex[:8]}"
     org = Organization(slug=slug, name="Test Derneği", legal_name=slug, email=f"{slug}@example.com",
-                       primary_domain=f"{slug}.example.com", plan="ileri", enabled_addons=[], extra_user_seats=0)
+                       primary_domain=f"{slug}.example.com", plan="ileri", enabled_addons=[], extra_user_seats=0,
+                       bank_name="Test Bankası", iban="TR330006100519786457841326")
     db.add(org)
     await db.flush()
     admin = User(organization_id=org.id, email=f"{slug}@example.com", hashed_password="x",

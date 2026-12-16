@@ -23,13 +23,17 @@ import {
 } from 'lucide-react-native';
 import { fetchCheckoutStatus, openPublicReceiptPdf } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { notify, notifyError } from '@/components/toast';
 import { money } from '@/lib/format';
+import { paymentView } from '@/lib/paymentState';
 import { radius, space } from '@/theme';
 
 export default function PaymentResultScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const router = useRouter();
   const { status: authStatus, mode } = useAuth();
   const { clearCart } = useCart();
@@ -70,8 +74,10 @@ export default function PaymentResultScreen() {
 
   useEffect(() => {
     const st = statusQuery.data?.status;
-    if (pollsRef.current >= 60 && (!st || st === 'pending' || st === 'processing')) setPollTimedOut(true);
-  }, [statusQuery.data, statusQuery.dataUpdatedAt]);
+    // Banka hata adresine döndürdüyse siparişin kesinleşmesi için yaklaşık 10 sn beklenir.
+    const enough = outcome === 'fail' ? 4 : 60;
+    if (pollsRef.current >= enough && (!st || st === 'pending' || st === 'processing')) setPollTimedOut(true);
+  }, [statusQuery.data, statusQuery.dataUpdatedAt, outcome]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -83,13 +89,14 @@ export default function PaymentResultScreen() {
   }, [router]);
 
   const data = statusQuery.data;
-  const orderStatus = (data?.status || (outcome === 'transfer' ? 'awaiting_transfer' : '')).toLowerCase();
-  const isPaid = orderStatus === 'paid';
-  const isTransfer = orderStatus === 'awaiting_transfer' || outcome === 'transfer';
-  const isFailed = orderStatus === 'failed' || orderStatus === 'cancelled' || (outcome === 'fail' && !isPaid && !isTransfer);
+  const view = paymentView(data?.status, outcome, pollTimedOut);
+  const isPaid = view === 'paid';
+  const isRefunded = view === 'refunded';
+  const isTransfer = view === 'transfer';
+  const isFailed = view === 'failed';
   // review: tutar/sağlayıcı yanıtı uyuşmadı, kurum elle kontrol eder; yoklamaya gerek yok.
-  const isReview = orderStatus === 'review';
-  const isPending = !isPaid && !isTransfer && !isFailed;
+  const isReview = view === 'review';
+  const isPending = view === 'pending' || isReview;
 
   useEffect(() => {
     if (isPaid) {
@@ -129,7 +136,7 @@ export default function PaymentResultScreen() {
             {isReview
               ? 'Bankadan gelen yanıt kurum tarafından kontrol ediliyor. Tekrar ödeme yapmayın; sonuç size bildirilecek.'
               : pollTimedOut
-              ? 'Banka yanıtı gecikti. Aşağıdaki düğmeden durumu yeniden kontrol edebilir veya bağışlarım ekranından takip edebilirsiniz.'
+              ? 'Banka yanıtı gecikti. Sonuç belli olmadan tekrar ödeme yapmayın. Aşağıdaki düğmeden durumu yeniden kontrol edebilir veya bağışlarım ekranından takip edebilirsiniz.'
               : 'Banka onayı kontrol ediliyor, lütfen birkaç saniye bekleyin.'}
           </Text>
           <Pressable
@@ -154,6 +161,16 @@ export default function PaymentResultScreen() {
           <Text style={styles.heroTitle}>Bağışınız Alındı, Allah Kabul Etsin</Text>
           <Text style={styles.heroSub}>
             Toplam {money(data?.total_cents || 0, data?.currency || 'TRY')} tutarındaki bağışınız onaylandı ve kayda alındı.
+          </Text>
+        </View>
+      ) : isRefunded ? (
+        <View style={styles.heroCard}>
+          <View style={[styles.iconCircle, { backgroundColor: '#FEF3C7' }]}>
+            <RefreshCw size={40} color="#B45309" />
+          </View>
+          <Text style={styles.heroTitle}>Bağışınız İade Edildi</Text>
+          <Text style={styles.heroSub}>
+            {data?.refunded_cents ? `${money(data.refunded_cents, data.currency)} tutarı` : 'Ödemeniz'} ödeme yönteminize iade edildi. Hesabınıza geçmesi bankanıza bağlıdır.
           </Text>
         </View>
       ) : isTransfer ? (
@@ -297,7 +314,7 @@ export default function PaymentResultScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   heroCard: {
     backgroundColor: '#FFFFFF',

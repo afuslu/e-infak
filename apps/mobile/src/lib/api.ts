@@ -56,7 +56,8 @@ export function setSessionLostHandler(handler: (() => void) | null) {
 export function cleanHost(value: string): string {
   const cleaned = value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (cleaned && !cleaned.includes('.') && cleaned !== 'localhost') {
-    return `${cleaned}.${PLATFORM_HOST}`;
+    // Kısa ad her zaman platformun alt alanıdır; kuruma özel uygulamada PLATFORM_HOST derneğin kendi adresidir.
+    return `${cleaned}.e-infak.org`;
   }
   return cleaned;
 }

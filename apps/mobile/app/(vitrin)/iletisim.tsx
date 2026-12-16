@@ -12,10 +12,13 @@ import { Mail, MapPin, MessageCircle, Phone } from 'lucide-react-native';
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { fetchOrgSettings } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { call, mail, whatsapp } from '@/lib/format';
 import { radius, space } from '@/theme';
 
 export default function AboutContactScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const { primary, site } = useBrandColors();
 
   const orgQuery = useQuery({
@@ -24,9 +27,9 @@ export default function AboutContactScreen() {
   });
 
   const org = orgQuery.data;
-  const phone = org?.contact_phone || site?.contact?.phone;
-  const email = org?.contact_email || site?.contact?.email;
-  const address = org?.contact_address || site?.contact?.address;
+  const phone = org?.contact_phone || site?.contact?.phone || org?.legal?.phone;
+  const email = org?.contact_email || site?.contact?.email || org?.legal?.email;
+  const address = org?.contact_address || site?.contact?.address || org?.legal?.address;
   const wa = org?.whatsapp_number || site?.contact?.whatsapp;
 
   return (
@@ -88,8 +91,8 @@ export default function AboutContactScreen() {
 
             {address ? (
               <View style={styles.contactRow}>
-                <View style={[styles.iconWrap, { backgroundColor: '#F1F5F9' }]}>
-                  <MapPin size={18} color="#475569" />
+                <View style={[styles.iconWrap, { backgroundColor: v.bg('#F1F5F9') }]}>
+                  <MapPin size={18} color={v.fg('#475569')} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.contactLabel}>Adres</Text>
@@ -125,7 +128,7 @@ export default function AboutContactScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   hero: { borderRadius: 20, padding: space.lg, gap: 6 },
   heroTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },

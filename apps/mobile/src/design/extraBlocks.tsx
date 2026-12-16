@@ -1,12 +1,18 @@
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Check, ChevronRight, Heart, MapPin, ShieldCheck, Sparkles } from 'lucide-react-native';
 import { resolveMediaUrl } from '@/api/public';
 import { notify } from '@/components/toast';
+import { unitCentsOf } from '@/lib/donationOptions';
+import { pub } from '@/lib/api';
+import { money, openUrl } from '@/lib/format';
+import { prayerTimes } from '@/lib/prayerTimes';
 import { radius, space } from '@/theme';
 import { isKnown } from './actions';
+import { Text } from './Text';
+import { useCampaigns, useDonateAmount } from './donate';
 import { iconOf } from './icons';
-import { useAction, useBrand } from './useAppDesign';
+import { useAction, useBrand, usePreview } from './useAppDesign';
 
 export type ExtraProps = { props: Record<string, any>; ink: string };
 
@@ -95,13 +101,13 @@ export function LiveFeed({ props, ink }: ExtraProps) {
   if (!items.length) return null;
   return (
     <View>
-      <View style={s.pad}><SectionHeading text={props.title} ink={ink} right="Canlı" /></View>
+      <View style={s.pad}><SectionHeading text={props.title} ink={ink} /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
         {items.map((item, i) => (
-          <View key={i} style={{ backgroundColor: b.surface, borderRadius: Math.min(b.radius, 16), borderWidth: 1, borderColor: b.line, padding: 12, width: 224, gap: 4 }}>
+          <View key={i} style={{ backgroundColor: b.surface, borderRadius: Math.min(b.radius, 16), ...b.card, padding: 12, width: 224, gap: 4 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text style={{ fontSize: b.fs(12), fontWeight: '800', color: b.text }}>{item.donor}</Text>
-              <Text style={{ fontSize: 10, color: b.muted }}>{item.ago || 'Az önce'}</Text>
+              {item.ago ? <Text style={{ fontSize: 10, color: b.muted }}>{item.ago}</Text> : null}
             </View>
             <Text numberOfLines={1} style={{ fontSize: b.fs(11), color: b.muted }}>{item.campaign}</Text>
             <Text style={{ fontSize: b.fs(13), fontWeight: '800', color: b.primary }}>{Number(item.amount || 0).toLocaleString('tr-TR')} ₺</Text>
@@ -123,7 +129,7 @@ export function TrustBadges({ props, ink }: ExtraProps) {
         {items.map((item, i) => {
           const Icon = item.icon ? iconOf(item.icon) : ShieldCheck;
           return (
-            <View key={i} style={{ flex: 1, minWidth: '45%', backgroundColor: b.surface, borderRadius: Math.min(b.radius, 14), borderWidth: 1, borderColor: b.line, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View key={i} style={{ flex: 1, minWidth: '45%', backgroundColor: b.surface, borderRadius: Math.min(b.radius, 14), ...b.card, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: `${b.primary}14`, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon size={18} color={b.primary} />
               </View>
@@ -141,13 +147,13 @@ export function TrustBadges({ props, ink }: ExtraProps) {
 
 export function ImpactCalculator({ props }: ExtraProps) {
   const b = useBrand();
-  const open = useAction();
+  const donate = useDonateAmount();
   const unit = Math.max(10, Number(props.unit_amount || 250));
   const [mult, setMult] = useState(2);
   const total = unit * mult;
   return (
     <View style={s.pad}>
-      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), borderWidth: 1, borderColor: b.line, padding: space.lg, gap: 12 }}>
+      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), ...b.card, padding: space.lg, gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Sparkles size={16} color={b.accent} />
           <Text style={{ fontSize: b.fs(13), fontWeight: '800', color: b.text }}>{props.title || 'BAĞIŞINIZIN ETKİSİ'}</Text>
@@ -162,7 +168,7 @@ export function ImpactCalculator({ props }: ExtraProps) {
         <View style={{ backgroundColor: `${b.primary}10`, borderRadius: 12, padding: 12 }}>
           <Text style={{ fontSize: b.fs(14), fontWeight: '800', color: b.primary }}>{total.toLocaleString('tr-TR')} ₺ → {mult} × {props.unit_label || 'ihtiyaç sahibine destek'}</Text>
         </View>
-        <Pressable onPress={() => open({ type: 'screen', target: 'bagis-yap' })} accessibilityRole="button"
+        <Pressable onPress={() => donate(total, null, 'TRY', { campaignId: props.campaign })} accessibilityRole="button"
           style={{ backgroundColor: b.primary, borderRadius: b.buttonRadius, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: b.onPrimary, fontSize: b.fs(14), fontWeight: '800' }}>{props.button_label || 'Bu Tutarı Bağışla'}</Text>
         </Pressable>
@@ -173,7 +179,7 @@ export function ImpactCalculator({ props }: ExtraProps) {
 
 export function MonthlyPledge({ props }: ExtraProps) {
   const b = useBrand();
-  const open = useAction();
+  const donate = useDonateAmount();
   const amount = Number(props.amount || 750);
   return (
     <View style={s.pad}>
@@ -186,8 +192,8 @@ export function MonthlyPledge({ props }: ExtraProps) {
         <Text style={{ color: b.onPrimary, fontSize: b.fs(18), fontWeight: '800' }}>{props.title || 'Aylık Düzenli Destek'}</Text>
         {props.text ? <Text style={{ color: b.onPrimary, opacity: 0.9, fontSize: b.fs(13), lineHeight: b.fs(19) }}>{props.text}</Text> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
-          <Text style={{ color: '#FFFFFF', fontSize: b.fs(20), fontWeight: '900' }}>{amount.toLocaleString('tr-TR')} ₺<Text style={{ fontSize: b.fs(12), fontWeight: '600' }}>/ay</Text></Text>
-          <Pressable onPress={() => open(isKnown(props.action) ? props.action : { type: 'screen', target: 'bagis-yap' })} accessibilityRole="button"
+          <Text style={{ color: b.onPrimary, fontSize: b.fs(20), fontWeight: '900' }}>{amount.toLocaleString('tr-TR')} ₺<Text style={{ fontSize: b.fs(12), fontWeight: '600' }}>/ay</Text></Text>
+          <Pressable onPress={() => donate(amount, props.action, 'TRY', { monthly: true })} accessibilityRole="button"
             style={{ backgroundColor: b.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: b.buttonRadius }}>
             <Text style={{ color: b.onAccent, fontSize: b.fs(13), fontWeight: '800' }}>{props.button_label || 'Destek Başlat'}</Text>
           </Pressable>
@@ -199,20 +205,15 @@ export function MonthlyPledge({ props }: ExtraProps) {
 
 export function PrayerTimes({ props }: ExtraProps) {
   const b = useBrand();
-  const slots = [
-    ['İmsak', props.imsak || '05:42'],
-    ['Güneş', props.gunes || '07:08'],
-    ['Öğle', props.ogle || '12:58'],
-    ['İkindi', props.ikindi || '15:39'],
-    ['Akşam', props.aksam || '18:02'],
-    ['Yatsı', props.yatsi || '19:24'],
-  ];
+  const city = props.city || 'İstanbul';
+  const slots = prayerTimes(city);
+  if (!slots) return null;
   return (
     <View style={s.pad}>
-      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 16), borderWidth: 1, borderColor: b.line, padding: 14, gap: 10 }}>
+      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 16), ...b.card, padding: 14, gap: 10 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: b.fs(12), fontWeight: '800', color: b.primary }}>NAMAZ VAKİTLERİ</Text>
-          <Text style={{ fontSize: b.fs(12), fontWeight: '700', color: b.muted }}>{props.city || 'Eskişehir'}</Text>
+          <Text style={{ fontSize: b.fs(12), fontWeight: '700', color: b.muted }}>{city}</Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 4 }}>
           {slots.map(([name, time]) => (
@@ -227,29 +228,44 @@ export function PrayerTimes({ props }: ExtraProps) {
   );
 }
 
+/**
+ * Fiyat her zaman kampanyadan okunur. Tasarımdaki seçenek bir kampanyaya bağlıysa adı ve etiketi
+ * kullanılır; hiçbiri bağlı değilse kurumun yayındaki kurban kampanyaları listelenir.
+ */
 export function KurbanPicker({ props, ink }: ExtraProps) {
   const b = useBrand();
   const open = useAction();
-  const items = listOf(props.items).filter((i) => i?.label);
-  if (!items.length) return null;
+  const { data: campaigns = [] } = useCampaigns();
+  const linked = listOf(props.items).flatMap((item) => {
+    const c = item?.label && item.action?.type === 'campaign' ? campaigns.find((x) => x.slug === item.action.target) : null;
+    return c ? [{ c, label: item.label as string, sub: item.sub as string | undefined, badge: item.badge as string | undefined }] : [];
+  });
+  const rows = linked.length ? linked : campaigns
+    .filter((c) => (c.category || '').toLowerCase() === 'kurban' || (c.campaign_type || '').toLowerCase() === 'kurban')
+    .slice(0, 6)
+    .map((c) => ({ c, label: c.title, sub: c.country || undefined, badge: undefined as string | undefined }));
+  if (!rows.length) return null;
   return (
     <View style={[s.pad, { gap: space.sm }]}>
       <SectionHeading text={props.title} ink={ink} />
-      {items.map((item, i) => (
-        <Pressable key={i} onPress={() => open(isKnown(item.action) ? item.action : { type: 'screen', target: 'bagis-yap' })} accessibilityRole="button"
-          style={{ backgroundColor: b.surface, borderRadius: Math.min(b.radius, 16), borderWidth: 1, borderColor: item.badge ? b.primary : b.line, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={{ fontSize: b.fs(14), fontWeight: '800', color: b.text }}>{item.label}</Text>
-              {item.badge ? <View style={{ backgroundColor: b.accent, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 99 }}><Text style={{ color: b.onAccent, fontSize: 9, fontWeight: '800' }}>{item.badge}</Text></View> : null}
+      {rows.map(({ c, label, sub, badge }) => {
+        const cents = unitCentsOf(c, 'TRY', {}) || c.suggested_amounts_cents?.[0];
+        return (
+          <Pressable key={c.id} onPress={() => open({ type: 'campaign', target: c.slug })} accessibilityRole="button"
+            style={{ backgroundColor: b.surface, borderRadius: Math.min(b.radius, 16), borderWidth: 1, borderColor: badge ? b.primary : b.line, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontSize: b.fs(14), fontWeight: '800', color: b.text, flexShrink: 1 }}>{label}</Text>
+                {badge ? <View style={{ backgroundColor: b.accent, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 99 }}><Text style={{ color: b.onAccent, fontSize: 9, fontWeight: '800' }}>{badge}</Text></View> : null}
+              </View>
+              {sub ? <Text style={{ fontSize: b.fs(11), color: b.muted }}>{sub}</Text> : null}
             </View>
-            {item.sub ? <Text style={{ fontSize: b.fs(11), color: b.muted }}>{item.sub}</Text> : null}
-          </View>
-          <View style={{ backgroundColor: b.primary, paddingHorizontal: 12, paddingVertical: 8, borderRadius: b.buttonRadius }}>
-            <Text style={{ color: b.onPrimary, fontSize: b.fs(13), fontWeight: '800' }}>{Number(item.amount || 0).toLocaleString('tr-TR')} ₺</Text>
-          </View>
-        </Pressable>
-      ))}
+            <View style={{ backgroundColor: b.primary, paddingHorizontal: 12, paddingVertical: 8, borderRadius: b.buttonRadius }}>
+              <Text style={{ color: b.onPrimary, fontSize: b.fs(13), fontWeight: '800' }}>{cents ? money(cents) : 'İncele'}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -263,7 +279,7 @@ export function BeforeAfter({ props, ink }: ExtraProps) {
   return (
     <View style={[s.pad, { gap: 8 }]}>
       <SectionHeading text={props.title} ink={ink} />
-      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 16), overflow: 'hidden', borderWidth: 1, borderColor: b.line }}>
+      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 16), overflow: 'hidden', ...b.card }}>
         {uri ? <Image source={{ uri }} style={{ width: '100%', height: 185, backgroundColor: b.line }} resizeMode="cover" /> : (
           <View style={{ height: 140, alignItems: 'center', justifyContent: 'center', backgroundColor: `${b.primary}12` }}>
             <Heart size={28} color={b.primary} />
@@ -294,7 +310,7 @@ export function Testimonials({ props, ink }: ExtraProps) {
       <View style={s.pad}><SectionHeading text={props.title} ink={ink} /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
         {items.map((item, i) => (
-          <View key={i} style={{ width: 260, backgroundColor: b.surface, borderRadius: Math.max(b.radius, 16), borderWidth: 1, borderColor: b.line, padding: 14, gap: 8 }}>
+          <View key={i} style={{ width: 260, backgroundColor: b.surface, borderRadius: Math.max(b.radius, 16), ...b.card, padding: 14, gap: 8 }}>
             <Text style={{ fontSize: b.fs(13), color: b.text, lineHeight: b.fs(19), fontStyle: 'italic' }}>“{item.quote}”</Text>
             <View>
               <Text style={{ fontSize: b.fs(12), fontWeight: '800', color: b.primary }}>{item.author}</Text>
@@ -317,7 +333,7 @@ export function ImpactMap({ props, ink }: ExtraProps) {
       {props.subtitle ? <Text style={{ fontSize: b.fs(12), color: b.muted }}>{props.subtitle}</Text> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {regions.map((r, i) => (
-          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: b.surface, borderWidth: 1, borderColor: b.line, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 8 }}>
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: b.surface, ...b.card, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 8 }}>
             <MapPin size={14} color={b.primary} />
             <Text style={{ fontSize: b.fs(12), fontWeight: '800', color: b.text }}>{r.name}</Text>
             {r.count ? <Text style={{ fontSize: b.fs(11), fontWeight: '700', color: b.accent }}>· {r.count}</Text> : null}
@@ -331,34 +347,59 @@ export function ImpactMap({ props, ink }: ExtraProps) {
 export function QuickForm({ props }: ExtraProps) {
   const b = useBrand();
   const open = useAction();
+  const preview = usePreview();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [sent, setSent] = useState(false);
-  const submit = () => {
-    if (!name.trim() || !phone.trim()) return notify('Ad soyad ve telefon numarası girin.');
-    setSent(true);
+  const [consent, setConsent] = useState(false);
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const kvkkUrl = resolveMediaUrl(b.site?.legal?.kvkk_url || '/kvkk', b.site?.url);
+  const submit = async () => {
+    if (state === 'sending') return;
+    if (preview) return preview.blocked('Önizlemede form gönderilmez.');
+    if (name.trim().length < 3) return notify('Adınızı ve soyadınızı yazın.');
+    if (phone.replace(/\D/g, '').length < 10) return notify('Telefon numaranızı alan koduyla yazın.');
+    if (!consent) return notify('Devam etmek için KVKK onayını işaretleyin.');
+    setState('sending');
+    try {
+      await pub('/public/volunteer-applications', {
+        method: 'POST',
+        body: { full_name: name.trim(), phone: phone.trim(), kvkk_accepted: true, message: `Mobil uygulama: ${props.title || 'Gönüllümüz Olun'}` },
+      });
+    } catch (error) {
+      setState('idle');
+      return notify((error as Error).message || 'Gönderilemedi, lütfen tekrar deneyin.');
+    }
+    setState('sent');
     notify('Başvurunuz alındı, ekibimiz sizinle iletişime geçecektir.');
     if (isKnown(props.action)) open(props.action);
   };
+  const field = { borderWidth: 1, borderColor: b.line, borderRadius: b.buttonRadius, padding: 11, fontSize: b.fs(14), color: b.text };
   return (
     <View style={s.pad}>
-      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), borderWidth: 1, borderColor: b.line, padding: space.lg, gap: 10 }}>
+      <View style={{ backgroundColor: b.surface, borderRadius: Math.max(b.radius, 18), ...b.card, padding: space.lg, gap: 10 }}>
         <Text style={{ fontSize: b.fs(16), fontWeight: '800', color: b.text }}>{props.title || 'Gönüllümüz Olun'}</Text>
         {props.text ? <Text style={{ fontSize: b.fs(12), color: b.muted }}>{props.text}</Text> : null}
-        {sent ? (
+        {state === 'sent' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: `${b.primary}14`, padding: 12, borderRadius: 12 }}>
             <Check size={18} color={b.primary} />
             <Text style={{ fontSize: b.fs(13), fontWeight: '700', color: b.primary }}>Talebiniz alındı, teşekkür ederiz.</Text>
           </View>
         ) : (
           <>
-            <TextInput value={name} onChangeText={setName} placeholder="Ad Soyad" placeholderTextColor={b.muted}
-              style={{ borderWidth: 1, borderColor: b.line, borderRadius: b.buttonRadius, padding: 11, fontSize: b.fs(14), color: b.text }} />
-            <TextInput value={phone} onChangeText={setPhone} placeholder="Telefon (05XX ...)" placeholderTextColor={b.muted} keyboardType="phone-pad"
-              style={{ borderWidth: 1, borderColor: b.line, borderRadius: b.buttonRadius, padding: 11, fontSize: b.fs(14), color: b.text }} />
-            <Pressable onPress={submit} accessibilityRole="button"
-              style={{ backgroundColor: b.primary, borderRadius: b.buttonRadius, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: b.onPrimary, fontSize: b.fs(14), fontWeight: '800' }}>{props.button_label || 'Başvuruyu Gönder'}</Text>
+            <TextInput value={name} onChangeText={setName} placeholder="Ad Soyad" placeholderTextColor={b.muted} maxLength={200} autoComplete="name" style={field} />
+            <TextInput value={phone} onChangeText={setPhone} placeholder="Telefon (05XX ...)" placeholderTextColor={b.muted} keyboardType="phone-pad" maxLength={32} autoComplete="tel" style={field} />
+            <Pressable onPress={() => setConsent((v) => !v)} accessibilityRole="checkbox" accessibilityState={{ checked: consent }} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: consent ? b.primary : b.muted, backgroundColor: consent ? b.primary : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+                {consent ? <Check size={14} color={b.onPrimary} /> : null}
+              </View>
+              <Text style={{ flex: 1, fontSize: b.fs(12), color: b.muted }}>
+                Kişisel verilerimin başvurumun değerlendirilmesi amacıyla işlenmesine ilişkin{' '}
+                <Text onPress={kvkkUrl ? () => (preview ? preview.blocked('Önizlemede bağlantı açılmaz.') : openUrl(kvkkUrl)) : undefined} style={{ color: b.primary, fontWeight: '700', textDecorationLine: 'underline' }}>KVKK aydınlatma metnini</Text> okudum.
+              </Text>
+            </Pressable>
+            <Pressable onPress={submit} disabled={state === 'sending'} accessibilityRole="button"
+              style={{ backgroundColor: b.primary, opacity: state === 'sending' ? 0.6 : 1, borderRadius: b.buttonRadius, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: b.onPrimary, fontSize: b.fs(14), fontWeight: '800' }}>{state === 'sending' ? 'Gönderiliyor…' : props.button_label || 'Başvuruyu Gönder'}</Text>
             </Pressable>
           </>
         )}

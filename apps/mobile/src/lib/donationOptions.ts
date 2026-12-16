@@ -47,6 +47,18 @@ export function unitCentsOf(c: OptionCampaign, currency: SupportedCurrency, rate
   return c.reference_amounts?.TRY ? convert(c.reference_amounts.TRY, currency, rates) : null;
 }
 
+/** Bağışçı bu kampanyada aylık düzenli bağış seçebilir mi? */
+export function allowsMonthly(c: OptionCampaign | null | undefined): boolean {
+  const o = optionsOf(c);
+  return !!o && (o.mode === 'duration' ? o.duration_payment === 'donor_choice' : !!o.allow_recurring);
+}
+
+/** En az tutar TL'dir; seçili para birimine çevrilir (kur yoksa yalnız 1 birim aranır). */
+export function minCentsOf(c: { min_donation_cents?: number }, currency: SupportedCurrency, rates: Record<string, number>): number {
+  const min = c.min_donation_cents || 100;
+  return currency === 'TRY' ? min : Math.max(100, Math.floor((convert(min, currency, rates) ?? 0) / 100) * 100);
+}
+
 export const packageCents = (cents: number, currency: SupportedCurrency, rates: Record<string, number>) => convert(cents, currency, rates);
 
 export type Choice = { months: number; monthly: boolean; packageId: string; intent: string };

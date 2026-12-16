@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Calculator, Heart } from 'lucide-react-native';
 import { fetchCampaigns, fetchFxRates, fetchZakatInfo } from '@/api/public';
 import { useBrandColors } from '@/components/IddefChrome';
+import { useVitrin } from '@/design/vitrin';
 import { useCart } from '@/context/CartContext';
 import { notify } from '@/components/toast';
 import { money, toCents } from '@/lib/format';
@@ -27,6 +28,8 @@ function num(v: string): number {
 }
 
 export default function ZakatCalculatorScreen() {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   const router = useRouter();
   const { primary, accent } = useBrandColors();
   const { addItem, setCurrency } = useCart();
@@ -53,10 +56,17 @@ export default function ZakatCalculatorScreen() {
   const [tradeAssets, setTradeAssets] = useState('');
   const [debts, setDebts] = useState('');
 
-  const goldPrice = zakatQuery.data?.gold_price_per_gram || 3000;
-  const nisapLira = zakatQuery.data?.nisap_amount_lira || goldPrice * 80.18;
-  const usdRate = zakatQuery.data?.usd_rate || 35;
-  const eurRate = zakatQuery.data?.eur_rate || 38;
+  // Fiyat ya da kur gelmediyse 0 kalır ve hesap yapılmaz; tahmini rakam yanlış zekât gösterir.
+  const goldPrice = zakatQuery.data?.gold_price_per_gram || 0;
+  const nisapLira = zakatQuery.data?.nisap_amount_lira || goldPrice * 85;
+  const usdRate = zakatQuery.data?.usd_rate || Number(fxQuery.data?.rates?.USD?.rate_try) || 0;
+  const eurRate = zakatQuery.data?.eur_rate || Number(fxQuery.data?.rates?.EUR?.rate_try) || 0;
+  const loading = zakatQuery.isLoading || fxQuery.isLoading;
+  const missing = loading ? null
+    : !nisapLira ? 'Güncel nisap tutarı alınamadığı için zekat şu an hesaplanamıyor.'
+      : num(goldGrams) > 0 && !goldPrice ? 'Güncel altın fiyatı alınamadığı için altınınız hesaba katılamıyor.'
+        : (num(cashUsd) > 0 && !usdRate) || (num(cashEur) > 0 && !eurRate) ? 'Güncel döviz kuru alınamadığı için dövizinizi TL karşılığıyla girin.'
+          : null;
 
   const calc = useMemo(() => {
     const totalAssets =
@@ -67,10 +77,12 @@ export default function ZakatCalculatorScreen() {
       num(tradeAssets);
     const totalDebts = num(debts);
     const netWealth = Math.max(0, totalAssets - totalDebts);
-    const aboveNisap = netWealth >= nisapLira && netWealth > 0;
+    const aboveNisap = nisapLira > 0 && netWealth >= nisapLira;
     const zakatLira = aboveNisap ? netWealth * 0.025 : 0;
     return { totalAssets, totalDebts, netWealth, aboveNisap, zakatLira };
   }, [cashTry, cashUsd, cashEur, goldGrams, tradeAssets, debts, goldPrice, nisapLira, usdRate, eurRate]);
+
+  const canAdd = calc.aboveNisap && !missing && !loading;
 
   const addZakatToCart = () => {
     const cents = Math.round(calc.zakatLira * 100);
@@ -83,8 +95,7 @@ export default function ZakatCalculatorScreen() {
     const zakatCamp =
       all.find((c) => c.is_zakat) ||
       all.find((c) => (c.category || '').toLowerCase() === 'zekat') ||
-      all.find((c) => c.title.toLocaleLowerCase('tr-TR').includes('zekat')) ||
-      all[0];
+      all.find((c) => /zek[aâ]t/.test(c.title.toLocaleLowerCase('tr-TR')));
 
     if (!zakatCamp) {
       notify('Aktif zekat kampanyası bulunamadı.');
@@ -128,17 +139,17 @@ export default function ZakatCalculatorScreen() {
             <Calculator size={20} color="#E8D8A0" />
             <Text style={styles.infoTitle}>Güncel Nisap & Kur Bilgisi</Text>
           </View>
-          {zakatQuery.isLoading ? (
+          {loading ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <View style={styles.ratesGrid}>
               <View style={styles.rateBox}>
                 <Text style={styles.rateLabel}>Gram Altın</Text>
-                <Text style={styles.rateVal}>{money(Math.round(goldPrice * 100))}</Text>
+                <Text style={styles.rateVal}>{goldPrice ? money(Math.round(goldPrice * 100)) : '—'}</Text>
               </View>
               <View style={styles.rateBox}>
-                <Text style={styles.rateLabel}>Nisap (80,18 gr)</Text>
-                <Text style={styles.rateVal}>{money(Math.round(nisapLira * 100))}</Text>
+                <Text style={styles.rateLabel}>Nisap</Text>
+                <Text style={styles.rateVal}>{nisapLira ? money(Math.round(nisapLira * 100)) : '—'}</Text>
               </View>
             </View>
           )}
@@ -149,10 +160,10 @@ export default function ZakatCalculatorScreen() {
           <NumField label="Nakit Para (TL)" value={cashTry} onChange={setCashTry} placeholder="0" />
           <View style={styles.twoCol}>
             <View style={{ flex: 1 }}>
-              <NumField label={`Dolar ($ · ${usdRate.toFixed(2)} ₺)`} value={cashUsd} onChange={setCashUsd} placeholder="0" />
+              <NumField label={usdRate ? `Dolar ($ · ${usdRate.toFixed(2)} ₺)` : 'Dolar ($)'} value={cashUsd} onChange={setCashUsd} placeholder="0" />
             </View>
             <View style={{ flex: 1 }}>
-              <NumField label={`Euro (€ · ${eurRate.toFixed(2)} ₺)`} value={cashEur} onChange={setCashEur} placeholder="0" />
+              <NumField label={eurRate ? `Euro (€ · ${eurRate.toFixed(2)} ₺)` : 'Euro (€)'} value={cashEur} onChange={setCashEur} placeholder="0" />
             </View>
           </View>
           <NumField label="Altın (Gram)" value={goldGrams} onChange={setGoldGrams} placeholder="0" />
@@ -174,10 +185,20 @@ export default function ZakatCalculatorScreen() {
           <View style={styles.resRow}>
             <Text style={styles.zakatLabel}>Ödenecek Zekat (%2,5)</Text>
             <Text style={[styles.zakatVal, { color: primary }]}>
-              {money(Math.round(calc.zakatLira * 100))}
+              {missing || loading ? '—' : money(Math.round(calc.zakatLira * 100))}
             </Text>
           </View>
-          {!calc.aboveNisap && calc.netWealth > 0 ? (
+          {missing ? (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.nisapWarn}>{missing}</Text>
+              <Pressable onPress={() => { zakatQuery.refetch(); fxQuery.refetch(); }} accessibilityRole="button">
+                <Text style={{ color: primary, fontWeight: '800', fontSize: 13 }}>Tekrar dene</Text>
+              </Pressable>
+            </View>
+          ) : !loading && zakatQuery.data?.stale ? (
+            <Text style={styles.nisapWarn}>Altın fiyatı birkaç gündür güncellenemedi; sonuç yaklaşıktır.</Text>
+          ) : null}
+          {!loading && !missing && !calc.aboveNisap && calc.netWealth > 0 ? (
             <Text style={styles.nisapWarn}>
               Net varlığınız nisap miktarı ({money(Math.round(nisapLira * 100))}) altında olduğu için zekat farz değildir.
             </Text>
@@ -185,10 +206,10 @@ export default function ZakatCalculatorScreen() {
 
           <Pressable
             onPress={addZakatToCart}
-            disabled={!calc.aboveNisap}
+            disabled={!canAdd}
             style={[
               styles.ctaBtn,
-              { backgroundColor: calc.aboveNisap ? accent : '#CBD5E1' },
+              { backgroundColor: canAdd ? accent : '#CBD5E1' },
             ]}
           >
             <Heart size={18} color="#FFFFFF" />
@@ -211,6 +232,8 @@ function NumField({
   onChange: (v: string) => void;
   placeholder: string;
 }) {
+  const v = useVitrin();
+  const styles = v.styles(baseStyles);
   return (
     <View style={{ gap: 4 }}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -226,7 +249,7 @@ function NumField({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F6F8F7' },
   infoBanner: { borderRadius: 18, padding: space.md, gap: 10 },
   infoHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },

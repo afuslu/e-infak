@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, History, Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
 import { adminApiBase, adminGet, adminSend, apiErrorMessage } from '../../lib/admin-access'
@@ -56,6 +57,7 @@ function LinkList({ items, specs, onChange, ctx, max, min, prefix }: {
 }
 
 export function AppBuilderEditor() {
+  const router = useRouter()
   const [catalog, setCatalog] = useState<AppCatalog | null>(null)
   const [state, setState] = useState<DesignState | null>(null)
   const [design, setDesign] = useState<AppDesign | null>(null)
@@ -126,6 +128,8 @@ export function AppBuilderEditor() {
   }, [])
 
   useEffect(() => {
+    // Undo may land on the copy already saved: nothing to send, so the status must not stay "Kaydediliyor…".
+    if (design && design === savedRef.current) setSave((s) => (s.kind === 'dirty' ? { kind: 'saved' } : s))
     if (!design || design === savedRef.current) return
     const timer = setTimeout(() => { flush() }, 1200)
     return () => clearTimeout(timer)
@@ -214,7 +218,12 @@ export function AppBuilderEditor() {
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-gray-100 text-gray-900">
       <div className="flex flex-wrap items-center gap-2 border-b bg-white px-4 py-2">
-        <Link href="/admin" onClick={() => { flush() }} className={btn} aria-label="Panele dön"><ArrowLeft size={14} /></Link>
+        <Link href="/admin" onClick={async (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || latest.current === savedRef.current) return
+          e.preventDefault()
+          if ((await flush()) && latest.current === savedRef.current) return router.push('/admin')
+          if (window.confirm('Son değişiklikler kaydedilemedi. Yine de çıkılsın mı? Kaydedilmeyenler silinir.')) router.push('/admin')
+        }} className={btn} aria-label="Panele dön"><ArrowLeft size={14} /></Link>
         <h1 className="text-sm font-extrabold">Uygulama Yapıcı</h1>
         <div className="flex rounded-md border p-0.5 text-[12px] font-semibold">
           {(['design', 'store'] as const).map((v) => <button key={v} type="button" onClick={() => setView(v)} className={`rounded px-2.5 py-1 ${view === v ? 'bg-slate-900 text-white' : ''}`}>{v === 'design' ? 'Tasarım' : 'Mağazaya gönder'}</button>)}
@@ -277,7 +286,7 @@ export function AppBuilderEditor() {
               {left === 'drawer' && <LinkList items={design.drawer} specs={catalog.drawer} ctx={ctx} max={catalog.limits.drawer} min={0} prefix="menu" onChange={(drawer) => commit({ ...design, drawer })} />}
               {left === 'theme' && <>
                 <div className="grid grid-cols-2 gap-1.5">{catalog.themes.map((t) => (
-                  <button key={t.key} type="button" className="rounded-lg border p-2 text-[11px] font-semibold hover:border-blue-400" onClick={() => { step(); commit({ ...design, theme: { ...t.theme } }) }}>
+                  <button key={t.key} type="button" className="rounded-lg border p-2 text-[11px] font-semibold hover:border-blue-400" onClick={() => { step(); commit({ ...design, theme: { ...design.theme, ...t.theme } }) }}>
                     <span className="mb-1 flex h-6 overflow-hidden rounded"><span className="flex-1" style={{ background: t.theme.primary }} /><span className="flex-1" style={{ background: t.theme.accent }} /></span>{t.label}
                   </button>
                 ))}</div>
