@@ -11,10 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.banking import CONNECTORS, BankConnectorError, credential_key
 from app.banking.base import BankUnreachable
-from app.banking.matching import Matcher, analyse, approve
+from app.banking.matching import Matcher, analyse
 from app.models.automation import BankAccount, BankTransaction, ReconciliationStatus
-from app.models.campaign import Campaign
-from app.models.donation import Donor
 
 log = logging.getLogger(__name__)
 OVERLAP = timedelta(days=2)  # banks book late (FAST at night, weekends): always re-read the last two days
@@ -26,7 +24,11 @@ ALERT_AFTER_UNREACHABLE = timedelta(hours=2)
 async def process_transactions(db: AsyncSession, transactions: Iterable[BankTransaction], *,
                                account: Optional[BankAccount] = None, user_id: Optional[UUID] = None,
                                matcher: Optional[Matcher] = None) -> dict:
-    """Checkout-order match first (transfer reference), then donor/campaign suggestion and optional auto approval."""
+    """Checkout-order match first (transfer reference), then a campaign suggestion; staff pick the donor and approve.
+
+    Nothing is approved automatically any more (account.auto_approve is ignored): without a donor guess there
+    is no one to approve for. `auto_approved` stays in the stats at 0 for callers that show it.
+    """
     from app.api.v1.reconciliation import _auto_match
 
     matcher = matcher or Matcher(db, account.organization_id if account else None)
@@ -39,18 +41,11 @@ async def process_transactions(db: AsyncSession, transactions: Iterable[BankTran
         if transaction.status == ReconciliationStatus.MATCHED:
             stats["orders"] += 1
             continue
-        suggestion = await analyse(db, transaction, matcher, account)
+        await analyse(db, transaction, matcher, account)
         if transaction.status == ReconciliationStatus.IGNORED:
             stats["ignored"] += 1
             continue
         stats["suggested"] += 1
-        if account and account.auto_approve and suggestion.get("auto"):
-            donor = await db.get(Donor, UUID(suggestion["donor"]["id"]))
-            campaign = await db.get(Campaign, UUID(suggestion["campaign"]["id"]))
-            if donor and campaign and donor.organization_id == campaign.organization_id == transaction.organization_id:
-                await approve(db, transaction, donor=donor, campaign=campaign, user_id=user_id,
-                              kurban_type=suggestion.get("kurban_type"), matcher=matcher, automatic=True)
-                stats["auto_approved"] += 1
     return stats
 
 

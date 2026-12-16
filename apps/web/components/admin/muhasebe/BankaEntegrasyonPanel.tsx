@@ -385,11 +385,6 @@ export const BankaEntegrasyonPanel: React.FC<BankaEntegrasyonPanelProps> = ({ on
                             {!ba.enabled ? (
                               <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Pasif</span>
                             ) : null}
-                            {ba.auto_approve ? (
-                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                                Otomatik Onay
-                              </span>
-                            ) : null}
                           </div>
                           <p className="font-mono text-[11px] text-slate-500">
                             {ba.iban || '-'}
@@ -914,15 +909,6 @@ export const BankaEntegrasyonPanel: React.FC<BankaEntegrasyonPanelProps> = ({ on
                     className="rounded border-slate-300 text-blue-600"
                   />
                   Hesap aktif (otomatik hareket çekme açık)
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={accForm.auto_approve}
-                    onChange={(e) => setAccForm((prev) => ({ ...prev, auto_approve: e.target.checked }))}
-                    className="rounded border-slate-300 text-emerald-600"
-                  />
-                  Eşleşen havaleleri otomatik onayla ve makbuz kes
                 </label>
               </div>
             </div>

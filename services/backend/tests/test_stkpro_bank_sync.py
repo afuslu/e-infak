@@ -146,7 +146,8 @@ def _tx(org, description, amount=150_000, external_id=None):
                            raw_data={}, suggestion={})
 
 
-async def test_matcher_suggests_donor_and_campaign_and_approval_learns(db_session):
+async def test_matcher_suggests_campaign_but_never_a_donor(db_session):
+    """Donor guesses put transfers on the wrong people (İsmailağa): only the campaign is proposed."""
     org, admin, kurban, gazze, genel, ali, berna = await _bank_setup(db_session)
     learnt = _tx(org, "Gelen FAST Gönderen-HÜSEYİN İNCE TÜRKİYE CUMHURİYETİ ZİRAAT BANKASI A.Ş. berna ince koyun adak")
     by_name = _tx(org, "Amir- ALİ GÜNDEM Aciklama- gazze yemek")
@@ -162,14 +163,13 @@ async def test_matcher_suggests_donor_and_campaign_and_approval_learns(db_sessio
         await analyse(db_session, t, matcher)
 
     s = learnt.suggestion
-    assert s["donor"]["id"] == str(berna.id) and s["donor"]["confidence"] == 0.95
     assert s["campaign"]["id"] == str(kurban.id) and s["kurban_type"] == "adak"
-    assert s["campaign"]["confidence"] == "medium" and not s["auto"]  # one title word: a person confirms
-    assert by_name.suggestion["auto"]  # known donor + full campaign title
-    assert by_name.suggestion["donor"]["id"] == str(ali.id)
+    assert s["campaign"]["confidence"] == "medium"
     assert by_name.suggestion["campaign"]["id"] == str(gazze.id) and by_name.suggestion["campaign"]["confidence"] == "high"
-    assert by_phone.suggestion["donor"]["id"] == str(ali.id)
-    assert unknown.suggestion["donor"]["confidence"] == 0 and not unknown.suggestion["auto"]
+    # Not from a learnt sender, the exact name nor a phone in the note.
+    for t in (learnt, by_name, by_phone, unknown):
+        assert "id" not in t.suggestion["donor"] and t.suggestion["donor"]["confidence"] == 0
+        assert not t.suggestion["donor"]["candidates"] and not t.suggestion["auto"]
     assert pos.status == outgoing.status == ReconciliationStatus.IGNORED
 
     new_donor = Donor(organization_id=org.id, first_name="VELİ", last_name="KARA")
@@ -184,11 +184,11 @@ async def test_matcher_suggests_donor_and_campaign_and_approval_learns(db_sessio
     db_session.add(again)
     await db_session.flush()
     await analyse(db_session, again, matcher)
-    assert again.suggestion["donor"]["id"] == str(new_donor.id) and again.suggestion["donor"]["confidence"] == 0.95
+    assert "id" not in again.suggestion["donor"]  # an earlier approval does not pick the donor either
 
 
-async def test_history_and_popularity_alone_do_not_pick_a_campaign(db_session):
-    """A donor who gave for sheep, and sheep popular lately, must not turn an unclear note into sheep."""
+async def test_popularity_alone_does_not_pick_a_campaign(db_session):
+    """Sheep popular lately must not turn an unclear note into sheep."""
     org, admin, kurban, gazze, genel, ali, berna = await _bank_setup(db_session)
     for _ in range(3):
         db_session.add(Donation(organization_id=org.id, donor_id=ali.id, campaign_id=kurban.id, amount_cents=100_000,
@@ -219,7 +219,7 @@ class _FakeBank(BankConnector):
         return list(self.movements)
 
 
-async def test_sync_account_stores_new_movements_and_auto_approves(db_session):
+async def test_sync_account_stores_new_movements_and_approves_nothing_itself(db_session):
     register(_FakeBank)
     try:
         org, admin, kurban, gazze, genel, ali, berna = await _bank_setup(db_session)
@@ -234,14 +234,15 @@ async def test_sync_account_stores_new_movements_and_auto_approves(db_session):
             BankMovement("D3", now, -10_000, description="Masraf"),
         ]
         result = await sync_account(db_session, account, until=now)
-        assert (result["new"], result["auto_approved"], result["ignored"]) == (3, 1, 1)
+        # auto_approve on the account no longer approves anything: staff pick the donor.
+        assert (result["new"], result["auto_approved"], result["ignored"]) == (3, 0, 1)
         assert account.last_error is None and account.last_synced_at == now
         rows = {t.external_id: t for t in (await db_session.execute(select(BankTransaction).where(
             BankTransaction.organization_id == org.id))).scalars()}
-        assert rows["testbank:D1"].status == ReconciliationStatus.MATCHED and rows["testbank:D1"].source == "api"
+        assert rows["testbank:D1"].status == ReconciliationStatus.UNMATCHED and rows["testbank:D1"].source == "api"
+        assert rows["testbank:D1"].donation_id is None
+        assert rows["testbank:D1"].suggestion["campaign"]["id"] == str(gazze.id)
         assert rows["testbank:D2"].status == ReconciliationStatus.UNMATCHED
-        donation = await db_session.get(Donation, rows["testbank:D1"].donation_id)
-        assert donation.campaign_id == gazze.id and donation.donor_id == ali.id and donation.payment_provider == "bank:testbank"
 
         again = await sync_account(db_session, account, until=now + timedelta(minutes=10))
         assert again["new"] == 0  # the overlap window re-reads but does not duplicate
@@ -294,7 +295,17 @@ async def test_incoming_transfer_api_approve_with_new_donor_and_rules(db_session
     await db_session.flush()
     await analyse(db_session, nxt, Matcher(db_session, org.id))
     assert nxt.suggestion["campaign"]["id"] == str(genel.id) and nxt.suggestion["campaign"]["confidence"] == "high"
-    assert nxt.suggestion["donor"]["id"] == str(donor.id) and nxt.suggestion["auto"]
+    assert "id" not in nxt.suggestion["donor"] and not nxt.suggestion["auto"]
+
+    # A row stored before donor guesses were dropped no longer shows its guess.
+    old = _tx(org, "Amir- ALİ GÜNDEM Aciklama- gazze yemek")
+    old.suggestion = {"sender": "ALİ GÜNDEM", "donor": {"id": str(ali.id), "name": "ALİ GÜNDEM", "confidence": 0.85},
+                      "campaign": None, "auto": True}
+    db_session.add(old)
+    await db_session.commit()
+    listed = await bank_sync.list_transfers(request, limit=200, offset=0, db=db_session, _=admin)
+    shown = next(i for i in listed["items"] if i["id"] == str(old.id))["suggestion"]
+    assert shown["sender"] == "ALİ GÜNDEM" and "id" not in shown["donor"] and not shown["auto"]
 
     banks = await bank_sync.list_banks(request, db=db_session, _=admin)
     assert {b["key"] for b in banks} >= {"vakifkatilim", "ziraatkatilim", "kuveytturk"}

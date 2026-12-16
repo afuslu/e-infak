@@ -169,7 +169,7 @@ export function BankReconciliationPanel({ onBackToTransfers }: { onBackToTransfe
         const d = res.data
         setMessage({
           type: 'ok',
-          text: `Ekstre aktarıldı! Toplam: ${d.row_count}, Yeni: ${d.imported_count}, Atlanan: ${d.skipped_count} (Sipariş: ${d.orders ?? 0}, Önerilen: ${d.suggested ?? 0}, Otomatik Onay: ${d.auto_approved ?? 0}, Yok Sayılan: ${d.ignored ?? 0}).`,
+          text: `Ekstre aktarıldı! Toplam: ${d.row_count}, Yeni: ${d.imported_count}, Atlanan: ${d.skipped_count} (Sipariş: ${d.orders ?? 0}, Önerilen: ${d.suggested ?? 0}, Yok Sayılan: ${d.ignored ?? 0}).`,
         })
         loadAll()
       }

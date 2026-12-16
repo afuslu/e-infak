@@ -1,26 +1,20 @@
 """Turning incoming bank transfers into donations.
 
 For every incoming movement that is not the payment of a checkout order, the
-matcher proposes a donor and a campaign with a confidence:
+matcher proposes a campaign with a confidence:
 
-donor     phone written in the description  -> 0.95
-          a sender name learnt earlier       -> 0.95  (BankMatchRule kind=sender)
-          the only donor with that name      -> 0.85
-          several donors with that name      -> 0.5   (candidates listed)
-          a close spelling of a donor name   -> 0.6
 campaign  a word rule of the organisation    -> high  (BankMatchRule kind=keyword)
           the campaign title in the text     -> high
           a category word (kurban, zekat…)   -> medium
           the account's default campaign     -> low
-          The donor's history and what is popular lately only rank campaigns the
-          note already points at; on their own they never pick a campaign.
+          What is popular lately only ranks campaigns the note already points at;
+          on its own it never picks a campaign.
 
-Approving a suggestion (by a person, or automatically when the account allows
-it and donor >= 0.85 with a high/medium campaign) records a confirmed
-bank-transfer donation and remembers the sender for next time.
+No donor is proposed: guessing the donor from the sender name, a close spelling or
+an earlier match put transfers on the wrong people (İsmailağa, 2026-12), so staff
+always pick the donor themselves and nothing is approved automatically.
+Approving records a confirmed bank-transfer donation.
 """
-import difflib
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
@@ -30,21 +24,16 @@ from collections import Counter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.banking.parsers import categories_in, fold, is_pos_settlement, kurban_intent, parse_description, phones_in
+from app.banking.parsers import categories_in, fold, is_pos_settlement, kurban_intent, parse_description
 from app.models.automation import BankAccount, BankMatchRule, BankTransaction, ReconciliationStatus
 from app.models.campaign import Campaign, CampaignStatus
 from app.models.donation import Donation, DonationStatus, Donor, PaymentMethod
 
-AUTO_DONOR_CONFIDENCE = 0.85
 STOP_WORDS = {"bagis", "bagisi", "yardim", "yardimi", "genel", "kampanya", "proje", "projesi", "kisilik", "adet",
               "tam", "hisseli", "hissesi", "acil", "icin", "ye", "ya", "ve", "de", "da", "bir", "ile", "bin", "s", "a", "v"}
 
 
-@dataclass
-class _DonorRow:
-    id: UUID
-    name: str
-    phone: Optional[str]
+NO_DONOR = {"confidence": 0, "candidates": []}
 
 
 class Matcher:
@@ -57,32 +46,13 @@ class Matcher:
     async def load(self) -> "Matcher":
         if self._loaded:
             return self
-        rows = (await self.db.execute(select(Donor.id, Donor.first_name, Donor.last_name, Donor.company_name,
-                                             Donor.phone).where(Donor.organization_id == self.org_id))).all()
-        self.by_name: dict[str, list[_DonorRow]] = {}
-        self.by_phone: dict[str, list[_DonorRow]] = {}
-        for donor_id, first, last, company, phone in rows:
-            name = f"{first or ''} {last or ''}".strip() or company or ""
-            row = _DonorRow(donor_id, name, phone)
-            if name:
-                self.by_name.setdefault(fold(name), []).append(row)
-            if phone:
-                self.by_phone.setdefault(_phone_key(phone), []).append(row)
         self.campaigns = (await self.db.execute(select(Campaign).where(
             Campaign.organization_id == self.org_id, Campaign.status == CampaignStatus.ACTIVE))).scalars().all()
         self.campaign_by_id = {c.id: c for c in self.campaigns}
         rules = (await self.db.execute(select(BankMatchRule).where(BankMatchRule.organization_id == self.org_id))).scalars().all()
-        self.sender_rules = {r.pattern: r for r in rules if r.kind == "sender" and r.donor_id}
         self.keyword_rules = sorted((r for r in rules if r.kind == "keyword" and r.campaign_id),
                                     key=lambda r: -len(r.pattern))
         self._campaign_words()
-        self.history: dict[UUID, dict[UUID, int]] = {}
-        counts = (await self.db.execute(
-            select(Donation.donor_id, Donation.campaign_id, func.count(Donation.id))
-            .where(Donation.organization_id == self.org_id, Donation.status == DonationStatus.CONFIRMED)
-            .group_by(Donation.donor_id, Donation.campaign_id))).all()
-        for donor_id, campaign_id, n in counts:
-            self.history.setdefault(donor_id, {})[campaign_id] = n
         since = datetime.now(timezone.utc) - timedelta(days=45)
         recent = dict((await self.db.execute(
             select(Donation.campaign_id, func.count(Donation.id))
@@ -92,41 +62,6 @@ class Matcher:
         self.popularity = {k: v / top for k, v in recent.items()}
         self._loaded = True
         return self
-
-    def add_donor(self, donor: Donor) -> None:
-        row = _DonorRow(donor.id, donor.full_name or "", donor.phone)
-        if row.name:
-            self.by_name.setdefault(fold(row.name), []).append(row)
-        if donor.phone:
-            self.by_phone.setdefault(_phone_key(donor.phone), []).append(row)
-
-    # --- donor ------------------------------------------------------------------------------
-
-    def donor_for(self, sender: Optional[str], text: str) -> dict:
-        for phone in phones_in(text):
-            found = self.by_phone.get(_phone_key(phone), [])
-            if len(found) == 1:
-                return _donor_hit(found[0], 0.95, f"Açıklamadaki telefon ({phone})")
-        key = fold(sender)
-        if not key:
-            return {"confidence": 0, "candidates": []}
-        rule = self.sender_rules.get(key)
-        if rule:
-            row = next((r for rows in self.by_name.values() for r in rows if r.id == rule.donor_id), None)
-            return _donor_hit(row or _DonorRow(rule.donor_id, sender or "", None), 0.95, "Bu gönderen daha önce eşleştirildi")
-        exact = self.by_name.get(key, [])
-        if len(exact) == 1:
-            return _donor_hit(exact[0], AUTO_DONOR_CONFIDENCE, "Gönderen adı bağışçıyla aynı")
-        if exact:
-            return {"confidence": 0.5, "reason": "Bu adla birden fazla bağışçı var",
-                    "candidates": [_brief(r) for r in exact[:10]]}
-        close = difflib.get_close_matches(key, self.by_name.keys(), n=3, cutoff=0.88)
-        if close:
-            rows = [r for k in close for r in self.by_name[k]][:10]
-            if len(rows) == 1:
-                return _donor_hit(rows[0], 0.6, "Gönderen adına çok benzer bağışçı")
-            return {"confidence": 0.5, "reason": "Benzer adlı bağışçılar", "candidates": [_brief(r) for r in rows]}
-        return {"confidence": 0, "candidates": []}
 
     # --- campaign ---------------------------------------------------------------------------
 
@@ -140,9 +75,8 @@ class Matcher:
             df.update({_stem(w) for w in words})
         self.df = df
 
-    def campaign_for(self, note: str, default_campaign_id: Optional[UUID],
-                     donor_id: Optional[str] = None) -> Optional[dict]:
-        """Score campaigns by the distinctive title words in the text, the category words and the donor's history."""
+    def campaign_for(self, note: str, default_campaign_id: Optional[UUID]) -> Optional[dict]:
+        """Score campaigns by the distinctive title words in the text and the category words."""
         text = fold(note)
         padded = f" {text} "
         for rule in self.keyword_rules:
@@ -151,8 +85,6 @@ class Matcher:
                 return _campaign_hit(campaign, "high", f"'{rule.pattern}' kuralı")
         tokens = text.split()
         categories = set(categories_in(note))
-        history = self.history.get(UUID(donor_id), {}) if donor_id else {}
-        history_total = sum(history.values()) or 1
         scored = []
         for campaign in self.campaigns:
             words = self.words.get(campaign.id, [])
@@ -166,11 +98,7 @@ class Matcher:
                 score += 0.3
                 reasons.append(f"'{_category(campaign)}' kelimesi")
             if not matched and not category_hit:
-                continue  # history and popularity only rank what the note supports; alone they guessed wrong (Gazze yemek -> keçi)
-            share = history.get(campaign.id, 0) / history_total
-            if share:
-                score += 0.3 * share  # history is a weak hint: donors follow the season (kurban, Ramazan…)
-                reasons.append(f"bağışçının önceki bağışlarının %{round(share * 100)}'i")
+                continue  # popularity only ranks what the note supports; alone they guessed wrong (Gazze yemek -> keçi)
             full = bool(words) and len(matched) == len(words)
             recent = self.popularity.get(campaign.id, 0)
             if recent:
@@ -193,14 +121,12 @@ class Matcher:
     def suggest(self, transaction: BankTransaction, account: Optional[BankAccount] = None) -> dict:
         parsed = parse_description(transaction.description, transaction.sender_name)
         text = f"{transaction.description or ''}"
-        donor = self.donor_for(parsed.sender, text)
         campaign = self.campaign_for(parsed.note if parsed.sender else text,
-                                     account.default_campaign_id if account else None, donor.get("id"))
+                                     account.default_campaign_id if account else None)
         return {
-            "sender": parsed.sender, "note": parsed.note, "donor": donor, "campaign": campaign,
+            "sender": parsed.sender, "note": parsed.note, "donor": NO_DONOR, "campaign": campaign,
             "kurban_type": kurban_intent(parsed.note) if campaign and _category_key(campaign) == "kurban" else None,
-            "auto": bool(donor.get("id") and donor["confidence"] >= AUTO_DONOR_CONFIDENCE and campaign
-                         and campaign["confidence"] == "high"),
+            "auto": False,
         }
 
 
@@ -212,19 +138,6 @@ def _present(word: str, tokens: list[str]) -> bool:
     """Turkish suffixes: 'medrese' matches 'medresesi', 'kuyu' matches 'kuyusuna'."""
     stem = _stem(word)
     return any(t.startswith(stem) if len(word) >= 4 else t == word for t in tokens)
-
-
-def _phone_key(phone: str) -> str:
-    digits = "".join(c for c in str(phone) if c.isdigit())
-    return digits[-10:]
-
-
-def _brief(row: _DonorRow) -> dict:
-    return {"id": str(row.id), "name": row.name, "phone": row.phone}
-
-
-def _donor_hit(row: _DonorRow, confidence: float, reason: str) -> dict:
-    return {**_brief(row), "confidence": confidence, "reason": reason, "candidates": []}
 
 
 def _category(campaign: Campaign) -> str:
@@ -255,8 +168,6 @@ async def learn_sender(db: AsyncSession, organization_id: UUID, sender: Optional
         rule = BankMatchRule(organization_id=organization_id, kind="sender", pattern=pattern, donor_id=donor_id,
                              hits=1, source=source)
         db.add(rule)
-    if matcher and matcher._loaded:
-        matcher.sender_rules[pattern] = rule
 
 
 async def analyse(db: AsyncSession, transaction: BankTransaction, matcher: Matcher,

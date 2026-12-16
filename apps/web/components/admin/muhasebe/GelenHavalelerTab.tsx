@@ -17,7 +17,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Trash2,
   Upload,
   UserPlus,
@@ -39,12 +38,6 @@ interface Candidate {
   phone?: string;
 }
 
-interface DonorHit extends Candidate {
-  confidence: number;
-  reason: string;
-  candidates?: Candidate[];
-}
-
 interface CampaignHit {
   id: string;
   title: string;
@@ -56,7 +49,6 @@ interface CampaignHit {
 interface Suggestion {
   sender?: string;
   sender_phone?: string;
-  donor?: DonorHit | null;
   campaign?: CampaignHit | null;
   kurban_type?: string | null;
   on_behalf_of?: string | null;
@@ -354,7 +346,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
       const d = res.data;
       flash(
         'ok',
-        `${d.imported_count ?? 0} hareket yüklendi (${d.auto_approved || 0} otomatik bağışa dönüştü, ${d.skipped_count || 0} mükerrer atlandı).`,
+        `${d.imported_count ?? 0} hareket yüklendi (${d.skipped_count || 0} mükerrer atlandı).`,
       );
       load();
       onDataChanged?.();
@@ -438,7 +430,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
       t.description || '',
       t.source === 'api' ? 'Otomatik (API)' : 'Ekstre',
       t.status,
-      t.donor?.name || t.suggestion?.donor?.name || '',
+      t.donor?.name || '',
       (t.receipts || []).map((r) => r.receipt_number).join(', '),
     ]);
     const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(esc).join(';')).join('\r\n');
@@ -556,7 +548,7 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
                 title: 'Görünümdeki En Yüksek Havaleler',
                 subtitle: `Sayfada ${items.length} kayıt · ${totalViewLabel}`,
                 items: sorted.map((t) => ({
-                  label: t.sender_name || t.suggestion.donor?.name || 'Bilinmeyen Gönderen',
+                  label: t.sender_name || t.suggestion?.sender || 'Bilinmeyen Gönderen',
                   value: formatMoney(t.amount_cents, t.currency),
                   sub: `${t.source || 'Banka'} · ${formatDateTime(t.booked_at)}`,
                   color: 'indigo' as const,
@@ -842,20 +834,9 @@ export const GelenHavalelerTab: React.FC<GelenHavalelerTabProps> = ({
                         <>
                           <div className="flex items-center gap-2 text-xs">
                             <span className="w-16 shrink-0 text-slate-400">Bağışçı:</span>
-                            {s.donor?.id ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
-                                <Sparkles className="h-3 w-3" /> {s.donor.name}
-                                <span className="text-[10px] text-emerald-600">({s.donor.reason})</span>
-                              </span>
-                            ) : t.status === 'ambiguous' || (s as any).candidates?.length ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
-                                <AlertTriangle className="h-3 w-3" /> Birden fazla aday
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-slate-500">
-                                <UserPlus className="h-3 w-3" /> Seçilecek / yeni oluşturulacak
-                              </span>
-                            )}
+                            <span className="inline-flex items-center gap-1 text-slate-500">
+                              <UserPlus className="h-3 w-3" /> Seçilecek / yeni oluşturulacak
+                            </span>
                           </div>
                           <div className="flex items-center gap-2 text-xs">
                             <span className="w-16 shrink-0 text-slate-400">Kalem:</span>
@@ -1057,12 +1038,13 @@ function ApproveDialog({
     const label = KURBAN_INTENTS[noted || ''] || '';
     return intents?.options.includes(label) ? label : intents?.initial || '';
   };
-  const [mode, setMode] = useState<'existing' | 'new'>(s.donor?.id ? 'existing' : 'new');
-  const [donorId, setDonorId] = useState(s.donor?.id || '');
-  const [donorLabel, setDonorLabel] = useState(s.donor?.name || '');
-  const [donorPhone, setDonorPhone] = useState(s.donor?.phone || '');
+  // No donor is guessed any more (the guesses put transfers on the wrong people): staff always pick one.
+  const [mode, setMode] = useState<'existing' | 'new'>('existing');
+  const [donorId, setDonorId] = useState('');
+  const [donorLabel, setDonorLabel] = useState('');
+  const [donorPhone, setDonorPhone] = useState('');
   const [donorSearch, setDonorSearch] = useState('');
-  const [donorResults, setDonorResults] = useState<Candidate[]>(s.donor?.candidates || []);
+  const [donorResults, setDonorResults] = useState<Candidate[]>([]);
   const [newName, setNewName] = useState(s.sender || transfer.sender_name || '');
   const [newPhone, setNewPhone] = useState(s.sender_phone || '');
   const [lines, setLines] = useState<SplitLine[]>([
@@ -1164,7 +1146,7 @@ function ApproveDialog({
 
   useEffect(() => {
     if (donorSearch.trim().length < 2) {
-      setDonorResults(s.donor?.candidates || []);
+      setDonorResults([]);
       return;
     }
     const t = setTimeout(() => {
@@ -1183,7 +1165,7 @@ function ApproveDialog({
         .catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [donorSearch, s.donor?.candidates]);
+  }, [donorSearch]);
 
   const toCents = (val: string) => {
     const n = Number(String(val).replace(',', '.'));
@@ -1356,22 +1338,6 @@ function ApproveDialog({
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
                 <div className="max-h-36 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-                  {s.donor?.id && !donorSearch ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDonorId(s.donor!.id);
-                        setDonorLabel(s.donor!.name);
-                        setDonorPhone(s.donor!.phone || '');
-                      }}
-                      className={`flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-xs ${
-                        donorId === s.donor.id ? 'bg-emerald-50 font-bold text-emerald-900' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <span>{s.donor.name} (Önerilen)</span>
-                      <span className="text-slate-500">{s.donor.phone}</span>
-                    </button>
-                  ) : null}
                   {donorResults.map((c) => (
                     <button
                       type="button"
@@ -1389,7 +1355,7 @@ function ApproveDialog({
                       <span className="text-slate-500">{c.phone}</span>
                     </button>
                   ))}
-                  {!s.donor?.id && donorResults.length === 0 ? (
+                  {donorResults.length === 0 ? (
                     <p className="px-3 py-3 text-center text-xs text-slate-400">
                       {donorSearch.trim().length < 2
                         ? 'Kayıtlı bağışçı aramak için en az 2 karakter yazın.'
@@ -1633,8 +1599,8 @@ function ApproveDialog({
 
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           {(() => {
-            const targetPhone = mode === 'new' ? newPhone : s.donor?.phone || s.sender_phone;
-            const wa = whatsappUrl(targetPhone, smsBody || defaultSms(s.donor?.name || transfer.sender_name || '', transfer.amount_cents, transfer.currency, ''));
+            const targetPhone = mode === 'new' ? newPhone : donorPhone || s.sender_phone;
+            const wa = whatsappUrl(targetPhone, smsBody || defaultSms((mode === 'new' ? newName : donorLabel) || transfer.sender_name || '', transfer.amount_cents, transfer.currency, ''));
             return wa ? (
               <a
                 href={wa}

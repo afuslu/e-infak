@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import Permission, ensure_capability, mask_phone, require_capability, require_feature, require_permission, require_module
 from app.banking import CONNECTORS, BankConnectorError, credential_key
-from app.banking.matching import Matcher, analyse, approve, transfer_donations, unmatch
+from app.banking.matching import NO_DONOR, Matcher, analyse, approve, transfer_donations, unmatch
 from app.banking.parsers import fold
 from app.banking.sync import sync_account, too_soon
 from app.core.db import get_db
@@ -276,7 +276,8 @@ def _transfer_out(t: BankTransaction, donations: Optional[list] = None, viewer: 
             "bank_account_id": str(t.bank_account_id) if t.bank_account_id else None,
             "donation_id": str(t.donation_id) if t.donation_id else None,
             "payment_order_id": str(t.payment_order_id) if t.payment_order_id else None,
-            "suggestion": t.suggestion or {}}
+            # Older rows still carry a donor guess; it is no longer shown (it put transfers on the wrong people).
+            "suggestion": {**(t.suggestion or {}), "donor": NO_DONOR, "auto": False} if t.suggestion else {}}
 
 
 NO_ACCOUNT = UUID(int=0)

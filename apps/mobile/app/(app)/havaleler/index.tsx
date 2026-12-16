@@ -15,7 +15,6 @@ import { confirm, notify, notifyError } from '@/components/toast';
 import { space, useTheme } from '@/theme';
 
 type Suggestion = {
-  donor?: { id?: string; name?: string; phone?: string; reason?: string; confidence?: number } | null;
   campaign?: { id: string; title: string; reason?: string; confidence?: string } | null;
   note?: string;
 };
@@ -52,9 +51,8 @@ export default function Transfers() {
 
   const start = (t: Transfer) => {
     setOpen(t);
-    const hint = t.suggestion?.donor;
-    // Without an id the matcher found no one (it still stores its confidence and candidates).
-    setDonor(hint?.id ? { id: hint.id, name: hint.name || '' } : null);
+    // The server no longer guesses the donor (it picked the wrong people): staff always choose.
+    setDonor(null);
     setCampaignId(t.suggestion?.campaign?.id || null);
     setNewDonor(false);
     setNewName(t.sender_name || '');
@@ -124,7 +122,6 @@ export default function Transfers() {
                 {t.description ? <Text style={ui.muted} numberOfLines={2}>{t.description}</Text> : null}
                 <Text style={[ui.muted, { fontSize: 12 }]}>{dateTime(t.booked_at)}</Text>
                 <View style={ui.wrapGap}>
-                  {t.suggestion?.donor?.id ? <Badge label={`Öneri: ${t.suggestion.donor.name}`} tone="ok" /> : <Badge label="Bağışçı önerisi yok" tone="warn" />}
                   {t.suggestion?.campaign ? <Badge label={t.suggestion.campaign.title} tone="info" /> : null}
                   {t.possible_duplicate ? <Badge label="Mükerrer olabilir" tone="danger" /> : null}
                 </View>
@@ -145,7 +142,6 @@ export default function Transfers() {
           <>
             <Text style={ui.text}>{open.sender_name}</Text>
             {open.description ? <Text style={ui.muted}>{open.description}</Text> : null}
-            {open.suggestion?.donor?.id && open.suggestion.donor.reason ? <Notice text={`Bağışçı önerisi: ${open.suggestion.donor.reason}`} /> : null}
             <Text style={[ui.muted, { fontWeight: '700', color: colors.text }]}>Bağışçı</Text>
             {donor ? (
               <ListItem title={donor.name} right={<Btn title="Değiştir" variant="ghost" small onPress={() => setDonor(null)} />} />
