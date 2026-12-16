@@ -14,7 +14,7 @@ import { Btn, Card, Chips, Field, ListItem, Notice, Screen, SearchBar, SectionTi
 import { DateField } from '@/components/fields';
 import { notify } from '@/components/toast';
 import { useCampaignOptions, useCampaigns } from '@/api/hooks';
-import { campaignIntents } from '@/lib/campaignIntents';
+import { campaignIntents, needsOnBehalf } from '@/lib/campaignIntents';
 import { space, useTheme } from '@/theme';
 
 type Line = { key: number; campaign_id: string | null; amount: string; on_behalf_of: string; intent: string };
@@ -79,6 +79,8 @@ export default function ManualReceipt() {
       if (!l.campaign_id || !cents) return setError('Her satır için bağış kalemi ve tutar girin.');
       const intents = intentsFor(l.campaign_id);
       if (intents?.required && !l.intent) return setError('Kurban kalemi için niyet seçin.');
+      if (needsOnBehalf(campaignRows?.find((c) => c.id === l.campaign_id)) && !l.on_behalf_of.trim())
+        return setError('Kurban / adak / akika satırında kimin adına alanı zorunludur.');
       body_lines.push({ campaign_id: l.campaign_id, amount_cents: cents, currency, quantity: 1, on_behalf_of: l.on_behalf_of.trim() || undefined,
         metadata: intents && l.intent ? { niyet: l.intent } : {} });
     }
@@ -189,7 +191,7 @@ export default function ManualReceipt() {
               options={intentsFor(l.campaign_id)!.options.map((o) => ({ value: o, label: o }))} onChange={(intent) => setLine(l.key, { intent: intent || '' })} />
           ) : null}
           <Field label="Tutar" value={l.amount} onChangeText={(amount) => setLine(l.key, { amount })} keyboardType="decimal-pad" placeholder="0" />
-          <Field label="Kimin adına (isteğe bağlı)" value={l.on_behalf_of} onChangeText={(on_behalf_of) => setLine(l.key, { on_behalf_of })} />
+          <Field label={needsOnBehalf(campaignRows?.find((c) => c.id === l.campaign_id)) ? 'Kimin adına (zorunlu)' : 'Kimin adına (isteğe bağlı)'} value={l.on_behalf_of} onChangeText={(on_behalf_of) => setLine(l.key, { on_behalf_of })} />
         </Card>
       ))}
       <Btn title="Satır ekle" variant="outline" small icon={<Plus size={16} color={colors.primaryDark} />}

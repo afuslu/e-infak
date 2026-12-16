@@ -8,6 +8,7 @@ import { can } from '@/lib/access';
 import { dateTime, money } from '@/lib/format';
 import { useDebounced } from '@/lib/paged';
 import { useCampaignOptions, useCampaigns } from '@/api/hooks';
+import { needsOnBehalf } from '@/lib/campaignIntents';
 import { priceMismatch } from '@/lib/donationOptions';
 import { Donor } from '@/api/types';
 import { Badge, Btn, Card, Empty, Field, ListItem, Notice, QueryView, Screen, SearchBar, Select, Sheet, SwitchRow, useUi } from '@/components/ui';
@@ -40,6 +41,7 @@ export default function Transfers() {
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [onBehalfOf, setOnBehalfOf] = useState('');
   const [sendReceipt, setSendReceipt] = useState(true);
   const [term, setTerm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +59,7 @@ export default function Transfers() {
     setNewDonor(false);
     setNewName(t.sender_name || '');
     setNewPhone('');
+    setOnBehalfOf('');
     setTerm('');
     setSendReceipt(true);
   };
@@ -71,9 +74,12 @@ export default function Transfers() {
     ? priceMismatch(campaignList?.find((c) => c.id === campaignId), open.amount_cents, open.currency)
     : null;
 
+  const behalfNeeded = needsOnBehalf(campaignList?.find((c) => c.id === campaignId));
+
   const approve = async () => {
     if (!open) return;
     if (!campaignId) return notify('Bağış kalemini seçin.', 'error');
+    if (behalfNeeded && !onBehalfOf.trim()) return notify('Kurban / adak / akika için kimin adına alanı zorunludur.', 'error');
     if (!donor && !(newDonor && newName.trim().length >= 2)) return notify('Bağışçı seçin ya da yeni bağışçı adını yazın.', 'error');
     if (!donor && newPhone.replace(/\D/g, '').length < 10) return notify('Yeni bağışçı için telefon numarası girin.', 'error');
     if (mismatch && !(await confirm('Tutar kampanyanın fiyatıyla uyuşmuyor', `${mismatch}\n\nYine de makbuz kesilsin mi?`, 'Yine de kaydet'))) return;
@@ -81,7 +87,8 @@ export default function Transfers() {
     try {
       const result = await api<{ receipt_number: string }>(`/admin/incoming-transfers/${open.id}/approve`, {
         method: 'POST',
-        body: { donor_id: donor?.id, new_donor: !donor ? { full_name: newName.trim(), phone: newPhone.trim() } : undefined, campaign_id: campaignId, send_receipt: sendReceipt },
+        body: { donor_id: donor?.id, new_donor: !donor ? { full_name: newName.trim(), phone: newPhone.trim() } : undefined, campaign_id: campaignId,
+          on_behalf_of: onBehalfOf.trim() || undefined, send_receipt: sendReceipt },
       });
       setOpen(null);
       refresh();
@@ -160,6 +167,7 @@ export default function Transfers() {
             )}
             <Select label="Bağış kalemi" value={campaignId} options={campaigns} onChange={setCampaignId} searchable />
             {mismatch ? <Notice tone="warn" text={mismatch} /> : null}
+            <Field label={behalfNeeded ? 'Kimin adına (zorunlu)' : 'Kimin adına (isteğe bağlı)'} value={onBehalfOf} onChangeText={setOnBehalfOf} autoCapitalize="words" />
             <SwitchRow label="Bağışçıya makbuz SMS'i gönder" value={sendReceipt} onValueChange={setSendReceipt} />
           </>
         ) : null}

@@ -67,9 +67,9 @@ async def test_kurban_flow_shares_distribution_slaughter_and_papers(db_session):
         donation_campaign_id, 1_500_000, first_name="Hasan", phone="05321112233",
         metadata={"kurban_type": "Adak", "kurban_names": ["Hasan", "Fatma", "Ahmet"]}), db_session, admin)
     await crm.create_manual_donation(_request(org, "POST"), _manual(
-        donation_campaign_id, 2_500_000, first_name="Zeynep", phone="05329998877"), db_session, admin)
+        donation_campaign_id, 2_500_000, first_name="Zeynep", phone="05329998877", on_behalf_of="Zeynep"), db_session, admin)
     small = await crm.create_manual_donation(_request(org, "POST"), _manual(
-        donation_campaign_id, 100_000, first_name="Küçük"), db_session, admin)
+        donation_campaign_id, 100_000, first_name="Küçük", on_behalf_of="Küçük"), db_session, admin)
     shares = (await db_session.execute(select(KurbanShare).where(KurbanShare.organization_id == org.id))).scalars().all()
     assert len(shares) == 8
     assert sorted(s.on_behalf_of for s in shares if s.kurban_type == "adak") == ["Ahmet", "Fatma", "Hasan"]
@@ -119,7 +119,7 @@ async def test_cancelling_unslaughtered_kurban_receipt_removes_shares(db_session
         title="Küçükbaş", price_per_share_cents=300_000, animal_type="sheep", create_donation_campaign=True,
     ), db_session, admin)
     row = await crm.create_manual_donation(_request(org, "POST"), _manual(
-        uuid.UUID(created["donation_campaign_id"]), 600_000), db_session, admin)
+        uuid.UUID(created["donation_campaign_id"]), 600_000, on_behalf_of="Ali"), db_session, admin)
     await crm.cancel_manual_donation(_request(org, "POST"), uuid.UUID(row["id"]), crm.CancelIn(reason="hata"), db_session, admin)
     left = (await db_session.execute(select(KurbanShare).where(KurbanShare.organization_id == org.id))).scalars().all()
     assert left == []

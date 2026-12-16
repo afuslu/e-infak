@@ -37,3 +37,9 @@ export function campaignIntents(campaign?: IntentCampaign | null): CampaignInten
     required: Boolean(own),
   };
 }
+
+/** Kurban, adak, akika: a receipt needs the name the animal is sacrificed for (the server refuses it otherwise). */
+export function needsOnBehalf(campaign?: IntentCampaign | null): boolean {
+  if (!campaign) return false;
+  return campaign.campaign_type === 'kurban' || ['kurban', 'adak', 'akika'].includes(campaign.category || '');
+}

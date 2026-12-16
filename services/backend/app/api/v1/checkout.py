@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import Permission, require_module, require_permission
-from app.services.donation_hooks import on_donation_cancelled, on_donation_confirmed
+from app.services.donation_hooks import (kurban_campaign_ids, on_donation_cancelled, on_donation_confirmed,
+                                         require_on_behalf)
 from app.services import donation_options
 from app.services.fx import add_to_campaign, add_to_donor, remove_from_campaign, remove_from_donor
 from app.payments import PROVIDERS, build_provider, provider_for, provider_key_for
@@ -384,6 +385,21 @@ async def _finalize_paid_order(
     return donation_ids
 
 
+class OnBehalfQuery(BaseModel):
+    campaign_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/checkout/on-behalf-required")
+async def on_behalf_required(request: Request, payload: OnBehalfQuery, db: AsyncSession = Depends(get_db)):
+    """Which of these campaigns need "kimin adına" (kurban, adak, akika): carts ask for it before paying."""
+    if not payload.campaign_ids:
+        return {"campaign_ids": []}
+    org_id = UUID(request.state.organization_id)
+    campaigns = (await db.execute(select(Campaign).where(
+        Campaign.id.in_(set(payload.campaign_ids)), Campaign.organization_id == org_id))).scalars().all()
+    return {"campaign_ids": sorted(str(i) for i in await kurban_campaign_ids(db, campaigns))}
+
+
 @router.post("/checkout/sessions", response_model=CheckoutSessionResponse, status_code=201)
 async def create_checkout_session(
     request: Request,
@@ -463,6 +479,10 @@ async def create_checkout_session(
             if value is not None and field.get("type") == "list" and not isinstance(value, list):
                 raise HTTPException(status_code=400, detail=f"{campaign.title}: {key} liste olmalıdır")
         total_cents += item.unit_amount_cents * item.quantity
+    try:
+        await require_on_behalf(db, [(campaigns[i.campaign_id], i.on_behalf_of, i.metadata) for i in payload.items])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     auth_donor = await _authenticated_donor(request, org_id, db)
     donor, payer_contact = await _get_or_create_donor(org_id, payload.donor, db, authenticated_donor=auth_donor)

@@ -1584,11 +1584,16 @@ async def create_manual_donation(request: Request, payload: ManualDonationIn, db
                 raise HTTPException(status_code=404, detail="Kampanya bulunamadı")
             campaigns[line.campaign_id] = found
 
-    from app.services.donation_hooks import ensure_kurban_open
+    from app.services.donation_hooks import ensure_kurban_open, require_on_behalf
     try:
         await ensure_kurban_open(db, org_id, campaigns.keys())
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    try:
+        await require_on_behalf(db, [(campaigns[line.campaign_id], line.on_behalf_of, line.metadata)
+                                     for line in receipt_lines])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     issuer_id = current_user.id
     if payload.issued_by_id and payload.issued_by_id != current_user.id:

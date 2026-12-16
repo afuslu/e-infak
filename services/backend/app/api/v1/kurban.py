@@ -429,7 +429,9 @@ async def bulk_receipts(request: Request, campaign_id: UUID, payload: BulkReceip
                 campaign_id=kc.donation_campaign_id, amount_cents=kc.price_per_share_cents * row.shares,
                 payment_method=row.payment_method, status=row.status, paid_on=payload.paid_on,
                 on_behalf_of=names[0] if names else None, send_receipt=payload.send_receipt, quantity=row.shares,
-                metadata={"kurban_type": normalize_kurban_type(row.kurban_type), "kurban_names": names},
+                # Bulk lists keep "boşsa bağışçı": a row without names is sacrificed in the donor's name.
+                metadata={"kurban_type": normalize_kurban_type(row.kurban_type),
+                          "kurban_names": names or [row.donor_name.strip()]},
             ))
         except ValidationError as exc:
             message = "; ".join(str(e.get("msg", "")).removeprefix("Value error, ") for e in exc.errors())

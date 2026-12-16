@@ -427,6 +427,12 @@ async def approve_transfer(transfer_id: UUID, payload: ApproveIn, request: Reque
         lines = [ApproveLine(campaign_id=payload.campaign_id, amount_cents=transfer.amount_cents,
                              on_behalf_of=payload.on_behalf_of, kurban_type=payload.kurban_type)]
     campaigns = [await _campaign(db, org_id, line.campaign_id) for line in lines]
+    from app.services.donation_hooks import require_on_behalf
+    try:
+        await require_on_behalf(db, [(campaign, line.on_behalf_of or payload.on_behalf_of,
+                                      {"kurban_names": line.kurban_names}) for line, campaign in zip(lines, campaigns)])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.donor_id:
         donor = await db.get(Donor, payload.donor_id)
         if not donor or donor.organization_id != org_id:

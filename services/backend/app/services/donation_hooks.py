@@ -125,6 +125,40 @@ async def create_kurban_shares(db: AsyncSession, donation: Donation, donor: Dono
     return shares
 
 
+KURBAN_CATEGORIES = {"kurban", "adak", "akika"}
+ON_BEHALF_REQUIRED = "Kimin adına alanı zorunludur (kurban, adak ve akika bağışlarında)"
+
+
+async def kurban_campaign_ids(db: AsyncSession, campaigns: Iterable[Campaign]) -> set[UUID]:
+    """Campaigns whose donations are sacrificed in someone's name: a kurban/adak/akika category,
+    the kurban campaign type, or a link from a kurban organisation."""
+    campaigns = list(campaigns)
+    found = {c.id for c in campaigns
+             if (c.category.value if hasattr(c.category, "value") else str(c.category or "")) in KURBAN_CATEGORIES
+             or c.campaign_type == "kurban"}
+    rest = [c.id for c in campaigns if c.id not in found]
+    if rest:
+        found |= set((await db.execute(select(KurbanCampaign.donation_campaign_id).where(
+            KurbanCampaign.donation_campaign_id.in_(rest)))).scalars())
+    return found
+
+
+def names_given(on_behalf_of: Optional[str], metadata: Optional[dict]) -> bool:
+    """A name to sacrifice for: "kimin adına", or the shareholders' names a kurban form sends."""
+    metadata = metadata or {}
+    return bool((on_behalf_of or "").strip() or _names(metadata.get("kurban_names"))
+                or str(metadata.get("hissedarlar") or "").strip() or str(metadata.get("ad_soyad_adina") or "").strip())
+
+
+async def require_on_behalf(db: AsyncSession, lines: Iterable[tuple[Campaign, Optional[str], Optional[dict]]]) -> None:
+    """ValueError naming the first kurban/adak/akika line that has no "kimin adına" (İsmailağa/HAKDER, 2026-12)."""
+    lines = list(lines)
+    required = await kurban_campaign_ids(db, {c.id: c for c, _, _ in lines}.values())
+    for campaign, on_behalf_of, metadata in lines:
+        if campaign.id in required and not names_given(on_behalf_of, metadata):
+            raise ValueError(f"{campaign.title}: {ON_BEHALF_REQUIRED}")
+
+
 async def ensure_kurban_open(db: AsyncSession, organization_id: UUID, campaign_ids) -> None:
     """Personelin kestiği makbuz tamamlanmış bir kurban kampanyasına yazılamaz (ValueError)."""
     from app.models.kurban import KurbanCampaignStatus

@@ -116,7 +116,7 @@ async def test_normal_slaughter_still_notifies_immediately(db_session, tmp_path,
     monkeypatch.setattr(vs, "CHUNK_BYTES", 4)
     org, admin = await _setup(db_session)
     kc_id, dc_id = await _campaign(db_session, org, admin)
-    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, phone="05321112233"), db_session, admin)
+    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, phone="05321112233", on_behalf_of="Ali"), db_session, admin)
     animal_id = uuid.UUID((await _animals(db_session, org, admin, kc_id))[0]["id"])
     res = await kurban.slaughter_animals(_request(org, "POST"), kurban.SlaughterRequest(
         items=[kurban.SlaughterItem(animal_id=animal_id)]), db_session, admin)

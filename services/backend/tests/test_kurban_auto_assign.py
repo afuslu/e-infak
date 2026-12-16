@@ -44,10 +44,10 @@ async def test_receipt_gets_kurban_number_on_save_and_eighth_share_opens_second_
         metadata={"kurban_type": "adak", "kurban_names": ["Hasan", "Fatma", "Ahmet"]}), db_session, admin)
     assert [(s["animal_number"], s["share_number"]) for s in first["kurban_shares"]] == [("AF-001", 1), ("AF-001", 2), ("AF-001", 3)]
 
-    second = await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 2_000_000, first_name="Zeynep"), db_session, admin)
+    second = await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 2_000_000, first_name="Zeynep", on_behalf_of="Zeynep"), db_session, admin)
     assert {s["animal_number"] for s in second["kurban_shares"]} == {"AF-001"}
     # 8th share: AF-001 is full (7), a second animal is opened
-    third = await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, first_name="Ali"), db_session, admin)
+    third = await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, first_name="Ali", on_behalf_of="Ali"), db_session, admin)
     assert [(s["animal_number"], s["share_number"]) for s in third["kurban_shares"]] == [("AF-002", 1)]
 
     assert (await kurban.distribute_shares(_request(org, "POST"), kc_id, db_session, admin)) == {"assigned": 0, "new_animals": 0}
@@ -60,7 +60,7 @@ async def test_receipt_gets_kurban_number_on_save_and_eighth_share_opens_second_
 async def test_auto_assign_off_keeps_shares_unassigned_until_distribute(db_session):
     org, admin = await _setup(db_session)
     kc_id, dc_id = await _campaign(db_session, org, admin, auto_assign=False)
-    receipt = await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 1_000_000), db_session, admin)
+    receipt = await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 1_000_000, on_behalf_of="Ali"), db_session, admin)
     assert [s["animal_number"] for s in receipt["kurban_shares"]] == [None, None]
     assert (await kurban.distribute_shares(_request(org, "POST"), kc_id, db_session, admin)) == {"assigned": 2, "new_animals": 1}
 
@@ -85,7 +85,7 @@ async def test_concurrent_donations_do_not_share_a_slot_or_a_number(db_session):
 
     async def one(i):
         async with maker() as session:
-            await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, first_name=f"Kişi{i}"), session, admin)
+            await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, first_name=f"Kişi{i}", on_behalf_of=f"Kişi{i}"), session, admin)
 
     await asyncio.gather(*(one(i) for i in range(8)))
     await engine.dispose()
@@ -154,7 +154,7 @@ async def test_name_cards_one_page_per_shareholder(db_session):
 async def test_slaughter_date_video_status_and_video_link_in_sms(db_session):
     org, admin = await _setup(db_session)
     kc_id, dc_id = await _campaign(db_session, org, admin)
-    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, first_name="Hasan", phone="05321112233"), db_session, admin)
+    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 500_000, first_name="Hasan", phone="05321112233", on_behalf_of="Hasan"), db_session, admin)
     animal = (await _animals(db_session, org, admin, kc_id))[0]
     assert animal["video_status"] == "none"
     animal_id = uuid.UUID(animal["id"])
@@ -220,8 +220,8 @@ async def test_bulk_parse_reads_xlsx_and_csv_by_header(db_session):
 async def test_bulk_move_is_all_or_nothing(db_session):
     org, admin = await _setup(db_session)
     kc_id, dc_id = await _campaign(db_session, org, admin, auto_assign=False)
-    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 3_000_000, first_name="Altı"), db_session, admin)
-    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 1_000_000, first_name="İki"), db_session, admin)
+    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 3_000_000, first_name="Altı", on_behalf_of="Altı"), db_session, admin)
+    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 1_000_000, first_name="İki", on_behalf_of="İki"), db_session, admin)
     created = await kurban.create_animals(_request(org, "POST"), kurban.AnimalCreate(campaign_id=kc_id, count=2), db_session, admin)
     first, second = (uuid.UUID(a["id"]) for a in created)
     shares = (await db_session.execute(select(KurbanShare).where(KurbanShare.campaign_id == kc_id)
@@ -295,7 +295,7 @@ async def test_donations_list_shows_kurban_numbers(db_session):
 
     org, admin = await _setup(db_session)
     kc_id, dc_id = await _campaign(db_session, org, admin)
-    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 1_000_000, first_name="Kurbanlı"), db_session, admin)
+    await crm.create_manual_donation(_request(org, "POST"), _manual(dc_id, 1_000_000, first_name="Kurbanlı", on_behalf_of="Kurbanlı"), db_session, admin)
     result = await crm.search_donations(_request(org), q=None, db=db_session, current_user=admin, **_search_defaults())
     row = result["items"][0]
     assert row["kurban_numbers"] == ["AF-001"] and row["kurban_unassigned"] == 0

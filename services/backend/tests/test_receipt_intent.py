@@ -62,7 +62,7 @@ async def test_site_card_intention_reaches_share_and_receipt(db_session):
 
 async def _manual_kurban(db, org, admin, campaign_id, metadata, **extra):
     row = await crm.create_manual_donation(
-        _request(org, "POST"), _manual(campaign_id, 500_000, metadata=metadata, **extra), db, admin)
+        _request(org, "POST"), _manual(campaign_id, 500_000, metadata=metadata, **{"on_behalf_of": extra.get("first_name", "Ali"), **extra}), db, admin)
     return await db.get(Donation, uuid.UUID(row["id"]))
 
 
@@ -93,7 +93,7 @@ async def test_grouped_receipt_prints_every_item_and_keeps_a_valid_code(db_sessi
     await db_session.flush()
     row = await crm.create_manual_donation(_request(org, "POST"), crm.ManualDonationIn(
         idempotency_key=uuid.uuid4().hex, donor=crm.ManualDonor(first_name="Ali"),
-        lines=[crm.ReceiptLine(campaign_id=campaign_id, amount_cents=500_000, metadata={"niyet": "Adak"}),
+        lines=[crm.ReceiptLine(campaign_id=campaign_id, amount_cents=500_000, on_behalf_of="Ali", metadata={"niyet": "Adak"}),
                crm.ReceiptLine(campaign_id=other.id, amount_cents=10_000)]), db_session, admin)
     d = await db_session.get(Donation, uuid.UUID(row["id"]))
     data = await receipt_print_data(db_session, d)
@@ -111,7 +111,7 @@ async def test_grouped_receipt_prints_every_item_and_keeps_a_valid_code(db_sessi
 async def test_repair_lists_first_and_writes_only_with_apply(db_session):
     org, admin = await _setup(db_session)
     campaign_id = await _kurban(db_session, org, admin)
-    order_id = await _order(db_session, org, campaign_id, {"niyet": "Adak"})
+    order_id = await _order(db_session, org, campaign_id, {"niyet": "Adak", "ad_soyad_adina": "Ayşe Yılmaz"})
     order = await checkout._load_order(db_session, order_id)
     d = await _manual_kurban(db_session, org, admin, campaign_id, {})
     d.payment_order_item_id = order.items[0].id

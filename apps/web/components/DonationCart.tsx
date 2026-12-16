@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { ShoppingBag } from 'lucide-react'
 import { errorMessage } from '../lib/api-error'
 import { useEffect, useMemo, useState } from 'react'
-import { useCreateCheckout, useOrgSettings, type CheckoutSessionResponse } from '@e-infak/api-client'
+import { lineHasOwnName, useCreateCheckout, useOnBehalfRequired, useOrgSettings, type CheckoutSessionResponse } from '@e-infak/api-client'
 import type { CartStyle } from '../lib/site-design'
 import { trackConversion } from '../lib/analytics'
 import { ConsentChecks, useCardFallback, useCheckoutLegal, useLoggedInDonor } from './CheckoutConsent'
@@ -83,6 +83,11 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
   const [error, setError] = useState('')
   const [transfer, setTransfer] = useState<CheckoutSessionResponse | null>(null)
   const checkout = useCreateCheckout()
+  // Kurban, adak, akika: the name the animal is sacrificed for is required (a form may already send shareholders).
+  const behalfRequired = useOnBehalfRequired(cart.map((item) => item.campaignId))
+  const needsBehalf = cart.some((item) => behalfRequired.has(item.campaignId) && !lineHasOwnName(item.metadata))
+  const showBehalf = isGift || needsBehalf
+  const behalfFor = (item: CartItem) => isGift || (behalfRequired.has(item.campaignId) && !lineHasOwnName(item.metadata))
 
   const goToIbanPage = () => {
     setOpen(false)
@@ -193,8 +198,8 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
       setError('KVKK aydınlatma metni onayı zorunludur.')
       return
     }
-    if (isGift && !onBehalfOf.trim()) {
-      setError('Kimin adına bağış yaptığınızı yazın.')
+    if (showBehalf && !onBehalfOf.trim()) {
+      setError(needsBehalf ? 'Kurban / adak bağışında kimin adına kesileceğini yazın.' : 'Kimin adına bağış yaptığınızı yazın.')
       return
     }
     setError('')
@@ -205,8 +210,8 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
           campaign_id: item.campaignId,
           quantity: item.quantity || 1,
           unit_amount_cents: Math.round(item.amount * 100),
-          on_behalf_of: isGift && onBehalfOf.trim() ? onBehalfOf.trim() : undefined,
-          on_behalf_of_phone: isGift && onBehalfOfPhone.trim() ? onBehalfOfPhone.trim() : undefined,
+          on_behalf_of: behalfFor(item) && onBehalfOf.trim() ? onBehalfOf.trim() : undefined,
+          on_behalf_of_phone: behalfFor(item) && onBehalfOfPhone.trim() ? onBehalfOfPhone.trim() : undefined,
           metadata: item.metadata,
         })),
         donor: {
@@ -482,8 +487,12 @@ export function DonationCart({ cartStyle: propCartStyle = 'drawer' }: { cartStyl
                   <button type="button" onClick={goToIbanPage} className="rounded-xl border p-3 text-xs font-bold hover:border-primary-600 hover:bg-primary-50">Havale / EFT</button>
                 </div>
                 {!cardPayments && <p role="status" className="rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800">Kartla bağış şu an kullanılamıyor; Havale / EFT ile bağış yapabilirsiniz.</p>}
-                <label className="flex gap-2 text-xs font-semibold"><input type="checkbox" checked={isGift} onChange={(e) => setIsGift(e.target.checked)} /> Başkası adına bağış yapıyorum</label>
-                {isGift && (
+                {needsBehalf ? (
+                  <p className="text-xs font-semibold">Kurban / adak / akika bağışında kimin adına kesileceğini yazın (kendiniz için ise kendi adınızı).</p>
+                ) : (
+                  <label className="flex gap-2 text-xs font-semibold"><input type="checkbox" checked={isGift} onChange={(e) => setIsGift(e.target.checked)} /> Başkası adına bağış yapıyorum</label>
+                )}
+                {showBehalf && (
                   <div className="space-y-2">
                     <input aria-label="Kimin adına" placeholder="Kimin adına? Ad Soyad * (makbuzda yazar)" maxLength={200} value={onBehalfOf}
                       onChange={(e) => setOnBehalfOf(e.target.value)} className="w-full rounded-xl border p-3" />

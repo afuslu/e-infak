@@ -89,7 +89,7 @@ async def test_move_keeps_receipt_bank_match_and_moves_shares(db_session):
     db_session.add(tx)
     await db_session.flush()
     await analyse(db_session, tx, Matcher(db_session, org.id))
-    res = await bank_sync.approve_transfer(tx.id, bank_sync.ApproveIn(donor_id=ali.id, campaign_id=kurban.id),
+    res = await bank_sync.approve_transfer(tx.id, bank_sync.ApproveIn(donor_id=ali.id, campaign_id=kurban.id, on_behalf_of="Ali Gündem"),
                                            _request(org), db=db_session, current_user=admin)
     donation = await db_session.get(Donation, uuid.UUID(res["donation_id"]))
     moved = await _move(db_session, org, admin, donation, berna.id)
@@ -101,7 +101,8 @@ async def test_move_keeps_receipt_bank_match_and_moves_shares(db_session):
     assert (berna.total_donations, berna.total_donated_cents) == (1, 100_000) and berna.last_donation_at
     share = (await db_session.execute(select(KurbanShare).where(KurbanShare.donation_id == donation.id))).scalar_one()
     await db_session.refresh(share)
-    assert share.donor_id == berna.id and share.donor_name == berna.full_name and share.on_behalf_of == berna.full_name
+    assert share.donor_id == berna.id and share.donor_name == berna.full_name
+    assert share.on_behalf_of == "Ali Gündem"  # the name written at approval stays with the share
     assert share.donor_phone == berna.phone
     rule = (await db_session.execute(select(BankMatchRule).where(
         BankMatchRule.organization_id == org.id, BankMatchRule.pattern == "sedat yilmaz"))).scalar_one()

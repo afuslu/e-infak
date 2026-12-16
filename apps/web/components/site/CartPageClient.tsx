@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { ShoppingBag } from 'lucide-react'
-import { useCreateCheckout, useOrgSettings, type CheckoutSessionResponse } from '@e-infak/api-client'
+import { lineHasOwnName, useCreateCheckout, useOnBehalfRequired, useOrgSettings, type CheckoutSessionResponse } from '@e-infak/api-client'
 import { errorMessage } from '../../lib/api-error'
 import { trackConversion } from '../../lib/analytics'
 import type { CheckoutStyle } from '../../lib/site-design'
@@ -190,6 +190,11 @@ export function CartPageClient({
 
   const items = cart || []
   const total = items.reduce((s, it) => s + (Number(it.amount) || 0) * (Number(it.quantity) || 1), 0)
+  // Kurban, adak, akika: the name the animal is sacrificed for is required (a form may already send shareholders).
+  const behalfRequired = useOnBehalfRequired(items.map((it) => it.campaignId))
+  const needsBehalf = items.some((it) => behalfRequired.has(it.campaignId) && !lineHasOwnName(it.metadata))
+  const showBehalf = isGift || needsBehalf
+  const behalfFor = (it: CartSummaryItem) => isGift || (behalfRequired.has(it.campaignId) && !lineHasOwnName(it.metadata))
   const sym = SYM[currency] || '₺'
   const isDark = activeStyle === 'dark_luxury' || activeStyle === 'ramadan_special' || activeStyle === 'midnight_emerald' || activeStyle === 'royal_navy_gold'
   const isEmerald = activeStyle === 'emerald_charity' || activeStyle === 'soft_sage_charity'
@@ -222,8 +227,8 @@ export function CartPageClient({
       setError('KVKK aydınlatma metni onayı zorunludur.')
       return
     }
-    if (isGift && !onBehalfOf.trim()) {
-      setError('Kimin adına bağış yaptığınızı yazın.')
+    if (showBehalf && !onBehalfOf.trim()) {
+      setError(needsBehalf ? 'Kurban / adak bağışında kimin adına kesileceğini yazın.' : 'Kimin adına bağış yaptığınızı yazın.')
       return
     }
     setError('')
@@ -246,12 +251,12 @@ export function CartPageClient({
           campaign_id: it.campaignId,
           quantity: it.quantity || 1,
           unit_amount_cents: Math.round((Number(it.amount) || 0) * 100),
-          on_behalf_of: isGift && onBehalfOf.trim()
+          on_behalf_of: behalfFor(it) && onBehalfOf.trim()
             ? onBehalfOf.trim()
             : isCorporate && companyName.trim()
               ? `${companyName.trim()}${taxNo.trim() ? ` (VKN: ${taxNo.trim()})` : ''}`
               : undefined,
-          on_behalf_of_phone: isGift && onBehalfOfPhone.trim() ? onBehalfOfPhone.trim() : undefined,
+          on_behalf_of_phone: behalfFor(it) && onBehalfOfPhone.trim() ? onBehalfOfPhone.trim() : undefined,
           metadata: it.metadata,
         })),
         donor: {
@@ -512,14 +517,21 @@ export function CartPageClient({
           <input aria-label="Vergi Numarası" placeholder="Vergi No (isteğe bağlı)" value={taxNo} onChange={(e) => setTaxNo(e.target.value)} className={inputCls} />
         </div>
       )}
-      <label className={`flex cursor-pointer items-center gap-2 text-xs font-semibold ${isDark ? 'text-white/90' : 'text-gray-700'}`}>
-        <input type="checkbox" checked={isGift} onChange={(e) => setIsGift(e.target.checked)} className="rounded border-gray-300 text-primary-600" />
-        Başkası adına / Hediye bağış yapıyorum
-      </label>
-      {isGift && (
+      {needsBehalf ? (
+        <p className={`text-xs font-semibold ${isDark ? 'text-white/90' : 'text-gray-700'}`}>
+          Kurban / adak / akika bağışında kimin adına kesileceğini yazın (kendiniz için ise kendi adınızı).
+        </p>
+      ) : (
+        <label className={`flex cursor-pointer items-center gap-2 text-xs font-semibold ${isDark ? 'text-white/90' : 'text-gray-700'}`}>
+          <input type="checkbox" checked={isGift} onChange={(e) => setIsGift(e.target.checked)} className="rounded border-gray-300 text-primary-600" />
+          Başkası adına / Hediye bağış yapıyorum
+        </label>
+      )}
+      {showBehalf && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <input
             aria-label="Kimin adına"
+            required={needsBehalf}
             placeholder="Kimin adına? Ad Soyad * (makbuzda görünür)"
             maxLength={200}
             value={onBehalfOf}
@@ -816,7 +828,7 @@ export function CartPageClient({
                 <div className="mt-4 space-y-1 text-xs text-stone-600">
                   <p><b>Kurum:</b> {siteName || 'Kurum'}</p>
                   <p><b>Bağışçı:</b> {(firstName || lastName) ? `${firstName} ${lastName}`.trim() : 'Adınız Soyadınız'}</p>
-                  {isGift && onBehalfOf && <p><b>Adına:</b> {onBehalfOf}</p>}
+                  {showBehalf && onBehalfOf && <p><b>Adına:</b> {onBehalfOf}</p>}
                 </div>
                 <div className="mt-4 space-y-1.5 border-y border-stone-200 py-3 text-xs">
                   {items.map((it, idx) => (

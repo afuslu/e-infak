@@ -16,6 +16,8 @@ interface Staff { id: string; first_name: string; last_name: string; is_active: 
 interface AccountRef { id: string; bank: string; label: string }
 interface Line { campaign_id: string; amount: string; currency: string; quantity: string; on_behalf_of: string; on_behalf_of_phone: string; intent: string }
 const emptyLine = (): Line => ({ campaign_id: '', amount: '', currency: 'TRY', quantity: '1', on_behalf_of: '', on_behalf_of_phone: '', intent: '' })
+/** Kurban, adak, akika: the receipt needs the name the animal is sacrificed for (the server checks it too). */
+const needsName = (c?: CampaignRef) => Boolean(c && (['kurban', 'adak', 'akika'].includes(c.category || '') || c.campaign_type === 'kurban'))
 const toCents = (value: string) => Math.round(Number(value.replace(/\./g, '').replace(',', '.')) * 100) || 0
 const nowTime = () => new Date().toTimeString().slice(0, 5)
 
@@ -128,6 +130,14 @@ export function ManualReceiptForm({
       setError('Her satır için bağış kalemi ve tutar girin')
       return
     }
+    if (kurban && !form.on_behalf_of.trim() && !kurbanNames.trim()) {
+      setError('Kimin adına kesileceğini ya da hissedar isimlerini yazın')
+      return
+    }
+    if (!kurban && lines.some((l) => needsName(campaigns.find((c) => c.id === l.campaign_id)) && !l.on_behalf_of.trim())) {
+      setError('Kurban / adak / akika satırında kimin adına alanı zorunludur')
+      return
+    }
     if (!kurban && lines.some((l) => intentOf(l)?.required && !l.intent)) {
       setError('Kurban kalemi için niyet seçin')
       return
@@ -232,7 +242,7 @@ export function ManualReceiptForm({
           )}
           {kurban && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <TextInput label="Kimin adına (isteğe bağlı)" placeholder="ör. Rahmetli babam Ahmet Yılmaz" maxLength={200}
+              <TextInput label="Kimin adına * (ya da hissedar isimleri)" placeholder="ör. Rahmetli babam Ahmet Yılmaz" maxLength={200}
                 value={form.on_behalf_of} onChange={(v) => setForm({ ...form, on_behalf_of: v })} />
               <TextInput label="Adına yapılanın telefonu (isteğe bağlı)" placeholder="Hediye SMS gidecek tel" maxLength={32}
                 value={form.on_behalf_of_phone} onChange={(v) => setForm({ ...form, on_behalf_of_phone: v })} />
@@ -289,7 +299,7 @@ export function ManualReceiptForm({
                     {intentOf(line)!.options.map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
                 )}
-                <input aria-label="Kimin adına" placeholder="Kimin adına (isteğe bağlı)" maxLength={200} className={`${inputClass} col-span-12 sm:col-span-7`} value={line.on_behalf_of}
+                <input aria-label="Kimin adına" placeholder={needsName(campaigns.find((c) => c.id === line.campaign_id)) ? 'Kimin adına * (zorunlu)' : 'Kimin adına (isteğe bağlı)'} maxLength={200} className={`${inputClass} col-span-12 sm:col-span-7`} value={line.on_behalf_of}
                   onChange={(e) => setLine(index, { on_behalf_of: e.target.value })} />
                 <input aria-label="Adına yapılanın telefonu" type="tel" placeholder="Hediye SMS tel (isteğe bağlı)" maxLength={32} className={`${inputClass} col-span-12 sm:col-span-5`} value={line.on_behalf_of_phone}
                   onChange={(e) => setLine(index, { on_behalf_of_phone: e.target.value })} />

@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { errorMessage } from '../lib/api-error'
 import { useEffect, useMemo, useState } from 'react'
-import { useCreateCheckout, useOrgSettings, type CheckoutSessionResponse } from '@e-infak/api-client'
+import { useCreateCheckout, useOnBehalfRequired, useOrgSettings, type CheckoutSessionResponse } from '@e-infak/api-client'
 import { trackConversion } from '../lib/analytics'
 import { clientLocale, translator } from '../lib/i18n'
 import { ConsentChecks, useCardFallback, useCheckoutLegal, useLoggedInDonor } from './CheckoutConsent'
@@ -96,6 +96,7 @@ const EXTRA_I18N: Record<'tr' | 'en' | 'ar', Record<string, string>> = {
     missingKvkk: 'KVKK aydınlatma metnini okuduğunuzu onaylamalısınız.',
     missingTerms: 'Ön bilgilendirme formunu ve mesafeli bağış sözleşmesini onaylamalısınız.',
     missingGift: 'Kimin adına bağış yaptığınızı yazınız.',
+    kurbanName: 'Kurban / adak / akika bağışında kimin adına kesileceğini yazın (kendiniz için ise kendi adınızı).',
     editorPreview: 'Önizleme modunda gerçek ödeme başlatılmaz.',
   },
   en: {
@@ -129,6 +130,7 @@ const EXTRA_I18N: Record<'tr' | 'en' | 'ar', Record<string, string>> = {
     missingKvkk: 'Please accept the privacy notice.',
     missingTerms: 'Please accept the preliminary information and distance donation terms.',
     missingGift: 'Please enter the recipient name for this gift donation.',
+    kurbanName: 'For a qurbani, adak or aqiqah, write whose name it is offered in (your own name if it is for you).',
     editorPreview: 'Live checkout is disabled in editor preview mode.',
   },
   ar: {
@@ -162,6 +164,7 @@ const EXTRA_I18N: Record<'tr' | 'en' | 'ar', Record<string, string>> = {
     missingKvkk: 'يرجى الموافقة على إشعار الخصوصية.',
     missingTerms: 'يرجى الموافقة على الشروط والأحكام.',
     missingGift: 'يرجى كتابة اسم الشخص المتبرع باسمه.',
+    kurbanName: 'في الأضحية أو النذر أو العقيقة اكتب اسم من تُذبح عنه (اسمك إن كانت عنك).',
     editorPreview: 'الدفع الحقيقي معطل في وضع المعاينة.',
   },
 }
@@ -275,6 +278,9 @@ export function QuickDonationForm({
   const [errorMsg, setErrorMsg] = useState('')
   const [transfer, setTransfer] = useState<CheckoutSessionResponse | null>(null)
   const checkout = useCreateCheckout()
+  // Kurban, adak, akika: the name the animal is sacrificed for is required.
+  const needsBehalf = useOnBehalfRequired([activeCampaignId]).has(activeCampaignId)
+  const showBehalf = isGift || needsBehalf
 
   useEffect(() => {
     trackConversion('campaign_viewed', { campaign_id: activeCampaignId })
@@ -325,8 +331,8 @@ export function QuickDonationForm({
       setErrorMsg(ex.missingKvkk)
       return
     }
-    if (isGift && !onBehalfOf.trim()) {
-      setErrorMsg(ex.missingGift)
+    if (showBehalf && !onBehalfOf.trim()) {
+      setErrorMsg(needsBehalf ? ex.kurbanName : ex.missingGift)
       return
     }
     const missingField = activeSchema.find((field) => field.required && !metadata[field.key]?.trim())
@@ -344,8 +350,8 @@ export function QuickDonationForm({
           quantity: own.result?.quantity ?? 1,
           unit_amount_cents: Math.round((own.options ? ownTotal || 0 : Number(amount)) * 100),
           donor_message: donorNote || undefined,
-          on_behalf_of: isGift && onBehalfOf.trim() ? onBehalfOf.trim() : undefined,
-          on_behalf_of_phone: isGift && onBehalfOfPhone.trim() ? onBehalfOfPhone.trim() : undefined,
+          on_behalf_of: showBehalf && onBehalfOf.trim() ? onBehalfOf.trim() : undefined,
+          on_behalf_of_phone: showBehalf && onBehalfOfPhone.trim() ? onBehalfOfPhone.trim() : undefined,
           metadata: {
             ...Object.fromEntries(activeSchema.map((field) => [
               field.key,
@@ -560,10 +566,14 @@ export function QuickDonationForm({
         </label>
       ))}
       <textarea aria-label={t('form.note')} placeholder={t('form.note')} value={message} onChange={(e) => setMessage(e.target.value)} className="h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3" />
-      <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-        <input type="checkbox" checked={isGift} onChange={(e) => setIsGift(e.target.checked)} /> {t('form.gift')}
-      </label>
-      {isGift && (
+      {needsBehalf ? (
+        <p className="text-sm font-semibold text-slate-700">{ex.kurbanName}</p>
+      ) : (
+        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <input type="checkbox" checked={isGift} onChange={(e) => setIsGift(e.target.checked)} /> {t('form.gift')}
+        </label>
+      )}
+      {showBehalf && (
         <div className="space-y-2">
           <input aria-label={t('form.giftName')} placeholder={t('form.giftName')} maxLength={200} value={onBehalfOf}
             onChange={(e) => setOnBehalfOf(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-3" />

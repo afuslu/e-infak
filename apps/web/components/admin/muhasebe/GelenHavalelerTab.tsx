@@ -1213,6 +1213,10 @@ function ApproveDialog({
       onError('Niyet seçin');
       return;
     }
+    if (lines.some((l) => isKurban(campaigns.find((c) => c.id === l.campaign_id)) && !l.kurban_names.trim())) {
+      onError('Kurban / adak / akika kaleminde kimin adına kesileceğini (hissedar isimlerini) yazın');
+      return;
+    }
     const mismatches = lines
       .map((l) => {
         const camp = campaigns.find((c) => c.id === l.campaign_id);
@@ -1468,7 +1472,7 @@ function ApproveDialog({
                           value={line.kurban_names}
                           onChange={(e) => updateLine(idx, { kurban_names: e.target.value })}
                           rows={2}
-                          placeholder="Hissedar isimleri (her satıra bir; boşsa bağışçının adı)"
+                          placeholder="Kimin adına * (hissedar isimleri, her satıra bir)"
                           className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm sm:col-span-8"
                           aria-label="Hissedar isimleri"
                         />

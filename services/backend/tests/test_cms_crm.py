@@ -453,7 +453,8 @@ async def test_stk_dashboard_and_type_reports(db_session):
     await db_session.commit()
     row = await crm.create_manual_donation(_request(org, "POST"), crm.ManualDonationIn(
         idempotency_key="d" * 20, donor_id=donor.id, payment_method="cash", send_receipt=False,
-        lines=[crm.ReceiptLine(campaign_id=campaign.id, amount_cents=1_000_00), crm.ReceiptLine(campaign_id=campaign.id, amount_cents=500_00)],
+        lines=[crm.ReceiptLine(campaign_id=campaign.id, amount_cents=1_000_00, on_behalf_of="Annem"),
+               crm.ReceiptLine(campaign_id=campaign.id, amount_cents=500_00, on_behalf_of="Babam")],
     ), db_session, admin)
     assert row["receipt_seq"]
     dash = await reports.stk_dashboard(_request(org), None, None, db_session, admin)
