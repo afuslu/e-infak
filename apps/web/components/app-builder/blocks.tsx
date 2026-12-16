@@ -1010,6 +1010,109 @@ function MealCounter({ props }: P) {
   )
 }
 
+/** Unit price in kuruş as the app computes it: the campaign's own price, else the block's. */
+function unitOf(c: any, fallbackLira?: number): number | null {
+  const mode = c?.donation_options?.mode
+  if (mode && mode !== 'free') return mode === 'packages' ? null : c?.reference_amounts?.TRY || null
+  if (c && !c.allow_custom_amount && c.suggested_amounts_cents?.length) return c.suggested_amounts_cents[0]
+  return fallbackLira && fallbackLira > 0 ? Math.round(fallbackLira * 100) : null
+}
+
+function CheckoutShell({ props, ink, children }: P & { children: ReactNode }) {
+  const { b } = useP()
+  return (
+    <div style={pad}>
+      <div style={{ background: b.surface, border: `1px solid ${b.line}`, borderRadius: Math.max(b.radius, 16), padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {props.title && <div style={{ fontSize: b.fs(15), fontWeight: 800, color: ink || b.text }}>{props.title}</div>}
+        {props.text && <div style={{ fontSize: b.fs(11), color: b.muted }}>{props.text}</div>}
+        {children}
+        <span style={{ background: b.primary, color: b.onPrimary, borderRadius: b.buttonRadius, padding: '10px 12px', textAlign: 'center', fontSize: b.fs(13), fontWeight: 800 }}>
+          {props.button_label || 'Sepete Ekle ve Öde'} →
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function KurbanPlanner({ props, ink }: P) {
+  const { b, data } = useP()
+  const rows = listOf(props.options).flatMap((o) => {
+    const c = data.campaigns.find((x) => x.id === o?.campaign)
+    return c ? [{ c, title: o.title || c.title, note: o.note, unit: unitOf(c) }] : []
+  })
+  if (!rows.length) return <Empty text="Kurbanlık ekleyin (her biri bir kampanya)" />
+  return (
+    <CheckoutShell props={props} ink={ink}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {rows.map((r, i) => (
+          <div key={r.c.id + i} style={{ border: `${i === 0 ? 2 : 1}px solid ${i === 0 ? b.primary : b.line}`, borderRadius: 12, padding: 8 }}>
+            <div style={{ fontSize: 26, textAlign: 'center' }}>🐑</div>
+            <div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{r.title}</div>
+            {r.note && <div style={{ fontSize: b.fs(10), color: b.muted }}>{r.note}</div>}
+            <div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.primary }}>{r.unit != null ? lira(r.unit) : '—'}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ border: `1px solid ${b.line}`, borderRadius: 10, padding: '8px 10px', fontSize: b.fs(11), color: b.muted }}>Kimin adına kesilecek? (ad soyad)</div>
+    </CheckoutShell>
+  )
+}
+
+function ProductBundle({ props, ink }: P) {
+  const { b, data } = useP()
+  const rows = listOf(props.items).flatMap((o) => {
+    const c = data.campaigns.find((x) => x.id === o?.campaign)
+    return c ? [{ c, title: o.title || c.title, icon: o.icon, unit: unitOf(c, Number(o.unit_amount) || 0) }] : []
+  })
+  if (!rows.length) return <Empty text="Ürün ekleyin (her biri bir kampanya)" />
+  return (
+    <CheckoutShell props={props} ink={ink}>
+      {rows.map((r, i) => (
+        <div key={r.c.id + i} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${b.line}`, borderRadius: 10, padding: 8 }}>
+          <span style={{ fontSize: 20 }}>{r.icon || '🎁'}</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>{r.title}</div>
+            <div style={{ fontSize: b.fs(10), color: b.muted }}>{r.unit != null ? lira(r.unit) : '—'}</div>
+          </div>
+          <span style={{ fontSize: b.fs(12), fontWeight: 800, color: b.text }}>− 0 +</span>
+        </div>
+      ))}
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: b.fs(12), color: b.muted }}>
+        <span>{props.total_label || 'Toplam destek'}</span><b style={{ color: b.text }}>0 ₺</b>
+      </div>
+    </CheckoutShell>
+  )
+}
+
+function ShareProject({ props, ink }: P) {
+  const { b, data } = useP()
+  const rows = listOf(props.projects).flatMap((o) => {
+    const c = data.campaigns.find((x) => x.id === o?.campaign)
+    if (!c) return []
+    const unit = unitOf(c, Number(o.unit_amount) || 0)
+    const total = Math.max(1, Number(o.total_shares) || 30)
+    const paid = unit ? Math.floor((c.collected_cents || 0) / unit) : 0
+    return [{ c, title: o.title || c.title, unit, total, taken: Math.min(total, Math.max(Number(o.taken_shares) || 0, paid)) }]
+  })
+  if (!rows.length) return <Empty text="Proje ekleyin (her biri bir kampanya)" />
+  const p = rows[0]
+  return (
+    <CheckoutShell props={{ ...props, button_label: props.button_label || 'Hisse Al' }} ink={ink}>
+      <div style={{ display: 'flex', gap: 8 }}>
+        {[['1 HİSSE', p.unit != null ? lira(p.unit) : '—'], ['KALAN', `${p.total - p.taken} / ${p.total}`]].map(([k, v]) => (
+          <div key={k} style={{ flex: 1, border: `1px solid ${b.line}`, borderRadius: 10, padding: 8 }}>
+            <div style={{ fontSize: 9, fontWeight: 800, color: b.muted }}>{k}</div>
+            <div style={{ fontSize: b.fs(14), fontWeight: 900, color: b.text }}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ height: 6, borderRadius: 3, background: b.line, overflow: 'hidden' }}>
+        <div style={{ width: `${Math.round((p.taken / p.total) * 100)}%`, height: 6, background: b.primary }} />
+      </div>
+    </CheckoutShell>
+  )
+}
+
 function GiftCertificate({ props }: P) {
   const { b, open } = useP()
   return (
@@ -1346,6 +1449,9 @@ const BLOCKS: Record<string, (p: P) => ReactNode> = {
   monthly_pledge: MonthlyPledge,
   prayer_times: PrayerTimes,
   kurban_picker: KurbanPicker,
+  kurban_planner: KurbanPlanner,
+  product_bundle: ProductBundle,
+  share_project: ShareProject,
   before_after: BeforeAfter,
   testimonials: Testimonials,
   impact_map: ImpactMap,

@@ -2,7 +2,7 @@
 
 export interface IntentCampaign {
   category?: string | null;
-  campaign_type?: string;
+  campaign_type?: string | null;
   donation_options?: { intents?: string[] } | null;
   checkout_fields_schema?: { key?: string; options?: string[] }[] | null;
   type_details?: Record<string, unknown> | null;

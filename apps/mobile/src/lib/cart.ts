@@ -21,6 +21,28 @@ export type CartItem = {
 
 export type AddItemInput = Omit<CartItem, 'key'>;
 
+/** Hissedar adları bir kurban formundan geldiyse "kimin adına" sayılır. */
+export function lineHasOwnName(item: Pick<CartItem, 'on_behalf_of' | 'metadata'>): boolean {
+  const m = item.metadata || {};
+  const names = m.kurban_names;
+  return Boolean(
+    (item.on_behalf_of || '').trim() ||
+      (Array.isArray(names) && names.some((n) => String(n).trim())) ||
+      String(m.hissedarlar ?? '').trim() ||
+      String(m.ad_soyad_adina ?? '').trim(),
+  );
+}
+
+/** "Ali\nVeli" → hisse başına isim; ilki kalemin "kimin adına"sı olur. */
+export function withNames(item: CartItem, text: string): Pick<CartItem, 'on_behalf_of' | 'metadata'> {
+  const names = text.split(/\r?\n|;/).map((n) => n.trim()).filter(Boolean).slice(0, 700);
+  const { kurban_names: _old, ...rest } = item.metadata || {};
+  return {
+    on_behalf_of: names[0] || '',
+    metadata: names.length > 1 ? { ...rest, kurban_names: names } : rest,
+  };
+}
+
 export function makeItemKey(item: AddItemInput): string {
   const metaSig = item.metadata && Object.keys(item.metadata).length ? JSON.stringify(item.metadata) : '';
   return [

@@ -31,6 +31,7 @@ import {
 import {
   createCheckoutSession,
   fetchFxRates,
+  fetchOnBehalfRequired,
   fetchOrgSettings,
   resolveMediaUrl,
   SupportedCurrency,
@@ -41,6 +42,11 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { notify, notifyError } from '@/components/toast';
 import { idempotencyKey, money, openUrl } from '@/lib/format';
+import { lineHasOwnName, withNames, type CartItem } from '@/lib/cart';
+import { readOfflineJson, writeOfflineJson } from '@/lib/offlineQueue';
+
+const DONOR_PROFILE_KEY = 'einfak-donor-profile';
+type SavedProfile = { first_name?: string; last_name?: string; phone?: string; email?: string };
 import { radius, space } from '@/theme';
 
 export default function DonationCartScreen() {
@@ -56,6 +62,7 @@ export default function DonationCartScreen() {
     totalCents,
     updateQuantity,
     removeItem,
+    updateItem,
     clearCart,
   } = useCart();
   const { primary, accent, site } = useBrandColors();
@@ -123,6 +130,38 @@ export default function DonationCartScreen() {
   const [kvkkAccepted, setKvkkAccepted] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [allowWhatsapp, setAllowWhatsapp] = useState(false);
+  const [isCorporate, setIsCorporate] = useState(false);
+  const [companyName, setCompanyName] = useState('');
+  const [taxNo, setTaxNo] = useState('');
+  const [rememberDonor, setRememberDonor] = useState(true);
+
+  // Kurban, adak, akika: hayvan kimin adına kesilecek; sunucu bunu olmadan ödemeyi reddeder.
+  const campaignIds = useMemo(() => Array.from(new Set(items.map((i) => i.campaign_id))).sort(), [items]);
+  const behalfQuery = useQuery({
+    queryKey: ['public', 'on-behalf-required', campaignIds],
+    queryFn: () => fetchOnBehalfRequired(campaignIds),
+    enabled: campaignIds.length > 0,
+    staleTime: 5 * 60_000,
+  });
+  const behalfRequired = useMemo(() => new Set(behalfQuery.data || []), [behalfQuery.data]);
+  const needsName = (item: CartItem) => behalfRequired.has(item.campaign_id);
+  const namesText = (item: CartItem) => {
+    const names = item.metadata?.kurban_names;
+    return Array.isArray(names) && names.length ? names.join('\n') : item.on_behalf_of || '';
+  };
+
+  // Misafir bağışçı: önceki bağıştaki bilgiler (cihazda, isteğe bağlı) geri gelir.
+  useEffect(() => {
+    if (isDonor) return;
+    readOfflineJson<SavedProfile | null>(DONOR_PROFILE_KEY, null).then((saved) => {
+      if (!saved) return;
+      setFirstName((v) => v || saved.first_name || '');
+      setLastName((v) => v || saved.last_name || '');
+      setPhone((v) => v || saved.phone || '');
+      setEmail((v) => v || saved.email || '');
+    });
+  }, [isDonor]);
 
   useEffect(() => {
     if (!cardAvailable && paymentMethod === 'credit_card') {
@@ -168,6 +207,14 @@ export default function DonationCartScreen() {
       if (paymentMethod === 'credit_card' && !termsAccepted) {
         throw new Error('Kart ödemesi için ön bilgilendirme ve mesafeli bağış sözleşmesini onaylayın.');
       }
+      const unnamed = items.find((item) => needsName(item) && !lineHasOwnName(item));
+      if (unnamed) throw new Error(`${unnamed.campaign_title}: kimin adına kesileceğini yazın (kendiniz için ise kendi adınızı).`);
+      if (isCorporate && companyName.trim().length < 2) throw new Error('Kurum / şirket adını yazın.');
+      if (!isDonor) {
+        writeOfflineJson(DONOR_PROFILE_KEY, rememberDonor ? { first_name: fn, last_name: ln, phone: ph, email: em } : null)
+          .catch(() => {});
+      }
+      const corporate = isCorporate ? `${companyName.trim()}${taxNo.trim() ? ` (VKN: ${taxNo.trim()})` : ''}` : '';
 
       return createCheckoutSession({
         items: items.map((item) => ({
@@ -175,7 +222,8 @@ export default function DonationCartScreen() {
           quantity: item.quantity,
           unit_amount_cents: item.unit_amount_cents,
           donor_message: item.donor_message || null,
-          on_behalf_of: item.on_behalf_of || null,
+          // Kurban kalemi kendi adını taşır; diğerlerinde kurumsal bağış kurum adına yazılır.
+          on_behalf_of: item.on_behalf_of || (!needsName(item) && corporate) || null,
           on_behalf_of_phone: item.on_behalf_of_phone || null,
           metadata: item.metadata || {},
         })),
@@ -187,6 +235,7 @@ export default function DonationCartScreen() {
           is_anonymous: isAnonymous,
           allow_sms: isDonor ? !!donorMe?.allow_sms : false,
           allow_email: isDonor ? !!donorMe?.allow_email : false,
+          allow_whatsapp: orgQuery.data?.whatsapp_optin ? allowWhatsapp : false,
         },
         payment_method: paymentMethod,
         currency,
@@ -282,7 +331,17 @@ export default function DonationCartScreen() {
                   <View key={item.key} style={styles.cartRow}>
                     <View style={{ flex: 1, gap: 3 }}>
                       <Text style={styles.itemTitle}>{item.campaign_title}</Text>
-                      {item.on_behalf_of ? (
+                      {needsName(item) ? (
+                        <TextInput
+                          value={namesText(item)}
+                          onChangeText={(text) => updateItem(item.key, withNames(item, text))}
+                          placeholder={item.quantity > 1 ? 'Kimin adına? * (her hisse için bir satır)' : 'Kimin adına? * (ad soyad)'}
+                          placeholderTextColor="#94A3B8"
+                          multiline={item.quantity > 1}
+                          accessibilityLabel={`${item.campaign_title} kimin adına`}
+                          style={[styles.input, styles.nameInput, !lineHasOwnName(item) ? { borderColor: '#F87171' } : null]}
+                        />
+                      ) : item.on_behalf_of ? (
                         <Text style={styles.itemMeta}>Vekalet / Adına: {item.on_behalf_of}</Text>
                       ) : null}
                       {item.donor_message ? (
@@ -418,6 +477,37 @@ export default function DonationCartScreen() {
                     trackColor={{ false: '#CBD5E1', true: primary }}
                   />
                 </View>
+
+                <View style={styles.switchRow}>
+                  <Text style={styles.switchLabel}>Kurum / şirket adına bağış yapıyorum</Text>
+                  <Switch value={isCorporate} onValueChange={setIsCorporate} trackColor={{ false: '#CBD5E1', true: primary }} />
+                </View>
+                {isCorporate ? (
+                  <View style={styles.twoCol}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.fieldLabel}>Kurum / Şirket Adı *</Text>
+                      <TextInput value={companyName} onChangeText={setCompanyName} placeholder="Şirket adı" placeholderTextColor="#94A3B8" style={styles.input} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.fieldLabel}>Vergi No</Text>
+                      <TextInput value={taxNo} onChangeText={setTaxNo} placeholder="İsteğe bağlı" placeholderTextColor="#94A3B8" keyboardType="number-pad" style={styles.input} />
+                    </View>
+                  </View>
+                ) : null}
+
+                {orgQuery.data?.whatsapp_optin ? (
+                  <View style={styles.switchRow}>
+                    <Text style={styles.switchLabel}>Bağışımla ilgili WhatsApp'tan bilgilendirilmek istiyorum</Text>
+                    <Switch value={allowWhatsapp} onValueChange={setAllowWhatsapp} trackColor={{ false: '#CBD5E1', true: primary }} />
+                  </View>
+                ) : null}
+
+                {!isDonor ? (
+                  <View style={styles.switchRow}>
+                    <Text style={styles.switchLabel}>Sonraki bağışım için bilgilerimi bu cihazda hatırla</Text>
+                    <Switch value={rememberDonor} onValueChange={setRememberDonor} trackColor={{ false: '#CBD5E1', true: primary }} />
+                  </View>
+                ) : null}
               </View>
 
               {/* Ödeme Yöntemi */}
@@ -661,6 +751,7 @@ const baseStyles = StyleSheet.create({
   },
   itemTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
   itemMeta: { fontSize: 12, color: '#64748B' },
+  nameInput: { marginTop: 4, paddingVertical: 8, fontSize: 13 },
   itemPrice: { fontSize: 15, fontWeight: '800', marginTop: 2 },
   itemControls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },

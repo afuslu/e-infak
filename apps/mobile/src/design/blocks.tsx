@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { KurbanPlanner, ProductBundle, ShareProject } from './checkoutBlocks';
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, ChevronUp, Heart, Phone, Play, Plus, ShoppingBag } from 'lucide-react-native';
@@ -920,6 +921,9 @@ const BLOCKS: Record<string, React.ComponentType<P>> = {
   monthly_pledge: MonthlyPledge,
   prayer_times: PrayerTimes,
   kurban_picker: KurbanPicker,
+  kurban_planner: KurbanPlanner,
+  product_bundle: ProductBundle,
+  share_project: ShareProject,
   before_after: BeforeAfter,
   testimonials: Testimonials,
   impact_map: ImpactMap,

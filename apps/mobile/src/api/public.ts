@@ -55,6 +55,8 @@ export type PublicOrgSettings = {
   iban_page_url?: string | null;
   /** Sunucu eskiyse gelmez; o zaman bilinmiyor sayılır. */
   transfer_available?: boolean;
+  /** Ödemede "WhatsApp'tan bilgilendirilmek istiyorum" kutusu gösterilsin mi. */
+  whatsapp_optin?: boolean;
   enabled_payment_currencies?: string[];
   legal?: {
     legal_name?: string | null;
@@ -183,6 +185,7 @@ export type CheckoutSessionPayload = {
     is_anonymous?: boolean;
     allow_email?: boolean;
     allow_sms?: boolean;
+    allow_whatsapp?: boolean;
   };
   payment_method: 'credit_card' | 'bank_transfer';
   currency: SupportedCurrency;
@@ -346,6 +349,16 @@ export async function createCheckoutSession(payload: CheckoutSessionPayload): Pr
     method: 'POST',
     body: payload,
   });
+}
+
+/** Kurban, adak, akika kampanyaları: sunucu bunlarda "kimin adına" olmadan ödemeyi reddeder. */
+export async function fetchOnBehalfRequired(campaignIds: string[]): Promise<string[]> {
+  if (!campaignIds.length) return [];
+  const res = await pub<{ campaign_ids: string[] }>('/checkout/on-behalf-required', {
+    method: 'POST',
+    body: { campaign_ids: campaignIds },
+  });
+  return res.campaign_ids || [];
 }
 
 export function fetchCheckoutStatus(checkoutId: string): Promise<CheckoutStatusResponse> {

@@ -55,6 +55,8 @@ type CartContextValue = {
   addItem: (item: AddItemInput) => void;
   updateQuantity: (key: string, delta: number) => void;
   removeItem: (key: string) => void;
+  /** Kalemin adını/notunu değiştirir (anahtarı aynı kalır). */
+  updateItem: (key: string, patch: Partial<Omit<CartItem, 'key'>>) => void;
   clearCart: () => void;
 };
 
@@ -128,6 +130,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) => prev.filter((item) => item.key !== key));
   }, []);
 
+  const updateItem = useCallback((key: string, patch: Partial<Omit<CartItem, 'key'>>) => {
+    setItems((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  }, []);
+
   const clearCart = useCallback(() => {
     setItems([]);
   }, []);
@@ -152,9 +158,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addItem,
       updateQuantity,
       removeItem,
+      updateItem,
       clearCart,
     }),
-    [items, currency, totalCents, totalCount, setCurrency, addItem, updateQuantity, removeItem, clearCart],
+    [items, currency, totalCents, totalCount, setCurrency, addItem, updateQuantity, removeItem, updateItem, clearCart],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

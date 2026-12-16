@@ -437,6 +437,8 @@ async def get_public_org_settings(
         "card_payments": await card_payments_available(db, org),
         "iban_page_url": iban_page_url,
         "transfer_available": await transfer_account(db, org) is not None,
+        # "WhatsApp'tan bilgilendirilmek istiyorum" at checkout (web and app read it from here)
+        "whatsapp_optin": bool((((org.settings or {}).get("whatsapp") or {}).get("consent") or {}).get("checkout_checkbox")),
     }
     if not org_settings:
         return {"enabled_payment_currencies": enabled_currencies, "languages": ["tr"], **checkout_info}
