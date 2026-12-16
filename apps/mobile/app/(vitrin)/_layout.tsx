@@ -54,6 +54,10 @@ export default function VitrinLayout() {
       <Stack.Screen name="iban" options={{ title: 'IBAN / Hesap Numaraları' }} />
       <Stack.Screen name="makbuz-dogrula" options={{ title: 'Makbuz Doğrula' }} />
       <Stack.Screen name="iletisim" options={{ title: 'Hakkımızda & İletişim' }} />
+      <Stack.Screen name="yardim-basvurusu" options={{ title: 'Yardım Başvurusu' }} />
+      <Stack.Screen name="formlar" options={{ title: 'Formlar' }} />
+      <Stack.Screen name="form/[slug]" options={{ title: 'Form' }} />
+      <Stack.Screen name="kampanya-baslat" options={{ title: 'Kampanya Başlat' }} />
     </Stack>
     </>
   );

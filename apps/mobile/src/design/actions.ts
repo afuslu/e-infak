@@ -12,6 +12,9 @@ const SCREENS: Record<string, string> = {
   iban: '/(vitrin)/iban',
   'makbuz-dogrula': '/(vitrin)/makbuz-dogrula',
   iletisim: '/(vitrin)/iletisim',
+  'yardim-basvurusu': '/(vitrin)/yardim-basvurusu',
+  formlar: '/(vitrin)/formlar',
+  'kampanya-baslat': '/(vitrin)/kampanya-baslat',
 };
 
 /** Eylemin uygulama içi yolu; uygulama dışı veya bilinmeyense null. */

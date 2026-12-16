@@ -36,6 +36,7 @@ SCREENS = {
     "home": "Ana sayfa", "bagis-yap": "Bağış yap", "sepet": "Bağış sepeti", "hesabim": "Hesabım",
     "haberler": "Haberler", "zekat": "Zekât hesapla", "iban": "IBAN / Hesap numaraları",
     "makbuz-dogrula": "Makbuz doğrula", "iletisim": "Hakkımızda & İletişim",
+    "yardim-basvurusu": "Yardım başvurusu", "formlar": "Formlar", "kampanya-baslat": "Kampanya başlat",
 }
 ACTIONS = {
     "screen": "Uygulama ekranı", "page": "Kendi sayfam", "campaign": "Kampanya", "news": "Haber",

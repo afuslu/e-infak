@@ -1,22 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Href, useRouter } from 'expo-router';
-import {
-  Calculator,
-  ChevronRight,
-  CreditCard,
-  Droplets,
-  FileCheck2,
-  Heart,
-  Info,
-  Landmark,
-  LogIn,
-  LogOut,
-  RefreshCw,
-  Settings,
-  Shield,
-  UserPlus,
-} from 'lucide-react-native';
+import { Calculator, ChevronRight, CreditCard, Droplets, FileCheck2, Heart, Info, Landmark, LogIn, LogOut, RefreshCw, Settings, Shield, UserPlus, HandHeart, HeartHandshake, FileText } from 'lucide-react-native';
 import { ACTIVE_TENANT } from '@/config/tenant';
 import { useAuth } from '@/context/AuthContext';
 import { IddefBottomBar, IddefHeader, useBrandColors } from '@/components/IddefChrome';
@@ -129,6 +114,24 @@ export default function AccountHubScreen() {
             title="Makbuz Doğrula"
             sub="Makbuz numarası ile bağış sorgula"
             onPress={() => router.push('/(vitrin)/makbuz-dogrula' as Href)}
+          />
+          <GuestRow
+            icon={<HandHeart size={20} color={primary} />}
+            title="Yardım Başvurusu"
+            sub="İhtiyaç sahibi olarak başvurun"
+            onPress={() => router.push('/(vitrin)/yardim-basvurusu' as Href)}
+          />
+          <GuestRow
+            icon={<HeartHandshake size={20} color={primary} />}
+            title="Kampanya Başlat"
+            sub="Kendi iyilik kampanyanızı oluşturun"
+            onPress={() => router.push('/(vitrin)/kampanya-baslat' as Href)}
+          />
+          <GuestRow
+            icon={<FileText size={20} color={primary} />}
+            title="Formlar"
+            sub="Gönüllülük, burs ve diğer başvurular"
+            onPress={() => router.push('/(vitrin)/formlar' as Href)}
           />
           <GuestRow
             icon={<Info size={20} color={primary} />}

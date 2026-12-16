@@ -194,6 +194,14 @@ async def delete_submission(form_id: UUID, submission_id: UUID, request: Request
 
 # --- Public ------------------------------------------------------------------------------
 
+@public_router.get("/forms")
+async def public_forms(request: Request, db: AsyncSession = Depends(get_db)):
+    """Active forms, for the donor app's form list."""
+    rows = (await db.execute(select(SiteForm).where(
+        SiteForm.organization_id == _org(request), SiteForm.is_active.is_(True)).order_by(SiteForm.title))).scalars().all()
+    return [{"title": f.title, "slug": f.slug, "description": f.description} for f in rows]
+
+
 @public_router.get("/forms/{slug}")
 async def public_form(slug: str, request: Request, db: AsyncSession = Depends(get_db)):
     form = (await db.execute(select(SiteForm).where(

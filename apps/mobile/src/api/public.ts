@@ -392,3 +392,30 @@ export async function openPublicReceiptPdf(receiptNumber: string, verifyCode?: s
     await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: filename });
   }
 }
+
+// --- Donor forms: yardım başvurusu, site forms, kampanya başlat ---------------------------
+
+export type HelpRequestIn = {
+  full_name: string; phone: string; national_id?: string | null; city: string; district: string;
+  neighborhood?: string | null; address: string; household_size: number; monthly_income_cents?: number | null;
+  housing_status?: string | null; needs: string; kvkk_accepted: boolean; website?: string;
+};
+export const sendHelpRequest = (body: HelpRequestIn) => pub('/public/help-requests', { method: 'POST', body });
+
+export type SiteFormField = {
+  key: string; label: string; type: 'text' | 'textarea' | 'email' | 'phone' | 'number' | 'date' | 'select' | 'radio' | 'checkbox';
+  required: boolean; placeholder?: string | null; options: string[];
+};
+export type SiteFormSummary = { title: string; slug: string; description?: string | null };
+export type SiteForm = SiteFormSummary & { fields: SiteFormField[]; submit_label: string; success_message?: string | null };
+export const fetchSiteForms = () => pub<SiteFormSummary[]>('/public/forms');
+export const fetchSiteForm = (slug: string) => pub<SiteForm>(`/public/forms/${encodeURIComponent(slug)}`);
+export const submitSiteForm = (slug: string, data: Record<string, string | boolean>) =>
+  pub<{ message?: string }>(`/public/forms/${encodeURIComponent(slug)}`, { method: 'POST', body: { data, website: '' } });
+
+export type FundraiserIn = {
+  title: string; story: string; target_lira: number; organizer_name: string;
+  organizer_phone?: string; organizer_email?: string;
+};
+export const createFundraiser = (body: FundraiserIn) =>
+  pub<{ slug: string; message: string }>('/public/fundraisers', { method: 'POST', body });
