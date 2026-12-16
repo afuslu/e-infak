@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { Href, useFocusEffect, useRouter } from 'expo-router';
 import {
   Activity, BarChart3, Beef, Bell, BellRing, Building2, CalendarCheck, CloudOff, CreditCard, Droplets, ExternalLink,
-  HandHeart, Landmark, Megaphone, MessageSquare, PiggyBank, Repeat, Search, Send, Smartphone, Tags, UserCog, UserRound, UsersRound,
+  BookOpen, Calculator, Copy, HandHeart, HandHelping, HeartHandshake, History, Landmark, Mail, Megaphone, MessageSquare, MessageSquareText, MessagesSquare, Package, PhoneCall, PiggyBank, Repeat, Search, Send, Smartphone, Tags, UserCog, UserRound, UsersRound,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { allowed, ROLE_LABELS } from '@/lib/access';
@@ -24,6 +24,10 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { title: 'Hızlı arama', subtitle: 'Bağışçı, makbuz, kumbara, kampanya', href: '/arama' as Href, icon: Search },
       { title: 'Para girişleri', subtitle: 'Canlı: online, havale, POS, nakit, kumbara', href: '/para-girisleri', icon: Activity, modules: 'receipts' },
       { title: 'Bekleyen havaleler', subtitle: 'Tek dokunuşla bağışçıya bağla', href: '/havaleler', icon: Landmark, feature: 'bank_transactions', modules: 'bank' },
+      { title: 'Online bağışlar', subtitle: 'Kart bağışları, sepet ve iade', href: '/online-bagislar' as Href, icon: CreditCard, modules: ['receipts', 'bank'] },
+      { title: 'SMS bağışları', subtitle: 'Kısa mesajla gelen bağışlar', href: '/sms-bagislari' as Href, icon: MessageSquareText, feature: 'sms_donation', modules: ['receipts', 'bank'] },
+      { title: 'Ön muhasebe', subtitle: 'Kasa/banka bakiyeleri, gelir-gider', href: '/muhasebe' as Href, icon: Calculator, modules: ['finance', 'bank'] },
+      { title: 'Makbuz koçanları', subtitle: 'Kimde, kaç yaprak kaldı', href: '/makbuz-kocanlari' as Href, icon: BookOpen, feature: 'receipts', modules: ['receipts', 'finance'] },
       { title: 'Bildirimler', href: '/bildirimler', icon: Bell },
     ],
   },
@@ -36,6 +40,9 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { title: 'Kurban takibi', subtitle: 'Hisse ve kesim durumu', href: '/kurban' as Href, icon: Beef, feature: 'kurban' },
       { title: 'Yoksul / Aile takip', subtitle: 'İhtiyaç sahibi aile kayıtları', href: '/yoksul-takip' as Href, icon: HandHeart, feature: 'poverty_tracking' },
       { title: 'Su kuyuları', subtitle: 'Kuyu aşamaları ve durumları', href: '/su-kuyusu' as Href, icon: Droplets, feature: 'water_well' },
+      { title: 'Kumanya / yardım kolisi', subtitle: 'Paketler ve teslimatlar', href: '/kumanya' as Href, icon: Package, feature: 'poverty_tracking', modules: 'operations' },
+      { title: 'Sponsorluk', subtitle: 'Öğrenci, yetim ve hoca sponsorlukları', href: '/sponsorluk' as Href, icon: HeartHandshake, feature: 'sponsorship', modules: 'operations' },
+      { title: 'Gönüllü başvuruları', href: '/gonulluler' as Href, icon: HandHelping, feature: 'website', modules: ['site', 'donors'] },
       { title: 'Çevrimdışı saha kuyruğu', subtitle: 'İnternetsiz makbuz kaydet ve senkronize et', href: '/cevrimdisi' as Href, icon: CloudOff, modules: 'receipts' },
     ],
   },
@@ -47,6 +54,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { title: 'Uygulama önizleme', subtitle: 'Uygulama Yapıcı taslağını telefonda dene', href: '/uygulama-onizleme' as Href, icon: Smartphone, modules: 'site' },
       { title: 'Düzenli ödemeler', href: '/duzenli-odemeler', icon: Repeat, feature: 'recurring', modules: ['finance', 'donors', 'receipts'] },
       { title: 'Üyeler ve aidatlar', href: '/uyeler', icon: UsersRound, feature: 'membership', modules: 'members' },
+      { title: 'Mükerrer bağışçılar', subtitle: 'Aynı telefon / e-posta ile açılmış kartlar', href: '/mukerrer' as Href, icon: Copy, feature: 'donor_crm', modules: 'donors' },
+      { title: 'Temsilciler', href: '/temsilciler' as Href, icon: UsersRound, modules: ['users', 'donors', 'settings'] },
     ],
   },
   {
@@ -54,6 +63,9 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { title: 'Toplu SMS', href: '/sms/toplu', icon: Send, feature: 'sms', modules: 'sms' },
       { title: 'SMS gönderimleri', href: '/sms/gonderimler', icon: MessageSquare, feature: 'sms', modules: 'sms' },
+      { title: 'WhatsApp', subtitle: 'Gelen kutusu ve yanıt', href: '/whatsapp' as Href, icon: MessagesSquare, feature: 'whatsapp', modules: 'sms' },
+      { title: 'Çağrı merkezi', subtitle: 'Aranacaklar ve son çağrılar', href: '/cagri-merkezi' as Href, icon: PhoneCall, feature: 'call_center', modules: ['donors', 'sms'] },
+      { title: 'E-posta gönderimleri', href: '/e-posta' as Href, icon: Mail, modules: 'sms' },
       { title: 'Raporlar', href: '/raporlar', icon: BarChart3, feature: 'reports_basic', modules: 'reports' },
     ],
   },
@@ -63,6 +75,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { title: 'Kurum ayarları', subtitle: 'İletişim, banka, yasal bilgiler', href: '/ayarlar/kurum', icon: Building2, modules: 'settings' },
       { title: 'Kullanıcılar ve roller', href: '/ayarlar/kullanicilar', icon: UserCog, feature: 'roles', modules: 'users' },
       { title: 'Ödeme ve SMS sağlayıcıları', href: '/ayarlar/saglayicilar', icon: CreditCard, modules: 'settings' },
+      { title: 'İşlem geçmişi', subtitle: 'Kim ne yaptı, dışa aktarımlar', href: '/islem-kayitlari' as Href, icon: History, modules: ['settings', 'users'] },
     ],
   },
 ];

@@ -132,7 +132,8 @@ async def test_paytr_checkout_launch_notify_and_refund(db_session, monkeypatch):
                  first_name="Mu", last_name="Hasebe", role=UserRole.MUHASEBE)
     db_session.add(staff)
     await db_session.flush()
-    result = await checkout.refund_payment(_request(org, "POST"), order_id, None, db_session, staff)
+    # From the receipt row, as the mobile admin app does
+    result = await checkout.refund_by_donation(_request(org, "POST"), donations[0].id, db_session, staff)
     refund_request = sent[paytr.REFUND_URL]
     assert result["status"] == "refunded" and refund_request["return_amount"] == "250.00"
     assert refund_request["paytr_token"] == _sign("KEY", "123" + order.merchant_payment_id + "250.00" + "SALT")

@@ -969,6 +969,28 @@ async def refund_payment(
     return {"status": order.status.value, "amount_cents": cents, "pg_tran_id": outcome.provider_transaction_id}
 
 
+@router.post("/admin/donations/{donation_id}/refund")
+async def refund_by_donation(
+    request: Request,
+    donation_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_module("bank", "receipts")),
+):
+    """Refund a card receipt from its row (mobile admin app): every line of the same receipt."""
+    donation = await db.get(Donation, donation_id)
+    if not donation or str(donation.organization_id) != request.state.organization_id or not donation.payment_order_item_id:
+        raise HTTPException(status_code=404, detail="Kartla ödenmiş bağış bulunamadı")
+    item = await db.get(PaymentOrderItem, donation.payment_order_item_id)
+    order = await db.get(PaymentOrder, item.order_id) if item else None
+    if not order:
+        raise HTTPException(status_code=404, detail="Ödeme bulunamadı")
+    lines = (await db.execute(select(Donation.id).join(PaymentOrderItem, PaymentOrderItem.id == Donation.payment_order_item_id).where(
+        PaymentOrderItem.order_id == order.id, Donation.status == DonationStatus.CONFIRMED,
+        Donation.receipt_seq == donation.receipt_seq if donation.receipt_seq is not None else Donation.id == donation.id,
+    ))).scalars().all()
+    return await refund_payment(request, order.id, RefundIn(donation_ids=list(lines)), db, current_user)
+
+
 @router.post("/admin/payments/{checkout_id}/reconcile")
 async def reconcile_payment(
     request: Request,
