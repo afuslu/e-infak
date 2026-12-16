@@ -123,6 +123,8 @@ interface SplitLine {
   kurban_type: string;
   /** Kurban kalemi: hisse başına hissedar adı, her satıra bir ad. */
   kurban_names: string;
+  /** "Bağışı yapanın adına": the donor's own name is used, read at submit. */
+  self: boolean;
 }
 
 const formatDateTime = (iso?: string | null) =>
@@ -1054,6 +1056,7 @@ function ApproveDialog({
       on_behalf_of: s.on_behalf_of || '',
       kurban_type: intentFor(s.campaign?.id, s.kurban_type),
       kurban_names: '',
+      self: false,
     },
   ]);
   const { data: access } = useAdminAccess();
@@ -1188,6 +1191,7 @@ function ApproveDialog({
         on_behalf_of: s.on_behalf_of || '',
         kurban_type: '',
         kurban_names: '',
+        self: false,
       },
     ]);
   };
@@ -1199,6 +1203,14 @@ function ApproveDialog({
       return next;
     });
   };
+
+  const selfName = (mode === 'existing' ? donorLabel : newName).trim();
+  const namesOf = (l: SplitLine) =>
+    l.self ? (selfName ? [selfName] : []) : l.kurban_names.split(/\r?\n|;/).map((n) => n.trim()).filter(Boolean);
+  const behalfOf = (l: SplitLine) =>
+    l.self
+      ? selfName
+      : (isKurban(campaigns.find((c) => c.id === l.campaign_id)) && namesOf(l)[0]) || l.on_behalf_of.trim();
 
   const submit = async () => {
     if (lines.some((l) => !l.campaign_id || toCents(l.amount) <= 0)) {
@@ -1213,7 +1225,7 @@ function ApproveDialog({
       onError('Niyet seçin');
       return;
     }
-    if (lines.some((l) => isKurban(campaigns.find((c) => c.id === l.campaign_id)) && !l.kurban_names.trim())) {
+    if (lines.some((l) => isKurban(campaigns.find((c) => c.id === l.campaign_id)) && !namesOf(l).length)) {
       onError('Kurban / adak / akika kaleminde kimin adına kesileceğini (hissedar isimlerini) yazın');
       return;
     }
@@ -1243,15 +1255,13 @@ function ApproveDialog({
           return {
             campaign_id: l.campaign_id,
             amount_cents: toCents(l.amount),
-            on_behalf_of: l.on_behalf_of.trim() || null,
+            on_behalf_of: behalfOf(l) || null,
             kurban_type: campaignIntents(camp) ? l.kurban_type || null : null,
-            kurban_names: isKurban(camp)
-              ? l.kurban_names.split(/\r?\n|;/).map((n) => n.trim()).filter(Boolean)
-              : [],
+            kurban_names: isKurban(camp) ? namesOf(l) : [],
           };
         }),
         campaign_id: lines[0].campaign_id,
-        on_behalf_of: lines[0].on_behalf_of.trim() || null,
+        on_behalf_of: behalfOf(lines[0]) || null,
         note: note.trim() || null,
         receipt_book_id: bookId || null,
         issued_by_id: staffId || null,
@@ -1455,6 +1465,18 @@ function ApproveDialog({
                         <span>{mismatch}</span>
                       </p>
                     ) : null}
+                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={line.self}
+                        onChange={(e) => updateLine(idx, { self: e.target.checked })}
+                        className="h-4 w-4 accent-emerald-700"
+                      />
+                      Bağışı yapanın adına
+                      {line.self ? (
+                        <span className="font-normal text-slate-500">({selfName || 'önce bağışçıyı seçin'})</span>
+                      ) : null}
+                    </label>
                     {isKurban(camp) ? (
                       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-12">
                         <select
@@ -1468,14 +1490,14 @@ function ApproveDialog({
                             <option key={o} value={o}>{o}</option>
                           ))}
                         </select>
-                        <textarea
+                        {line.self ? null : <textarea
                           value={line.kurban_names}
                           onChange={(e) => updateLine(idx, { kurban_names: e.target.value })}
                           rows={2}
                           placeholder="Kimin adına * (hissedar isimleri, her satıra bir)"
                           className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm sm:col-span-8"
                           aria-label="Hissedar isimleri"
-                        />
+                        />}
                       </div>
                     ) : (
                       <div className="mt-2 space-y-2">
@@ -1490,12 +1512,14 @@ function ApproveDialog({
                             {intents.options.map((o) => <option key={o} value={o}>{o}</option>)}
                           </select>
                         ) : null}
-                        <input
-                          value={line.on_behalf_of}
-                          onChange={(e) => updateLine(idx, { on_behalf_of: e.target.value })}
-                          placeholder="Kimin adına (isteğe bağlı)"
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
-                        />
+                        {line.self ? null : (
+                          <input
+                            value={line.on_behalf_of}
+                            onChange={(e) => updateLine(idx, { on_behalf_of: e.target.value })}
+                            placeholder="Kimin adına (isteğe bağlı)"
+                            className="w-full rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
+                          />
+                        )}
                       </div>
                     )}
                   </div>

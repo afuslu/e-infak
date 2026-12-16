@@ -26,7 +26,7 @@ type Transfer = {
   donor: { id: string; name: string; phone: string | null } | null;
   receipts: { donation_id: string; receipt_number: string; campaign_title: string | null; amount_cents: number }[];
 };
-type Line = { key: number; campaign_id: string | null; amount: string; intent: string; names: string };
+type Line = { key: number; campaign_id: string | null; amount: string; intent: string; names: string; self: boolean };
 type Book = { id: string; name?: string; label?: string; series?: string; next_no?: number; is_active?: boolean; status?: string };
 type SmsTemplate = { body: string; event_key?: string | null; campaign_id?: string | null; is_active: boolean };
 
@@ -93,7 +93,7 @@ export default function Transfers() {
     // The server no longer guesses the donor (it picked the wrong people): staff always choose.
     setDonor(null);
     const campaignId = t.suggestion?.campaign?.id || null;
-    setLines([{ key: 1, campaign_id: campaignId, amount: lira(t.amount_cents), intent: campaignIntents(campaignOf(campaignId))?.initial || '', names: '' }]);
+    setLines([{ key: 1, campaign_id: campaignId, amount: lira(t.amount_cents), intent: campaignIntents(campaignOf(campaignId))?.initial || '', names: '', self: false }]);
     setNewDonor(false);
     setNewName(t.sender_name || '');
     setNewPhone('');
@@ -112,6 +112,9 @@ export default function Transfers() {
   };
 
   const setLine = (k: number, patch: Partial<Line>) => setLines((all) => all.map((l) => (l.key === k ? { ...l, ...patch } : l)));
+  const donorName = (donor ? donor.name : newName).trim();
+  /** "Bağışı yapanın adına" uses the donor's name, read at submit so a donor change is followed. */
+  const namesOf = (l: Line) => (l.self ? (donorName ? [donorName] : []) : splitNames(l.names));
   const sum = lines.reduce((s, l) => s + (toCents(l.amount) || 0), 0);
   const diff = open ? open.amount_cents - sum : 0;
   const bookOptions = (books.data || []).filter((b) => b.is_active !== false && (!b.status || b.status === 'active'))
@@ -139,7 +142,7 @@ export default function Transfers() {
     if (lines.some((l) => !l.campaign_id || !((toCents(l.amount) || 0) > 0))) return notify('Her kalem için bağış kalemi ve tutar girin.', 'error');
     if (diff !== 0) return notify(`Kalemlerin toplamı havale tutarına eşit olmalı (fark ${money(diff, open.currency)}).`, 'error');
     if (lines.some((l) => campaignIntents(campaignOf(l.campaign_id))?.required && !l.intent)) return notify('Niyet seçin.', 'error');
-    if (lines.some((l) => needsOnBehalf(campaignOf(l.campaign_id)) && !splitNames(l.names).length)) {
+    if (lines.some((l) => needsOnBehalf(campaignOf(l.campaign_id)) && !namesOf(l).length)) {
       return notify('Kurban / adak / akika kaleminde kimin adına kesileceğini (hissedar isimlerini) yazın.', 'error');
     }
     if (!donor && !(newDonor && newName.trim().length >= 2)) return notify('Bağışçı seçin ya da yeni bağışçı adını yazın.', 'error');
@@ -155,14 +158,14 @@ export default function Transfers() {
       const body = {
         lines: lines.map((l) => {
           const c = campaignOf(l.campaign_id);
-          const names = splitNames(l.names);
+          const names = namesOf(l);
           return {
             campaign_id: l.campaign_id, amount_cents: toCents(l.amount), on_behalf_of: names[0] || null,
             kurban_type: campaignIntents(c) ? l.intent || null : null, kurban_names: needsOnBehalf(c) ? names : [],
           };
         }),
         campaign_id: lines[0].campaign_id,
-        on_behalf_of: splitNames(lines[0].names)[0] || null,
+        on_behalf_of: namesOf(lines[0])[0] || null,
         donor_id: donor?.id,
         new_donor: !donor ? { full_name: newName.trim(), phone: newPhone.trim() } : undefined,
         note: note.trim() || null,
@@ -289,16 +292,21 @@ export default function Transfers() {
                     <Select label={intents.required ? 'Niyet' : 'Niyet (isteğe bağlı)'} value={l.intent || null} allowClear
                       options={intents.options.map((o) => ({ value: o, label: o }))} onChange={(intent) => setLine(l.key, { intent: intent || '' })} />
                   ) : null}
-                  <Field label={behalf ? 'Kimin adına (zorunlu) — hisse başına bir satır' : 'Kimin adına (isteğe bağlı)'} value={l.names}
-                    onChangeText={(names) => setLine(l.key, { names })} autoCapitalize="words" multiline={behalf}
-                    placeholder={behalf ? 'Ahmet Yılmaz\nAyşe Yılmaz' : undefined} />
+                  <SwitchRow label="Bağışı yapanın adına" value={l.self} onValueChange={(self) => setLine(l.key, { self })} />
+                  {l.self ? (
+                    <Text style={ui.muted}>Kimin adına: {donorName || 'önce bağışçıyı seçin'}</Text>
+                  ) : (
+                    <Field label={behalf ? 'Kimin adına (zorunlu) — hisse başına bir satır' : 'Kimin adına (isteğe bağlı)'} value={l.names}
+                      onChangeText={(names) => setLine(l.key, { names })} autoCapitalize="words" multiline={behalf}
+                      placeholder={behalf ? 'Ahmet Yılmaz\nAyşe Yılmaz' : undefined} />
+                  )}
                   {mismatch ? <Notice tone="warn" text={mismatch} /> : null}
                 </View>
               );
             })}
             <View style={[ui.rowGap, { justifyContent: 'space-between' }]}>
               <Btn title="+ Kalem ekle (böl)" variant="outline" small
-                onPress={() => setLines((all) => [...all, { key: Date.now(), campaign_id: null, amount: diff > 0 ? lira(diff) : '', intent: '', names: '' }])} />
+                onPress={() => setLines((all) => [...all, { key: Date.now(), campaign_id: null, amount: diff > 0 ? lira(diff) : '', intent: '', names: '', self: false }])} />
               {lines.length > 1 ? <Text style={[ui.muted, { color: diff ? colors.danger : colors.text }]}>{diff ? `Fark: ${money(diff, open.currency)}` : 'Toplam tutuyor'}</Text> : null}
             </View>
 

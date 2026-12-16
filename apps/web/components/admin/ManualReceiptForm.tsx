@@ -14,8 +14,8 @@ interface CampaignRef extends IntentCampaign { id: string; title: string }
 interface DonorRef { id: string; full_name: string; phone: string | null; email: string | null }
 interface Staff { id: string; first_name: string; last_name: string; is_active: boolean }
 interface AccountRef { id: string; bank: string; label: string }
-interface Line { campaign_id: string; amount: string; currency: string; quantity: string; on_behalf_of: string; on_behalf_of_phone: string; intent: string }
-const emptyLine = (): Line => ({ campaign_id: '', amount: '', currency: 'TRY', quantity: '1', on_behalf_of: '', on_behalf_of_phone: '', intent: '' })
+interface Line { campaign_id: string; amount: string; currency: string; quantity: string; on_behalf_of: string; on_behalf_of_phone: string; intent: string; self: boolean }
+const emptyLine = (): Line => ({ campaign_id: '', amount: '', currency: 'TRY', quantity: '1', on_behalf_of: '', on_behalf_of_phone: '', intent: '', self: false })
 /** Kurban, adak, akika: the receipt needs the name the animal is sacrificed for (the server checks it too). */
 const needsName = (c?: CampaignRef) => Boolean(c && (['kurban', 'adak', 'akika'].includes(c.category || '') || c.campaign_type === 'kurban'))
 const toCents = (value: string) => Math.round(Number(value.replace(/\./g, '').replace(',', '.')) * 100) || 0
@@ -74,6 +74,7 @@ export function ManualReceiptForm({
   const [shareCount, setShareCount] = useState(1)
   const [kurbanType, setKurbanType] = useState(kurban?.types[0]?.key || 'vacip')
   const [kurbanNames, setKurbanNames] = useState('')
+  const [kurbanSelf, setKurbanSelf] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState(newKey)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -119,6 +120,11 @@ export function ManualReceiptForm({
   const intentsFor = (campaignId: string) => campaignIntents(campaigns.find((c) => c.id === campaignId))
   const intentOf = (line: Line) => intentsFor(line.campaign_id)
 
+  /** "Bağışı yapanın adına": the donor's own name, read at submit so a donor change is followed. */
+  const selfName = (donor?.full_name || `${newDonor.first_name} ${newDonor.last_name}`).trim()
+  const behalfOf = (l: Line) => (l.self ? selfName : l.on_behalf_of.trim())
+  const kurbanBehalf = (kurbanSelf ? selfName : form.on_behalf_of).trim()
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -130,11 +136,11 @@ export function ManualReceiptForm({
       setError('Her satır için bağış kalemi ve tutar girin')
       return
     }
-    if (kurban && !form.on_behalf_of.trim() && !kurbanNames.trim()) {
+    if (kurban && !kurbanBehalf && !kurbanNames.trim()) {
       setError('Kimin adına kesileceğini ya da hissedar isimlerini yazın')
       return
     }
-    if (!kurban && lines.some((l) => needsName(campaigns.find((c) => c.id === l.campaign_id)) && !l.on_behalf_of.trim())) {
+    if (!kurban && lines.some((l) => needsName(campaigns.find((c) => c.id === l.campaign_id)) && !behalfOf(l))) {
       setError('Kurban / adak / akika satırında kimin adına alanı zorunludur')
       return
     }
@@ -163,7 +169,7 @@ export function ManualReceiptForm({
         } : {
           lines: lines.map((l) => ({
             campaign_id: l.campaign_id, amount_cents: toCents(l.amount), currency: l.currency,
-            quantity: Math.max(1, Number(l.quantity) || 1), on_behalf_of: l.on_behalf_of.trim() || null,
+            quantity: Math.max(1, Number(l.quantity) || 1), on_behalf_of: behalfOf(l) || null,
             on_behalf_of_phone: l.on_behalf_of_phone.trim() || null,
             metadata: intentOf(l) && l.intent ? { niyet: l.intent } : {},
           })),
@@ -175,7 +181,7 @@ export function ManualReceiptForm({
         status: form.status,
         issued_by_id: form.issued_by_id || null,
         bank_reference: form.bank_reference || null,
-        on_behalf_of: kurban ? form.on_behalf_of || null : null,
+        on_behalf_of: kurban ? kurbanBehalf || null : null,
         on_behalf_of_phone: kurban ? form.on_behalf_of_phone || null : null,
         note: form.note || null,
         is_anonymous: form.is_anonymous,
@@ -242,8 +248,18 @@ export function ManualReceiptForm({
           )}
           {kurban && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <TextInput label="Kimin adına * (ya da hissedar isimleri)" placeholder="ör. Rahmetli babam Ahmet Yılmaz" maxLength={200}
-                value={form.on_behalf_of} onChange={(v) => setForm({ ...form, on_behalf_of: v })} />
+              <div className="space-y-1">
+                {kurbanSelf ? (
+                  <div className="text-sm"><span className="font-medium text-gray-700">Kimin adına:</span> {selfName || 'önce bağışçıyı seçin'}</div>
+                ) : (
+                  <TextInput label="Kimin adına * (ya da hissedar isimleri)" placeholder="ör. Rahmetli babam Ahmet Yılmaz" maxLength={200}
+                    value={form.on_behalf_of} onChange={(v) => setForm({ ...form, on_behalf_of: v })} />
+                )}
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700">
+                  <input type="checkbox" checked={kurbanSelf} onChange={(e) => setKurbanSelf(e.target.checked)} className="h-4 w-4" />
+                  Bağışı yapanın adına
+                </label>
+              </div>
               <TextInput label="Adına yapılanın telefonu (isteğe bağlı)" placeholder="Hediye SMS gidecek tel" maxLength={32}
                 value={form.on_behalf_of_phone} onChange={(v) => setForm({ ...form, on_behalf_of_phone: v })} />
             </div>
@@ -299,8 +315,16 @@ export function ManualReceiptForm({
                     {intentOf(line)!.options.map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
                 )}
-                <input aria-label="Kimin adına" placeholder={needsName(campaigns.find((c) => c.id === line.campaign_id)) ? 'Kimin adına * (zorunlu)' : 'Kimin adına (isteğe bağlı)'} maxLength={200} className={`${inputClass} col-span-12 sm:col-span-7`} value={line.on_behalf_of}
-                  onChange={(e) => setLine(index, { on_behalf_of: e.target.value })} />
+                <label className="col-span-12 flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700">
+                  <input type="checkbox" checked={line.self} onChange={(e) => setLine(index, { self: e.target.checked })} className="h-4 w-4" />
+                  Bağışı yapanın adına
+                </label>
+                {line.self ? (
+                  <div className="col-span-12 self-center text-sm sm:col-span-7"><span className="font-medium text-gray-700">Kimin adına:</span> {selfName || 'önce bağışçıyı seçin'}</div>
+                ) : (
+                  <input aria-label="Kimin adına" placeholder={needsName(campaigns.find((c) => c.id === line.campaign_id)) ? 'Kimin adına * (zorunlu)' : 'Kimin adına (isteğe bağlı)'} maxLength={200} className={`${inputClass} col-span-12 sm:col-span-7`} value={line.on_behalf_of}
+                    onChange={(e) => setLine(index, { on_behalf_of: e.target.value })} />
+                )}
                 <input aria-label="Adına yapılanın telefonu" type="tel" placeholder="Hediye SMS tel (isteğe bağlı)" maxLength={32} className={`${inputClass} col-span-12 sm:col-span-5`} value={line.on_behalf_of_phone}
                   onChange={(e) => setLine(index, { on_behalf_of_phone: e.target.value })} />
               </div>
@@ -432,7 +456,7 @@ export function ManualReceiptForm({
                 para_birimi: currencies[0] === 'TRY' || kurban ? 'TL' : currencies[0],
                 bagis_kalemi: (kurban ? [kurban.campaignId] : lines.map((l) => l.campaign_id))
                   .map((id) => campaigns.find((c) => c.id === id)?.title).filter(Boolean).join(', '),
-                kimin_adina: kurban ? form.on_behalf_of : lines.map((l) => l.on_behalf_of).filter(Boolean).join(', '),
+                kimin_adina: kurban ? kurbanBehalf : lines.map(behalfOf).filter(Boolean).join(', '),
                 ...(donor ? {} : { ad_soyad: `${newDonor.first_name} ${newDonor.last_name}`.trim(), ad: newDonor.first_name }),
               },
             }}

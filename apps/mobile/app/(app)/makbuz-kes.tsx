@@ -17,7 +17,7 @@ import { useCampaignOptions, useCampaigns } from '@/api/hooks';
 import { campaignIntents, needsOnBehalf } from '@/lib/campaignIntents';
 import { space, useTheme } from '@/theme';
 
-type Line = { key: number; campaign_id: string | null; amount: string; on_behalf_of: string; intent: string };
+type Line = { key: number; campaign_id: string | null; amount: string; on_behalf_of: string; intent: string; self: boolean };
 type Book = { id: string; name?: string; label?: string; series?: string; next_no?: number; is_active?: boolean; status?: string };
 type BankAccount = { id: string; label: string; iban?: string | null; enabled?: boolean };
 
@@ -40,7 +40,7 @@ export default function ManualReceipt() {
   const [last, setLast] = useState('');
   const [phone, setPhone] = useState('');
   const [term, setTerm] = useState('');
-  const [lines, setLines] = useState<Line[]>([{ key: 1, campaign_id: null, amount: '', on_behalf_of: '', intent: '' }]);
+  const [lines, setLines] = useState<Line[]>([{ key: 1, campaign_id: null, amount: '', on_behalf_of: '', intent: '', self: false }]);
   const [currency, setCurrency] = useState('TRY');
   const [method, setMethod] = useState('cash');
   const [bankId, setBankId] = useState<string | null>(null);
@@ -70,6 +70,10 @@ export default function ManualReceipt() {
     .map((b) => ({ value: b.id, label: b.name || b.label || b.series || 'Koçan' }));
   const bankOptions = (banks.data || []).filter((b) => b.enabled !== false).map((b) => ({ value: b.id, label: b.label, hint: b.iban || undefined }));
 
+  const selfName = (donorId ? donorName : [first.trim(), last.trim()].filter(Boolean).join(' ')).trim();
+  /** "Bağışı yapanın adına" uses the donor's name, read at submit so a donor change is followed. */
+  const behalfOf = (l: Line) => (l.self ? selfName : l.on_behalf_of.trim());
+
   const submit = async () => {
     setError(null);
     if (!donorId && !(isNew && first.trim())) return setError('Bir bağışçı seçin ya da yeni bağışçının adını yazın.');
@@ -79,9 +83,9 @@ export default function ManualReceipt() {
       if (!l.campaign_id || !cents) return setError('Her satır için bağış kalemi ve tutar girin.');
       const intents = intentsFor(l.campaign_id);
       if (intents?.required && !l.intent) return setError('Kurban kalemi için niyet seçin.');
-      if (needsOnBehalf(campaignRows?.find((c) => c.id === l.campaign_id)) && !l.on_behalf_of.trim())
+      if (needsOnBehalf(campaignRows?.find((c) => c.id === l.campaign_id)) && !behalfOf(l))
         return setError('Kurban / adak / akika satırında kimin adına alanı zorunludur.');
-      body_lines.push({ campaign_id: l.campaign_id, amount_cents: cents, currency, quantity: 1, on_behalf_of: l.on_behalf_of.trim() || undefined,
+      body_lines.push({ campaign_id: l.campaign_id, amount_cents: cents, currency, quantity: 1, on_behalf_of: behalfOf(l) || undefined,
         metadata: intents && l.intent ? { niyet: l.intent } : {} });
     }
     if (!paidOn) return setError('Geçerli bir tarih girin.');
@@ -191,11 +195,16 @@ export default function ManualReceipt() {
               options={intentsFor(l.campaign_id)!.options.map((o) => ({ value: o, label: o }))} onChange={(intent) => setLine(l.key, { intent: intent || '' })} />
           ) : null}
           <Field label="Tutar" value={l.amount} onChangeText={(amount) => setLine(l.key, { amount })} keyboardType="decimal-pad" placeholder="0" />
-          <Field label={needsOnBehalf(campaignRows?.find((c) => c.id === l.campaign_id)) ? 'Kimin adına (zorunlu)' : 'Kimin adına (isteğe bağlı)'} value={l.on_behalf_of} onChangeText={(on_behalf_of) => setLine(l.key, { on_behalf_of })} />
+          <SwitchRow label="Bağışı yapanın adına" value={l.self} onValueChange={(self) => setLine(l.key, { self })} />
+          {l.self ? (
+            <Text style={ui.muted}>Kimin adına: {selfName || 'önce bağışçıyı seçin'}</Text>
+          ) : (
+            <Field label={needsOnBehalf(campaignRows?.find((c) => c.id === l.campaign_id)) ? 'Kimin adına (zorunlu)' : 'Kimin adına (isteğe bağlı)'} value={l.on_behalf_of} onChangeText={(on_behalf_of) => setLine(l.key, { on_behalf_of })} />
+          )}
         </Card>
       ))}
       <Btn title="Satır ekle" variant="outline" small icon={<Plus size={16} color={colors.primaryDark} />}
-        onPress={() => setLines((all) => [...all, { key: Date.now(), campaign_id: null, amount: '', on_behalf_of: '', intent: '' }])} />
+        onPress={() => setLines((all) => [...all, { key: Date.now(), campaign_id: null, amount: '', on_behalf_of: '', intent: '', self: false }])} />
 
       <SectionTitle>Ödeme</SectionTitle>
       <Card style={{ gap: space.md }}>
