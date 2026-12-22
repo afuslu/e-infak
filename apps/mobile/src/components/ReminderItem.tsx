@@ -6,7 +6,7 @@ import { AlarmClock, Check, Pencil, Phone, Repeat, RotateCcw, Trash2, User } fro
 import { af } from '@/lib/api';
 import { call, dateTime, isDialable } from '@/lib/format';
 import { remember } from '@/lib/selected';
-import { combine, formatWhen, isDue, localDate, localTime, nextHour, REMINDERS_KEY, REPEAT_LABEL, Reminder, SNOOZE_OPTIONS } from '@/lib/reminders';
+import { combine, formatPhone, formatWhen, isDue, localDate, localTime, nextHour, reminderPhone, REMINDERS_KEY, REPEAT_LABEL, Reminder, SNOOZE_OPTIONS } from '@/lib/reminders';
 import { Badge, Btn, Field, Notice, Sheet, useUi } from '@/components/ui';
 import { DateField } from '@/components/fields';
 import { confirm, notify, notifyError } from '@/components/toast';
@@ -22,7 +22,9 @@ export function ReminderItem({ reminder: r, showDonor = true }: { reminder: Remi
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const mine = r.mine !== false;
   const due = isDue(r);
-  const phone = r.phone || null;
+  const phone = reminderPhone(r);
+  const formattedPhone = formatPhone(phone);
+  const dialable = isDialable(phone);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: REMINDERS_KEY });
   const run = async (fn: () => Promise<unknown>, done: string) => {
@@ -82,8 +84,22 @@ export function ReminderItem({ reminder: r, showDonor = true }: { reminder: Remi
           <Text style={{ color: colors.primary, fontWeight: '600' }}>{r.donor.name}</Text>
         </Pressable>
       ) : null}
+      {formattedPhone && (showDonor || !!r.phone) ? (
+        dialable && phone ? (
+          <Pressable onPress={() => call(phone)} accessibilityRole="button" accessibilityLabel={`${formattedPhone} ara`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Phone size={14} color={colors.text} />
+            <Text style={[ui.text, { fontWeight: '600', fontVariant: ['tabular-nums'] }]}>{formattedPhone}</Text>
+          </Pressable>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Phone size={14} color={colors.muted} />
+            <Text style={[ui.muted, { fontWeight: '600', fontVariant: ['tabular-nums'] }]}>{formattedPhone}</Text>
+          </View>
+        )
+      ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
-        {phone && isDialable(phone) ? action('Ara', <Phone size={14} color={colors.primaryDark} />, () => call(phone)) : null}
+        {dialable && phone ? action('Ara', <Phone size={14} color={colors.primaryDark} />, () => call(phone)) : null}
         {mine && !r.completed_at ? (
           <>
             {action('Tamamla', <Check size={14} color={colors.primaryDark} />, complete)}

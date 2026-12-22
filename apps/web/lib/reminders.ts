@@ -23,8 +23,10 @@ export function showDesktopNotification(reminder: Reminder, onFocus?: () => void
     const title = reminder.donor
       ? `Hatırlatma · ${reminder.donor.name}`
       : `Hatırlatma · ${formatWhen(reminder.remind_at)}`
+    const phone = formatPhone(reminderPhone(reminder))
+    const body = phone ? `${reminder.content}\n${phone}` : reminder.content
     const n = new Notification(title, {
-      body: reminder.content,
+      body,
       icon: '/icon.png',
       tag: `reminder-${reminder.id}-${reminder.remind_at}`,
       requireInteraction: true,
@@ -111,7 +113,27 @@ export function formatWhen(iso: string) {
   return `${d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })} ${time}`
 }
 
-export const telHref = (phone: string | null) => (phone ? `tel:0${phone}` : null)
+export const reminderPhone = (r: Pick<Reminder, 'phone' | 'donor'>): string | null =>
+  r.phone || r.donor?.phone || null
+
+export function formatPhone(phone: string | null | undefined) {
+  if (!phone) return ''
+  if (phone.includes('*')) return phone
+  const d = phone.replace(/\D/g, '')
+  const local = d.length === 12 && d.startsWith('90') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d
+  if (local.length !== 10) return phone
+  return `(${local.slice(0, 3)}) ${local.slice(3, 6)} ${local.slice(6, 8)} ${local.slice(8)}`
+}
+
+export function telHref(phone: string | null | undefined): string | null {
+  if (!phone || phone.includes('*')) return null
+  const d = phone.replace(/\D/g, '')
+  if (!d) return null
+  if (d.length === 10) return `tel:0${d}`
+  if (d.length === 11 && d.startsWith('0')) return `tel:${d}`
+  if (d.length === 12 && d.startsWith('90')) return `tel:0${d.slice(2)}`
+  return `tel:+${d}`
+}
 
 /** A short two-tone chime with Web Audio (no sound file to ship). */
 export function chime() {

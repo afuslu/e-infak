@@ -8,7 +8,7 @@ import { adminGet, adminSend, apiErrorMessage } from '../../../../lib/admin-acce
 import { Label, inputClass, primaryButton, ghostButton } from '../../../../components/admin/FormKit'
 import { Modal, PageHeader, confirmDialog, toast } from '../../../../components/admin/ui'
 import {
-  DUE_REMINDERS_QUERY_KEY, REMINDERS_CHANGED_EVENT, REPEAT_LABEL, type DesktopNotifyState, type ImportResult, type Reminder, type RepeatKind, desktopNotificationState, formatWhen, inMinutes, nextHour, telHref, toLocalInput, tomorrowAt,
+  DUE_REMINDERS_QUERY_KEY, REMINDERS_CHANGED_EVENT, REPEAT_LABEL, type DesktopNotifyState, type ImportResult, type Reminder, type RepeatKind, desktopNotificationState, formatPhone, formatWhen, inMinutes, nextHour, reminderPhone, telHref, toLocalInput, tomorrowAt,
 } from '../../../../lib/reminders'
 
 type Group = { key: string; title: string; tone: string; items: Reminder[] }
@@ -159,7 +159,11 @@ export default function HatirlaticiPage() {
   const groups = useMemo(() => (tab === 'acik' ? groupOpen(items) : []), [items, tab])
   const lateCount = groups.find((g) => g.key === 'late')?.items.length || 0
 
-  const row = (r: Reminder) => (
+  const row = (r: Reminder) => {
+    const phone = reminderPhone(r)
+    const formattedPhone = formatPhone(phone)
+    const href = telHref(phone)
+    return (
     <li key={r.id} className="group flex flex-col gap-2 border-b border-gray-100 px-4 py-3 last:border-0 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <p className={`break-words text-sm font-medium ${r.completed_at ? 'text-gray-500' : 'text-gray-900'}`}>{r.content}</p>
@@ -176,12 +180,18 @@ export default function HatirlaticiPage() {
               <User className="h-3.5 w-3.5" aria-hidden="true" />{r.donor.name}
             </Link>
           )}
+          {formattedPhone && (
+            <span className="inline-flex items-center gap-1 font-medium tabular-nums text-gray-700">
+              <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+              {href ? <a href={href} className="hover:underline">{formattedPhone}</a> : formattedPhone}
+            </span>
+          )}
           {r.source === 'wise_reminder' && <span className="rounded-full bg-gray-100 px-2 py-0.5">Wise Reminder&apos;dan</span>}
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        {telHref(r.phone) && (
-          <a href={telHref(r.phone)!} className={`${ghostButton} inline-flex items-center gap-1`} title="Telefonla ara">
+        {href && (
+          <a href={href} className={`${ghostButton} inline-flex items-center gap-1`} title="Telefonla ara">
             <Phone className="h-3.5 w-3.5" aria-hidden="true" />Ara
           </a>
         )}
@@ -207,7 +217,8 @@ export default function HatirlaticiPage() {
         </button>
       </div>
     </li>
-  )
+    )
+  }
 
   return (
     <div className="space-y-5">

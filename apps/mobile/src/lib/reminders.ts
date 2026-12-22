@@ -92,3 +92,15 @@ export function formatWhen(iso: string): string {
 }
 
 export const isDue = (r: Reminder) => !r.completed_at && new Date(r.remind_at) <= new Date();
+
+export const reminderPhone = (r: Pick<Reminder, 'phone' | 'donor'>): string | null =>
+  r.phone || r.donor?.phone || null;
+
+export function formatPhone(phone: string | null | undefined): string {
+  if (!phone) return '';
+  if (phone.includes('*')) return phone;
+  const d = phone.replace(/\D/g, '');
+  const local = d.length === 12 && d.startsWith('90') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d;
+  if (local.length !== 10) return phone;
+  return `(${local.slice(0, 3)}) ${local.slice(3, 6)} ${local.slice(6, 8)} ${local.slice(8)}`;
+}

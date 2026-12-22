@@ -10,9 +10,11 @@ import {
   DUE_REMINDERS_QUERY_KEY,
   type Reminder,
   chime,
+  formatPhone,
   formatWhen,
   inMinutes,
   notifyRemindersChanged,
+  reminderPhone,
   showDesktopNotification,
   telHref,
 } from '../../lib/reminders'
@@ -105,7 +107,11 @@ export function GlobalReminderAlerts({ dueReminders }: { dueReminders: Reminder[
       }
     >
       <ul className="space-y-3">
-        {alerts.map((r) => (
+        {alerts.map((r) => {
+          const phone = reminderPhone(r)
+          const formattedPhone = formatPhone(phone)
+          const href = telHref(phone)
+          return (
           <li key={r.id} className="rounded-xl border border-amber-200 bg-amber-50 p-3">
             <p className="flex items-start gap-2 text-sm font-semibold text-gray-900">
               <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
@@ -115,9 +121,19 @@ export function GlobalReminderAlerts({ dueReminders }: { dueReminders: Reminder[
               {formatWhen(r.remind_at)}
               {r.donor ? ` · ${r.donor.name}` : ''}
             </p>
+            {formattedPhone && (
+              <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold tabular-nums text-gray-900">
+                <Phone className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                {href ? (
+                  <a href={href} className="hover:underline">{formattedPhone}</a>
+                ) : (
+                  <span>{formattedPhone}</span>
+                )}
+              </p>
+            )}
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {telHref(r.phone) && (
-                <a href={telHref(r.phone)!} className={`${ghostButton} inline-flex items-center gap-1`}>
+              {href && (
+                <a href={href} className={`${ghostButton} inline-flex items-center gap-1`}>
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />Ara
                 </a>
               )}
@@ -145,7 +161,8 @@ export function GlobalReminderAlerts({ dueReminders }: { dueReminders: Reminder[
               </button>
             </div>
           </li>
-        ))}
+          )
+        })}
       </ul>
     </Modal>
   )
