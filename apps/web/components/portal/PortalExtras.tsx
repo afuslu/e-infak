@@ -108,7 +108,7 @@ export function PortalKvkkModal() {
             Demo talep formunda paylaştığınız ad-soyad, kurum adı, telefon numarası ve isteğe bağlı e-posta bilgileri; yalnızca talebinizi yanıtlamak, canlı tanıtım randevusu planlamak ve kurumunuza uygun paket teklifini iletmek amacıyla işlenir.
           </p>
           <p>
-            Verileriniz üçüncü taraflarla pazarlama amacıyla paylaşılmaz. Talebinizle ilgili silme veya güncelleme haklarınız için <a href="mailto:info@e-infak.org" className="font-semibold text-pt-brand hover:underline">info@e-infak.org</a> adresinden bize ulaşabilirsiniz.
+            Verileriniz üçüncü taraflarla pazarlama amacıyla paylaşılmaz. Talebinizle ilgili silme veya güncelleme haklarınız için <a href="tel:+905449559226" className="font-semibold text-pt-brand hover:underline">0544 955 92 26</a> numarasından veya <a href="mailto:ahmetfatihuslu@gmail.com" className="font-semibold text-pt-brand hover:underline">ahmetfatihuslu@gmail.com</a> adresinden bize ulaşabilirsiniz.
           </p>
         </div>
       </div>

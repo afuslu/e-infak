@@ -2,8 +2,8 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import {
   ArrowDownToLine, ArrowRight, BarChart3, Beef, Blocks, BrainCircuit, Calculator, CalendarCheck2, Check,
-  CreditCard, Droplets, Globe, GraduationCap, HandCoins, HeartHandshake, Home, Lock, MessagesSquare,
-  PiggyBank, Receipt, ShieldCheck, Users, type LucideIcon,
+  CreditCard, Droplets, Globe, GraduationCap, HandCoins, HeartHandshake, Home, Lock, Mail, MessagesSquare,
+  Phone, PiggyBank, Receipt, ShieldCheck, Users, type LucideIcon,
 } from 'lucide-react'
 import { DemoForm, PlanCta } from './portal/DemoForm'
 import { MockBuilder, Screenshot } from './portal/Mocks'
@@ -132,6 +132,11 @@ const PLAN_COPY: Record<string, { users: number; featured?: boolean; items: stri
 }
 const PLAN_LABELS: Record<string, string> = { baslangic: 'Başlangıç', orta: 'Orta', ileri: 'İleri' }
 
+const CONTACT_PHONE = '0544 955 92 26'
+const CONTACT_PHONE_HREF = 'tel:+905449559226'
+const CONTACT_EMAIL = 'ahmetfatihuslu@gmail.com'
+const CONTACT_EMAIL_HREF = `mailto:${CONTACT_EMAIL}`
+
 const container = 'mx-auto w-full max-w-7xl px-4 sm:px-6'
 const sectionTitle = 'text-3xl font-black tracking-tight text-pt-text md:text-4xl'
 const eyebrow = 'mb-3 text-xs font-bold uppercase tracking-[0.18em] text-pt-brand'
@@ -167,6 +172,7 @@ export async function EInfakPortal() {
     ['#moduller', 'Modüller'],
     ['#sss', 'SSS'],
     ...(organisations.length ? [['#kurumlar', 'Kurumlar'] as [string, string]] : []),
+    ['#iletisim', 'İletişim'],
   ]
   const jsonLd = {
     '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'E-İnfak', applicationCategory: 'BusinessApplication',
@@ -177,6 +183,22 @@ export async function EInfakPortal() {
   return (
     <div className="portal flex min-h-screen flex-col scroll-smooth bg-pt-bg font-sans text-pt-text" data-theme={theme}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
+
+      <div className="border-b border-pt-line bg-pt-card text-xs font-semibold text-pt-text">
+        <div className={`${container} flex flex-wrap items-center justify-center gap-x-6 gap-y-1.5 py-2 sm:justify-between`}>
+          <span className="hidden text-pt-muted sm:inline">E-İnfak iletişim ve demo desteği</span>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+            <a href={CONTACT_PHONE_HREF} className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-pt-brand">
+              <Phone className="h-3.5 w-3.5 text-pt-brand" aria-hidden="true" />
+              {CONTACT_PHONE}
+            </a>
+            <a href={CONTACT_EMAIL_HREF} className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-pt-brand">
+              <Mail className="h-3.5 w-3.5 text-pt-brand" aria-hidden="true" />
+              {CONTACT_EMAIL}
+            </a>
+          </div>
+        </div>
+      </div>
 
       <header className="sticky top-0 z-20 relative border-b border-pt-line bg-pt-bg/90 backdrop-blur">
         <div className={`${container} flex items-center justify-between gap-4 py-3.5`}>
@@ -374,7 +396,26 @@ export async function EInfakPortal() {
                 <Tick>Başka bir sistemden geçişte veri aktarımı dahil</Tick>
                 <Tick>Kurulum, alan adı ve SSL bizden</Tick>
               </ul>
-              <p className="mt-6 text-sm text-pt-muted">Yazmayı tercih ederseniz: <a href="mailto:info@e-infak.org" className="font-semibold text-pt-brand hover:underline">info@e-infak.org</a></p>
+              <div id="iletisim" className="mt-8 scroll-mt-24 grid gap-3">
+                <a href={CONTACT_PHONE_HREF} className="flex items-center gap-3 rounded-2xl border border-pt-line bg-pt-card p-4 transition-colors hover:border-pt-brand">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pt-brand-soft text-pt-brand">
+                    <Phone className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-pt-faint">Telefon</span>
+                    <span className="block whitespace-nowrap text-sm font-bold text-pt-text">{CONTACT_PHONE}</span>
+                  </span>
+                </a>
+                <a href={CONTACT_EMAIL_HREF} className="flex items-center gap-3 rounded-2xl border border-pt-line bg-pt-card p-4 transition-colors hover:border-pt-brand">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pt-brand-soft text-pt-brand">
+                    <Mail className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-pt-faint">E-posta</span>
+                    <span className="block break-words text-sm font-bold text-pt-text">{CONTACT_EMAIL}</span>
+                  </span>
+                </a>
+              </div>
             </div>
             <DemoForm />
           </div>
@@ -387,7 +428,15 @@ export async function EInfakPortal() {
           <div className="flex flex-wrap gap-5">
             <Link href="/giris" className="hover:text-pt-text">Kurum Girişi</Link>
             <a href="#sss" className="hover:text-pt-text">Sıkça Sorulanlar</a>
-            <a href="mailto:info@e-infak.org" className="hover:text-pt-text">info@e-infak.org</a>
+            <a href="#iletisim" className="hover:text-pt-text">İletişim</a>
+            <a href={CONTACT_PHONE_HREF} className="inline-flex items-center gap-1 hover:text-pt-text">
+              <Phone className="h-3 w-3" aria-hidden="true" />
+              {CONTACT_PHONE}
+            </a>
+            <a href={CONTACT_EMAIL_HREF} className="inline-flex items-center gap-1 hover:text-pt-text">
+              <Mail className="h-3 w-3" aria-hidden="true" />
+              {CONTACT_EMAIL}
+            </a>
           </div>
         </div>
       </footer>
