@@ -24,22 +24,31 @@ jobs:
         ports: ['6379:6379']
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
       - uses: pnpm/action-setup@v4
         with: { version: 8.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm audit --prod --audit-level high
       - run: pnpm --filter @e-infak/web type-check
       - run: pnpm --filter @e-infak/web lint
       - run: pnpm --filter @e-infak/web test
-      - run: cd apps/mobile && npm ci && npm run type-check
+      - run: pnpm --filter @e-infak/web build
+      - run: cd apps/mobile && npm ci && npm test && npm run type-check
+      - run: cd v3 && npm ci && npm test
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
-      - run: pip install -r services/backend/requirements.txt
-      - run: pip install pip-audit && pip-audit -r services/backend/requirements.txt
-      - run: cd services/backend && pytest -q
+        with: { python-version: '3.12' }
+      - run: pip install -r services/backend/requirements.txt && pip check
+      - run: cd services/backend && python -m compileall -q app tests && flake8 --select=E9,F63,F7,F82 app tests
+      - name: PostgreSQL migration and regressions
+        working-directory: services/backend
+        run: |
+          alembic upgrade head
+          python -m app.operations
+          python -m pytest -q
         env:
           DATABASE_URL: postgresql+asyncpg://einfak:einfak123@localhost:5432/einfak_test
           SECRET_KEY: test-secret-key-at-least-32-characters
-      - run: cd services/backend && python -m compileall -q app
+      - run: docker compose config --quiet && bash -n scripts/backup_verify.sh
+      - run: pnpm audit --prod --audit-level high
+      - run: cd apps/mobile && npm audit --omit=dev --audit-level=high
+      - run: pip install pip-audit && pip-audit -r services/backend/requirements.txt

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+:root { --ff-merriweather: "Merriweather Variable", serif; }
 @custom-variant dark (&:where(.admin-dark, .admin-dark *, .portal[data-theme="dark"], .portal[data-theme="dark"] *));
 
 /*

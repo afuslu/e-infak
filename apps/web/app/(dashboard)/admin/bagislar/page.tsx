@@ -1,5 +1,6 @@
 'use client'
 
+import { parseCents } from '../../../../lib/receipt-input'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -176,7 +177,7 @@ export default function AdminDonationsPage() {
   const buildParams = useCallback(
     (overrides: Record<string, unknown> = {}) => {
       const f = filters
-      const toCents = (v: string) => (v ? Math.round(Number(v.replace(',', '.')) * 100) : undefined)
+      const toCents = (v: string) => parseCents(v) ?? undefined
       return {
         q: f.q || undefined,
         start: f.start || undefined,

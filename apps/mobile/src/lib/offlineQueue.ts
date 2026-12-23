@@ -4,7 +4,7 @@ import { api, af, ApiError } from '@/lib/api';
 import { dateTime, todayIso } from '@/lib/format';
 
 const KEY_OFFLINE_QUEUE = 'einfak_offline_queue_v1';
-export const KEY_CACHED_CAMPAIGNS = 'einfak_offline_campaigns_v1';
+const KEY_CACHED_CAMPAIGNS = 'einfak_offline_campaigns_v1';
 
 export type OfflineItem = {
   id: string;
@@ -28,7 +28,10 @@ let currentOwner: string | null = null;
  * Geriye tarihli makbuz yetkisi olmayan personelde sunucu geçmiş tarihi reddedeceği için
  * gün yalnız açıklamaya yazılır.
  */
-export function stampOfflineReceipt<T extends { paid_on?: string; note?: string }>(body: T, canBackdate: boolean): T {
+export function stampOfflineReceipt<T extends { paid_on?: string; note?: string }>(
+  body: T,
+  canBackdate: boolean,
+): T {
   const stamp = `Sahada çevrimdışı alındı: ${dateTime(new Date().toISOString())}`;
   return {
     ...body,
@@ -39,14 +42,36 @@ export function stampOfflineReceipt<T extends { paid_on?: string; note?: string 
 
 /** AuthContext oturum değiştikçe çağırır; personel oturumu yoksa null. */
 export function setOfflineOwner(owner: string | null) {
+  if (currentOwner !== owner) generation++;
   currentOwner = owner;
 }
 
-/** Eski sürümde sahipsiz eklenen kayıtlar o cihazın mevcut oturumuna ait sayılır. */
-const isMine = (item: OfflineItem) => !!currentOwner && (!item.owner || item.owner === currentOwner);
+let generation = 0;
+let writes = Promise.resolve();
+
+export function campaignCacheKey() {
+  return currentOwner ? KEY_CACHED_CAMPAIGNS + '_' + encodeURIComponent(currentOwner) : null;
+}
+
+function mutate<T>(action: (list: OfflineItem[]) => T): Promise<T> {
+  const operation = writes.then(async () => {
+    const list = await readAllQueue();
+    const value = action(list);
+    await writeOfflineJson(KEY_OFFLINE_QUEUE, list);
+    return value;
+  });
+  writes = operation.then(
+    () => {},
+    () => {},
+  );
+  return operation;
+}
 
 async function readAllQueue(): Promise<OfflineItem[]> {
-  return readOfflineJson<OfflineItem[]>(KEY_OFFLINE_QUEUE, []);
+  const list = await readOfflineJson<OfflineItem[]>(KEY_OFFLINE_QUEUE, []);
+  if (!Array.isArray(list) || list.some((i) => !i?.id || !i.body || !i.endpoint))
+    throw new Error('Saha kayıtları okunamadı. Veri korunuyor.');
+  return list;
 }
 
 /** 401/403/408/429 geçicidir (oturum, zaman aşımı, hız sınırı); diğer 4xx kalıcı rettir. */
@@ -60,13 +85,14 @@ export async function readOfflineJson<T>(key: string, fallback: T): Promise<T> {
   try {
     if (Platform.OS === 'web') {
       const raw = globalThis.localStorage?.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : fallback;
+      return raw === null ? fallback : (JSON.parse(raw) as T);
     }
     const file = new File(Paths.document, `${key}.json`);
     if (!file.exists) return fallback;
     const raw = await file.text();
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    return raw === null ? fallback : (JSON.parse(raw) as T);
   } catch {
+    if (key === KEY_OFFLINE_QUEUE) throw new Error('Saha kuyruğu okunamadı. Kayıtların üzerine yazılmadı.');
     return fallback;
   }
 }
@@ -74,28 +100,36 @@ export async function readOfflineJson<T>(key: string, fallback: T): Promise<T> {
 export async function writeOfflineJson(key: string, value: unknown): Promise<void> {
   const raw = JSON.stringify(value);
   if (Platform.OS === 'web') {
-    globalThis.localStorage?.setItem(key, raw);
+    globalThis.localStorage.setItem(key, raw);
     return;
   }
   const file = new File(Paths.document, `${key}.json`);
-  file.write(raw);
+  if (key !== KEY_OFFLINE_QUEUE) {
+    file.write(raw);
+    return;
+  }
+  // Stage a complete replacement before touching the last committed queue.
+  const staging = new File(Paths.document, key + '.next.json');
+  staging.write(raw);
+  staging.moveSync(file, { overwrite: true });
 }
 
 /** Bu oturuma ait bekleyen kayıtlar. */
 export async function listOfflineQueue(): Promise<OfflineItem[]> {
-  return (await readAllQueue()).filter(isMine);
+  const session = generation;
+  await writes;
+  const rows = await readAllQueue();
+  return session === generation && currentOwner ? rows.filter((i) => i.owner === currentOwner) : [];
 }
 
 /** Bu cihazda başka bir hesabın (veya kurumun) gönderilmemiş kayıt sayısı. */
 export async function countForeignOfflineItems(): Promise<number> {
-  return (await readAllQueue()).filter((item) => !isMine(item)).length;
+  await writes;
+  return (await readAllQueue()).filter((item) => !item.owner || item.owner !== currentOwner).length;
 }
 
-export async function enqueueOffline(
-  item: Omit<OfflineItem, 'id' | 'created_at'>
-): Promise<OfflineItem> {
+export async function enqueueOffline(item: Omit<OfflineItem, 'id' | 'created_at'>): Promise<OfflineItem> {
   if (!currentOwner) throw new Error('Çevrimdışı kayıt için personel oturumu gerekli.');
-  const list = await readAllQueue();
   const next: OfflineItem = {
     ...item,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -103,8 +137,10 @@ export async function enqueueOffline(
     owner: currentOwner,
   };
   // FIFO sırası korunur: sahada kesilen makbuzlar kronolojik sırayla sunucuya gönderilir.
-  await writeOfflineJson(KEY_OFFLINE_QUEUE, [...list, next]);
-  return next;
+  return mutate((list) => {
+    list.push(next);
+    return next;
+  });
 }
 
 export async function hasPendingOfflineQueue(): Promise<boolean> {
@@ -113,30 +149,62 @@ export async function hasPendingOfflineQueue(): Promise<boolean> {
 }
 
 export async function removeOfflineItem(id: string): Promise<void> {
-  const list = await readAllQueue();
-  await writeOfflineJson(KEY_OFFLINE_QUEUE, list.filter((i) => i.id !== id || !isMine(i)));
+  const owner = currentOwner;
+  if (!owner) return;
+  await mutate((list) => {
+    const index = list.findIndex((i) => i.owner === owner && i.id === id);
+    if (index !== -1) list.splice(index, 1);
+  });
 }
 
-/** Çıkışta bu oturumun kuyruğu ve kampanya önbelleği silinir; başka hesapların kayıtları korunur. */
+/** Yalnız açıkça istenen temizlik içindir. Çıkışta bekleyen tahsilatlar korunur. */
 export async function clearOfflineData(): Promise<void> {
-  try {
-    const list = await readAllQueue();
-    await writeOfflineJson(KEY_OFFLINE_QUEUE, list.filter((i) => !isMine(i)));
-    await writeOfflineJson(KEY_CACHED_CAMPAIGNS, []);
-  } catch {
-    // Sessizce geçilir.
-  }
+  const owner = currentOwner;
+  const cache = campaignCacheKey();
+  if (!owner || !cache) return;
+  await mutate((list) => {
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].owner === owner) list.splice(i, 1);
+  });
+  await writeOfflineJson(cache, []);
+}
+
+export async function correctReceiptNames(id: string, names: string[]) {
+  const owner = currentOwner;
+  await mutate((list) => {
+    const item = list.find((i) => i.owner === owner && i.id === id);
+    if (
+      !owner ||
+      !item?.rejected ||
+      item.kind !== 'receipt' ||
+      activeSync ||
+      names.length !== item.body.lines?.length ||
+      !names.some((n) => n.trim())
+    )
+      throw new Error('Kayıt düzeltilemedi. Kuyruğu yenileyip tekrar deneyin.');
+    item.body.lines = item.body.lines.map((line: Record<string, unknown>, i: number) => ({
+      ...line,
+      on_behalf_of: names[i].trim() || undefined,
+    }));
+    delete item.rejected;
+    delete item.last_error;
+  });
 }
 
 let activeSync: Promise<{ synced: number; failed: number }> | null = null;
 
 /** `includeRejected`: kullanıcı elle "Senkronize et" dediğinde reddedilenler de bir kez daha denenir. */
-export async function syncOfflineQueue(
-  { includeRejected = false }: { includeRejected?: boolean } = {},
-): Promise<{ synced: number; failed: number }> {
+export async function syncOfflineQueue({ includeRejected = false }: { includeRejected?: boolean } = {}): Promise<{
+  synced: number;
+  failed: number;
+}> {
   if (activeSync) return activeSync;
+  const owner = currentOwner;
+  const session = generation;
+  const validSession = () => !!owner && generation === session && currentOwner === owner;
   activeSync = (async () => {
-    const snapshot = (await listOfflineQueue()).filter((item) => includeRejected || !item.rejected);
+    const snapshot = (await listOfflineQueue()).filter(
+      (item) => item.owner === owner && (includeRejected || !item.rejected),
+    );
     if (!snapshot.length) return { synced: 0, failed: 0 };
 
     const syncedIds = new Set<string>();
@@ -144,12 +212,10 @@ export async function syncOfflineQueue(
     const rejectedIds = new Set<string>();
 
     for (const item of snapshot) {
+      if (!validSession()) break;
       try {
-        if (item.useAf) {
-          await af(item.endpoint, { method: 'POST', body: item.body });
-        } else {
-          await api(item.endpoint, { method: 'POST', body: item.body });
-        }
+        const send = item.useAf ? af : api;
+        await send(item.endpoint, { method: 'POST', body: item.body, validSession });
         syncedIds.add(item.id);
       } catch (e: any) {
         errors.set(item.id, e?.message || 'Bağlantı hatası');
@@ -160,14 +226,17 @@ export async function syncOfflineQueue(
     }
 
     // Senkronizasyon sürerken eklenen yeni kayıtları kaybetmemek için güncel listeyi yeniden oku.
-    const latest = await readAllQueue();
-    const remaining = latest
-      .filter((item) => !syncedIds.has(item.id))
-      .map((item) => (errors.has(item.id)
-        ? { ...item, last_error: errors.get(item.id), rejected: rejectedIds.has(item.id) }
-        : item));
-
-    await writeOfflineJson(KEY_OFFLINE_QUEUE, remaining);
+    await mutate((list) => {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const item = list[i];
+        if (item.owner !== owner) continue;
+        if (syncedIds.has(item.id)) list.splice(i, 1);
+        else if (errors.has(item.id)) {
+          item.last_error = errors.get(item.id);
+          item.rejected = rejectedIds.has(item.id);
+        }
+      }
+    });
     return { synced: syncedIds.size, failed: errors.size };
   })();
   try {

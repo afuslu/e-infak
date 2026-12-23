@@ -175,6 +175,30 @@ app.include_router(sms_donations.public_router, prefix="/api/v1")
 app.include_router(videos.router, prefix="/api/v1")
 
 
+async def _dependencies_ready():
+    from redis.asyncio import Redis
+    from sqlalchemy import text
+
+    async with AsyncSessionLocal() as db:
+        # A reachable but unmigrated database cannot serve donations.
+        await db.execute(text("SELECT donation_ids FROM payment_refunds LIMIT 0"))
+        await db.execute(text("SELECT published_on FROM fx_history LIMIT 0"))
+    for url in {settings.REDIS_URL, settings.CELERY_BROKER_URL}:
+        async with Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1) as client:
+            if not await client.ping():
+                raise RuntimeError("Redis ping")
+
+
+@app.get("/ready")
+async def readiness():
+    import asyncio
+    try:
+        await asyncio.wait_for(_dependencies_ready(), timeout=3)
+    except Exception:
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ready"}
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""

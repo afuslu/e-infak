@@ -233,6 +233,7 @@ async function exchange(path: string, token: string | null, save: (access: strin
     if (!response.ok) return 'unreachable';
     const data = await response.json();
     if (!data?.access_token || !data?.refresh_token) return 'unreachable';
+    if (path === '/auth/refresh' && token !== refreshToken) return 'unreachable';
     await save(data.access_token, data.refresh_token);
     return 'ok';
   } catch {
@@ -264,9 +265,13 @@ export function queryString(query?: Query): string {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-type Options = { method?: string; body?: unknown; query?: Query; auth?: boolean };
+type Options = { method?: string; body?: unknown; query?: Query; auth?: boolean; validSession?: () => boolean };
 
 async function send(path: string, options: Options, retry: boolean): Promise<Response> {
+  const checkSession = () => {
+    if (options.validSession && !options.validSession()) throw new ApiError(401, 'Oturum değişti.');
+  };
+  checkSession();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.auth !== false && accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -281,6 +286,7 @@ async function send(path: string, options: Options, retry: boolean): Promise<Res
     throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
   }
   if (response.status === 401 && options.auth !== false && retry) {
+    checkSession();
     if (simulatingOrg) {
       try {
         await renewSimulationOnce(simulatingOrg.id);
@@ -291,6 +297,7 @@ async function send(path: string, options: Options, retry: boolean): Promise<Res
       }
     }
     const renewed = await refreshOnce();
+    checkSession();
     if (renewed === 'ok') return send(path, options, false);
     if (renewed === 'unreachable') throw unreachable();
     await clearSession();

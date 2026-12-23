@@ -15,7 +15,7 @@ import {
   inMinutes,
   notifyRemindersChanged,
   reminderPhone,
-  showDesktopNotification,
+  showDesktopNotification, setPreview,
   telHref,
 } from '../../lib/reminders'
 import { ghostButton } from './FormKit'
@@ -39,6 +39,7 @@ export function GlobalReminderAlerts({ dueReminders }: { dueReminders: Reminder[
   const router = useRouter()
   const queryClient = useQueryClient()
   const [alerts, setAlerts] = useState<Reminder[]>([])
+  useEffect(() => () => setPreview(false), [])
   const seen = useRef<Set<string>>(new Set())
   const pathnameRef = useRef(pathname)
   useEffect(() => { pathnameRef.current = pathname }, [pathname])

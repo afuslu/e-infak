@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from typing import Annotated, Optional
 from uuid import UUID
 
+from fastapi.responses import Response
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import Date, Integer, String, and_, case, cast, distinct, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -688,19 +689,19 @@ async def _compute_derbis(db: AsyncSession, org_id: UUID, year: int) -> dict:
     from app.models.expense import Expense
     from app.models.receipt_book import ReceiptBook
 
-    start = datetime(year, 1, 1, tzinfo=timezone.utc)
-    end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    start = datetime(year, 1, 1, tzinfo=ZoneInfo(TZ))
+    end = datetime(year + 1, 1, 1, tzinfo=ZoneInfo(TZ))
 
     income_rows = (
         await db.execute(
-            select(Donation.payment_method, func.count(Donation.id), func.coalesce(func.sum(Donation.amount_cents), 0))
+            select(Donation.payment_method, func.count(Donation.id), func.coalesce(func.sum(Donation.amount_cents), 0), Donation.currency)
             .where(
                 Donation.organization_id == org_id,
                 Donation.status == DonationStatus.CONFIRMED,
                 Donation.paid_at >= start,
                 Donation.paid_at < end,
             )
-            .group_by(Donation.payment_method)
+            .group_by(Donation.payment_method, Donation.currency)
         )
     ).all()
 
@@ -716,34 +717,56 @@ async def _compute_derbis(db: AsyncSession, org_id: UUID, year: int) -> dict:
             "method": str(r[0].value if hasattr(r[0], "value") else r[0]),
             "label": method_labels.get(str(r[0].value if hasattr(r[0], "value") else r[0]), str(r[0])),
             "count": int(r[1]),
-            "total_cents": int(r[2] or 0),
+            "currency": r[3], "total_cents": int(r[2] or 0),
         }
         for r in income_rows
     ]
-    total_income_cents = sum(x["total_cents"] for x in incomes)
+    total_income_cents = sum(x["total_cents"] for x in incomes if x["currency"] == "TRY")
 
     expense_rows = (
         await db.execute(
-            select(Expense.category, func.count(Expense.id), func.coalesce(func.sum(Expense.amount_cents), 0))
+            select(Expense.category, func.count(Expense.id), func.coalesce(func.sum(Expense.amount_cents), 0), Expense.currency)
             .where(
                 Expense.organization_id == org_id,
-                Expense.expense_date >= start.date(),
-                Expense.expense_date < end.date(),
+                Expense.expense_date >= start,
+                Expense.expense_date < end,
             )
-            .group_by(Expense.category)
+            .group_by(Expense.category, Expense.currency)
         )
     ).all()
     expenses = [
-        {"category": str(r[0] or "Genel Gider"), "count": int(r[1]), "total_cents": int(r[2] or 0)}
+        {"category": str(r[0] or "Genel Gider"), "count": int(r[1]), "currency": r[3], "total_cents": int(r[2] or 0)}
         for r in expense_rows
     ]
-    total_expense_cents = sum(x["total_cents"] for x in expenses)
+    total_expense_cents = sum(x["total_cents"] for x in expenses if x["currency"] == "TRY")
 
     books = (
         await db.execute(select(ReceiptBook).where(ReceiptBook.organization_id == org_id))
     ).scalars().all()
-    voided_sheets = sum(len(b.voided or []) for b in books)
-    used_sheets = sum(max(0, (b.next_no - b.start_no)) for b in books)
+    used = (await db.execute(select(Donation.receipt_book_id, Donation.official_receipt_no).where(
+        Donation.organization_id == org_id, Donation.receipt_book_id.isnot(None),
+        Donation.official_receipt_no.isnot(None), Donation.paid_at >= start, Donation.paid_at < end,
+        Donation.status == DonationStatus.CONFIRMED,
+    ).distinct())).all()
+    cancelled = (await db.execute(select(Donation.receipt_book_id, Donation.official_receipt_no).where(
+        Donation.organization_id == org_id, Donation.receipt_book_id.isnot(None),
+        Donation.official_receipt_no.isnot(None), func.coalesce(Donation.paid_at, Donation.created_at) >= start,
+        func.coalesce(Donation.paid_at, Donation.created_at) < end,
+        Donation.status.in_([DonationStatus.CANCELLED, DonationStatus.REFUNDED]),
+    ).distinct())).all()
+    active_books = {book_id for book_id, _ in [*used, *cancelled]}
+    voided_sheets = 0
+    for book in books:
+        for sheet in book.voided or []:
+            if sheet.get("at") and start <= datetime.fromisoformat(sheet["at"]) < end:
+                voided_sheets += 1
+                active_books.add(book.id)
+    used_sheets = len(used)
+    totals = {}
+    for kind, items in [("income", incomes), ("expense", expenses)]:
+        for item in items:
+            group = totals.setdefault(item["currency"], {"income": 0, "expense": 0})
+            group[kind] += item["total_cents"]
 
     return {
         "year": year,
@@ -752,9 +775,11 @@ async def _compute_derbis(db: AsyncSession, org_id: UUID, year: int) -> dict:
         "expenses": expenses,
         "total_expense_cents": total_expense_cents,
         "net_cents": total_income_cents - total_expense_cents,
-        "receipt_books_count": len(books),
+        "totals_by_currency": totals,
+        "receipt_books_count": len(active_books),
         "used_sheets": used_sheets,
         "voided_sheets": voided_sheets,
+        "cancelled_sheets": len(cancelled),
     }
 
 
@@ -945,7 +970,7 @@ async def stk_dashboard(request: Request, year: Optional[int] = None, month: Opt
 @router.get("/derbis-summary")
 async def derbis_summary(
     request: Request,
-    year: int = 2026,
+    year: int = Query(default_factory=lambda: datetime.now(ZoneInfo(TZ)).year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ):
     org_id = UUID(request.state.organization_id)
@@ -955,10 +980,9 @@ async def derbis_summary(
 @router.get("/derbis-summary.pdf")
 async def derbis_summary_pdf(
     request: Request,
-    year: int = 2026,
+    year: int = Query(default_factory=lambda: datetime.now(ZoneInfo(TZ)).year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ):
-    from fastapi.responses import Response
     from app.models.organization import Organization
     from app.utils.report_pdf import build_report_pdf
 
@@ -967,10 +991,10 @@ async def derbis_summary_pdf(
     data = await _compute_derbis(db, org_id, year)
 
     rows = [
-        ["GELİR", x["label"], str(x["count"]), f"{x['total_cents'] / 100:,.2f} TL"]
+        ["GELİR", x["label"], str(x["count"]), f"{x['total_cents'] / 100:,.2f} {x['currency']}"]
         for x in data["incomes"]
     ] + [
-        ["GİDER", x["category"], str(x["count"]), f"{x['total_cents'] / 100:,.2f} TL"]
+        ["GİDER", x["category"], str(x["count"]), f"{x['total_cents'] / 100:,.2f} {x['currency']}"]
         for x in data["expenses"]
     ]
     if not rows:
@@ -978,15 +1002,15 @@ async def derbis_summary_pdf(
 
     pdf_bytes = build_report_pdf(
         title=f"{year} Yılı DERBİS & Yardım Toplama İcmal Raporu",
-        subtitle=f"Kurum: {org.legal_name if org else ''} · Makbuz Koçanı: {data['receipt_books_count']} adet ({data['used_sheets']} kesilen, {data['voided_sheets']} iptal/zayi)",
+        subtitle=f"Kurum: {org.legal_name if org else ''} · Makbuz Koçanı: {data['receipt_books_count']} adet ({data['used_sheets']} kesilen, {data['cancelled_sheets']} iptal/iade, {data['voided_sheets']} zayi)",
         headers=["Tür", "Kalem / Hesap", "Adet", "Tutar"],
         rows=rows,
         org_name=org.name if org else "E-İnfak",
         organization=org,
         summary={
-            "Toplam Gelir": f"{data['total_income_cents'] / 100:,.2f} TL",
-            "Toplam Gider": f"{data['total_expense_cents'] / 100:,.2f} TL",
-            "Dönem Net Bakiye": f"{data['net_cents'] / 100:,.2f} TL",
+            "Toplam Gelir (TRY)": f"{data['total_income_cents'] / 100:,.2f} TL",
+            "Toplam Gider (TRY)": f"{data['total_expense_cents'] / 100:,.2f} TL",
+            "Dönem Net Bakiye (TRY)": f"{data['net_cents'] / 100:,.2f} TL",
         },
     )
     return Response(
@@ -1000,7 +1024,7 @@ async def derbis_summary_pdf(
 async def derbis_csv_export(
     request: Request,
     kind: str = Query("receipts", pattern="^(members|receipts|aid)$"),
-    year: int = Query(default_factory=lambda: datetime.now(timezone.utc).year, ge=2000, le=2100),
+    year: int = Query(default_factory=lambda: datetime.now(ZoneInfo(TZ)).year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ):
     """DERBİS / Excel uyumlu UTF-8 BOM CSV dışa aktarımı (üyeler, makbuzlar, yardımlar)."""
@@ -1018,37 +1042,36 @@ async def derbis_csv_export(
         from app.models.membership import Member
         writer.writerow(["Üye No", "Ad", "Soyad", "TCKN", "Telefon", "E-posta", "Üyelik Tarihi", "Durum"])
         rows = (await db.execute(
-            select(Member).where(Member.organization_id == org_id).order_by(Member.created_at.desc())
-        )).scalars().all()
-        for m in rows:
-            writer.writerow([
-                getattr(m, "member_number", "") or "",
-                getattr(m, "first_name", "") or "",
-                getattr(m, "last_name", "") or "",
-                getattr(m, "national_id", "") or "",
-                getattr(m, "phone", "") or "",
-                getattr(m, "email", "") or "",
-                m.joined_at.strftime("%d.%m.%Y") if getattr(m, "joined_at", None) else "",
-                getattr(m, "status", "") or "",
-            ])
+            select(Member, Donor).join(Donor, Donor.id == Member.donor_id).where(
+                Member.organization_id == org_id, Donor.organization_id == org_id
+            ).order_by(Member.created_at.desc())
+        )).all()
+        for m, donor in rows:
+            writer.writerow([m.member_no, donor.first_name, donor.last_name, donor.tc_no, donor.phone,
+                             donor.email, m.joined_on.strftime("%d.%m.%Y") if m.joined_on else "", m.status])
     elif kind == "aid":
+        from app.models.field_ops import AidPackage, Region
         writer.writerow(["Tarih", "İhtiyaç Sahibi", "Telefon", "Bölge", "Tutar (TL)", "Not"])
         rows = (await db.execute(
-            select(AidDistribution, AidRecipient)
+            select(AidDistribution, AidRecipient, AidPackage, Region.name)
             .join(AidRecipient, AidRecipient.id == AidDistribution.recipient_id)
+            .join(AidPackage, AidPackage.id == AidDistribution.package_id)
+            .outerjoin(Region, and_(Region.organization_id == org_id,
+                       Region.id == func.coalesce(AidDistribution.region_id, AidRecipient.region_id)))
             .where(
-                AidDistribution.organization_id == org_id,
-                extract("year", func.timezone(TZ, AidDistribution.distributed_at)) == year,
+                AidDistribution.organization_id == org_id, AidDistribution.status == "delivered",
+                AidRecipient.organization_id == org_id, AidPackage.organization_id == org_id,
+                extract("year", func.timezone(TZ, AidDistribution.delivered_at)) == year,
             )
-            .order_by(AidDistribution.distributed_at.desc())
+            .order_by(AidDistribution.delivered_at.desc())
         )).all()
-        for dist, rec in rows:
+        for dist, rec, package, region in rows:
             writer.writerow([
-                dist.distributed_at.strftime("%d.%m.%Y") if dist.distributed_at else "",
+                dist.delivered_at.astimezone(ZoneInfo(TZ)).strftime("%d.%m.%Y"),
                 rec.full_name or "",
                 rec.phone or "",
-                getattr(rec, "address", "") or "",
-                f"{(getattr(dist, 'amount_cents', 0) or 0) / 100:.2f}",
+                region or "",
+                f"{package.unit_cost_cents * dist.quantity / 100:.2f}",
                 getattr(dist, "notes", "") or "",
             ])
     else:
@@ -1068,7 +1091,7 @@ async def derbis_csv_export(
             dt = d.paid_at or d.created_at
             writer.writerow([
                 d.receipt_number or "",
-                dt.strftime("%d.%m.%Y") if dt else "",
+                dt.astimezone(ZoneInfo(TZ)).strftime("%d.%m.%Y") if dt else "",
                 donor.full_name if donor else "Anonim",
                 donor.phone if donor else "",
                 camp.title if camp else "Genel Bağış",

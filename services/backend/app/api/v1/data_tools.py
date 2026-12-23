@@ -272,9 +272,7 @@ class DonorResolver:
         return [f"{k}:{data[k]}" for k in ("tc_no", "phone", "email") if data.get(k)]
 
     async def find(self, data: dict) -> Optional[Donor]:
-        for key in self._keys(data):
-            if key in self.cache:
-                return self.cache[key]
+        candidates = {d for key in self._keys(data) for d in self.cache.get(key, set())}
         checks = []
         if data.get("tc_no"):
             checks.append(Donor.tc_no == data["tc_no"])
@@ -284,12 +282,29 @@ class DonorResolver:
             checks.append(func.lower(Donor.email) == data["email"])
         if not checks:
             return None
-        return (await self.db.execute(select(Donor).where(Donor.organization_id == self.org_id, or_(*checks))
-                                      .order_by(Donor.created_at))).scalars().first()
+        candidates.update((await self.db.scalars(select(Donor).where(
+            Donor.organization_id == self.org_id, or_(*checks)))).all())
+
+        def compatible(card):
+            if _fold(card.first_name) != _fold(data.get("first_name")):
+                return False
+            last = _fold(data.get("last_name"))
+            saved = _fold(card.last_name)
+            if saved and last and saved != last:
+                if not (len(last) == 2 and last.endswith(".") and saved.startswith(last[0])):
+                    return False
+            for field in ("tc_no", "email", "phone", "company_name"):
+                known = getattr(card, field)
+                if known and data.get(field) and str(known).casefold() != str(data[field]).casefold():
+                    return False
+            return True
+
+        matches = [d for d in candidates if compatible(d)]
+        return matches[0] if len(matches) == 1 else None
 
     def remember(self, donor: Donor, data: dict) -> None:
         for key in self._keys(data):
-            self.cache[key] = donor
+            self.cache.setdefault(key, set()).add(donor)
 
     async def upsert(self, data: dict, write: bool) -> tuple[Optional[Donor], bool]:
         """(bağışçı, yeni mi). write=False iken yeni kayıt açılmaz."""
@@ -433,6 +448,9 @@ async def import_receipts(
     if default_campaign_id and not default_campaign:
         raise HTTPException(status_code=404, detail="Varsayılan kampanya bulunamadı")
 
+    if not dry_run:
+        from app.services.receipt_seq import lock_receipts
+        await lock_receipts(db, org_id)
     file_key = hashlib.sha256(content).hexdigest()[:20]
     existing_keys = set((await db.execute(select(Donation.idempotency_key).where(
         Donation.organization_id == org_id, Donation.idempotency_key.like(f"import:{file_key}:%")))).scalars().all())
@@ -827,7 +845,8 @@ async def merge_donors(request: Request, payload: MergeIn, db: AsyncSession = De
     await db.execute(delete(Donor).where(Donor.id.in_(source_ids), Donor.organization_id == org_id))
 
     stats = (await db.execute(select(
-        func.count(Donation.id), func.coalesce(func.sum(Donation.amount_cents), 0),
+        func.count(Donation.id), func.coalesce(func.sum(func.coalesce(
+            Donation.payment_details["donor_total_cents"].as_numeric(24, 0), Donation.amount_cents)), 0),
         func.min(func.coalesce(Donation.paid_at, Donation.created_at)), func.max(func.coalesce(Donation.paid_at, Donation.created_at)),
     ).where(Donation.donor_id == target.id, Donation.status == DonationStatus.CONFIRMED))).one()
     target.total_donations, target.total_donated_cents = int(stats[0]), int(stats[1])

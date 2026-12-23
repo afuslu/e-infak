@@ -8,7 +8,7 @@ import { adminGet, adminSend, apiErrorMessage } from '../../../../lib/admin-acce
 import { Label, inputClass, primaryButton, ghostButton } from '../../../../components/admin/FormKit'
 import { Modal, PageHeader, confirmDialog, toast } from '../../../../components/admin/ui'
 import {
-  DUE_REMINDERS_QUERY_KEY, REMINDERS_CHANGED_EVENT, REPEAT_LABEL, type DesktopNotifyState, type ImportResult, type Reminder, type RepeatKind, desktopNotificationState, formatPhone, formatWhen, inMinutes, nextHour, reminderPhone, telHref, toLocalInput, tomorrowAt,
+  previewEnabled, setPreview, DUE_REMINDERS_QUERY_KEY, REMINDERS_CHANGED_EVENT, REPEAT_LABEL, type DesktopNotifyState, type ImportResult, type Reminder, type RepeatKind, desktopNotificationState, formatPhone, formatWhen, inMinutes, nextHour, reminderPhone, telHref, toLocalInput, tomorrowAt,
 } from '../../../../lib/reminders'
 
 type Group = { key: string; title: string; tone: string; items: Reminder[] }
@@ -243,6 +243,12 @@ export default function HatirlaticiPage() {
               >
                 <BellRing className="h-3.5 w-3.5" aria-hidden="true" />Masaüstü bildirimi açık
               </span>
+            )}
+            {notifyState === 'granted' && (
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" defaultChecked={previewEnabled()} onChange={(e) => setPreview(e.target.checked)} />
+                Bu sekme yenilenene kadar bildirimde ad, içerik ve telefon göster
+              </label>
             )}
             {notifyState === 'denied' && (
               <span

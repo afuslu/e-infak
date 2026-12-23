@@ -1,6 +1,7 @@
 'use client'
 
 /** STK PRO "Makbuzlar": one row per receipt (lines summed), per-column filters and the hidden "Toplam Tutar". */
+import { parseCents } from '../../../../lib/receipt-input'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -14,7 +15,7 @@ import { formatPhone, type Staff, staffName } from '../../../../components/admin
 interface ReceiptRow {
   key: string; receipt_seq: number | null; official_receipt_no: string | null; receipt_number: string; donation_id: string
   donor_id: string; donor_name: string; phone_code: string; donor_phone: string | null; referral: string | null
-  paid_at: string; total_cents: number; currency: string; lines: number; status: string; created_type: string
+  paid_at: string; totals?: Record<string, number>; fx_pending?: boolean; total_cents: number; currency: string; lines: number; status: string; created_type: string
   payment_method_label: string; staff_name: string | null; campaign_title: string | null
 }
 
@@ -60,7 +61,7 @@ export default function ReceiptsPage() {
 
   const params = useMemo(() => {
     const p: Record<string, unknown> = { sort, page, page_size: pageSize }
-    const toCents = (v: string) => (v ? Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) || undefined : undefined)
+    const toCents = (v: string) => parseCents(v) ?? undefined
     for (const [k, v] of Object.entries(filters)) if (v && k !== 'min_total' && k !== 'max_total') p[k] = v
     p.min_total_cents = toCents(filters.min_total)
     p.max_total_cents = toCents(filters.max_total)
@@ -146,7 +147,7 @@ export default function ReceiptsPage() {
     },
     {
       key: 'total', header: 'Genel Toplam', sort: 'total', align: 'right', filter: { type: 'numberrange', min: 'min_total', max: 'max_total' },
-      render: (r) => <span className="whitespace-nowrap font-semibold tabular-nums text-emerald-600">{formatMoney(r.total_cents, r.currency)}{r.lines > 1 ? <span className="ms-1 text-[11px] text-gray-400">({r.lines} kalem)</span> : null}</span>,
+      render: (r) => <span className="whitespace-nowrap font-semibold tabular-nums text-emerald-600">{r.totals ? Object.entries(r.totals).map(([cur, n]) => formatMoney(n, cur)).join(' + ') : formatMoney(r.total_cents, r.currency)}{r.fx_pending && <span className="ms-2 text-xs text-amber-700">Kur bekliyor</span>}{r.lines > 1 ? <span className="ms-1 text-[11px] text-gray-400">({r.lines} kalem)</span> : null}</span>,
     },
     {
       key: 'method', header: 'Ödeme Şekli',

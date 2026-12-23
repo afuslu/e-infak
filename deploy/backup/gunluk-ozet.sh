@@ -32,6 +32,13 @@ son_yedek() {
   fi
 }
 
+# Geciken gönderimler ve banka sonucu bilinmeyen iadeler
+if sayilar="$(docker exec "$BACKEND" python -m app.operations 2>/dev/null)"; then
+  ekle "E-İnfak işlem kontrolü $sayilar"
+else
+  sorun "E-İnfak işlem kontrolü çalışmadı veya inceleme gerekli. $sayilar"
+fi
+
 son_yedek "E-Medrese" e-medrese-yedek/gunluk 'e-medrese_gece_*.tar.gz.gpg'
 son_yedek "E-İnfak platform" e-infak-yedek 'e-infak_sistem_*.tar.gz.gpg'
 if KURUMLAR="$(docker exec "$BACKEND" python -m app.cli list-orgs </dev/null 2>/dev/null | sed -n 's/^KURUM //p')" && [[ -n "$KURUMLAR" ]]; then

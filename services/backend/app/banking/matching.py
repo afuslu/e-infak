@@ -282,11 +282,8 @@ async def unmatch(db: AsyncSession, transaction: BankTransaction, *, user_id: UU
 
     Raises ValueError when there is nothing to undo, DonationEffectsLocked when a receipt cannot be cancelled.
     """
-    from sqlalchemy import update
-
-    from app.models.sms_message import SMS_OPEN_STATUSES, SmsMessage
     from app.services.donation_hooks import on_donation_cancelled
-    from app.services.fx import remove_from_campaign, remove_from_donor
+    from app.services.fx import reverse_totals
 
     if transaction.status != ReconciliationStatus.MATCHED or not transaction.donation_id:
         raise ValueError("Bu hareketin kaldırılacak bir bağış eşleşmesi yok")
@@ -298,15 +295,10 @@ async def unmatch(db: AsyncSession, transaction: BankTransaction, *, user_id: UU
                                     "cancelled_by": str(user_id)}
         # The transfer can be matched again; its key must be free for the new receipt.
         donation.idempotency_key = f"{donation.idempotency_key}:iptal:{donation.id.hex[:8]}"[:100]
-        if donation.campaign:
-            remove_from_campaign(donation, donation.campaign)
-        if donation.donor:
-            remove_from_donor(donation.donor, donation)
-    if donations:  # an SMS about a cancelled receipt must not go out
-        await db.execute(update(SmsMessage).where(
-            SmsMessage.organization_id == transaction.organization_id, SmsMessage.related_type == "donation",
-            SmsMessage.related_id.in_([d.id for d in donations]), SmsMessage.status.in_(SMS_OPEN_STATUSES),
-        ).values(status="cancelled"))
+        await reverse_totals(db, donation, donation.campaign, donation.donor)
+    if donations:
+        from app.services.receipt_lines import suppress_receipt
+        await suppress_receipt(db, transaction.organization_id, [d.id for d in donations])
     transaction.status = ReconciliationStatus.UNMATCHED
     transaction.donation_id = transaction.matched_by_id = transaction.matched_at = None
     return donations

@@ -6,7 +6,7 @@ import {
 } from '@/lib/api';
 import type { AdminAccess } from '@/lib/access';
 import { forgetPushDevice, unregisterPush } from '@/lib/notifications';
-import { clearOfflineData, hasPendingOfflineQueue, readOfflineJson, setOfflineOwner, writeOfflineJson } from '@/lib/offlineQueue';
+import { hasPendingOfflineQueue, readOfflineJson, setOfflineOwner, writeOfflineJson } from '@/lib/offlineQueue';
 import { clearSelected } from '@/lib/selected';
 import { updateHomeWidgets } from '@/widgets';
 
@@ -272,11 +272,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   const signOut = useCallback(async () => {
-    if (await hasPendingOfflineQueue()) {
+    // An unreadable queue must not prevent a user from signing out.
+    if (await hasPendingOfflineQueue().catch(() => true)) {
       const { confirm } = await import('@/components/toast');
       const ok = await confirm(
         'Bekleyen saha kayıtları var',
-        'Çevrimdışı kuyrukta sunucuya gönderilmemiş kayıtlar bulunuyor. Çıkış yaparsanız bu kayıtlar silinir. Devam edilsin mi?',
+        'Çevrimdışı kuyrukta sunucuya gönderilmemiş kayıtlar bulunuyor. Kayıtlar bu cihazda saklanır ve yalnız aynı hesapta gönderilir. Devam edilsin mi?',
         'Çıkış Yap',
         true,
       );
@@ -284,8 +285,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     // /auth/logout web paneli dahil tüm oturumları kapattığı için çağrılmaz;
     // yalnızca bu cihazın bildirim kaydı ve yerel oturum silinir.
+    setOfflineOwner(null);
     await unregisterPush().catch(() => {});
-    await clearOfflineData().catch(() => {});
     await clearSession();
     drop();
   }, [drop]);

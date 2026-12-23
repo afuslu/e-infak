@@ -12,29 +12,19 @@ e-İnfak, dernek ve vakıflar için geliştirilmiş çoklu kiracılı (SaaS) ba�
 
 ## Hızlı Başlangıç (Geliştirme)
 
-1. Ortam değişkenlerini kopyalayın:
-   ```bash
-   cp .env.example .env
-   ```
-2. Veritabanı ve Redis'i başlatın:
-   ```bash
-   docker compose up -d postgres redis
-   ```
-3. Backend migration ve geliştirme sunucusunu çalıştırın:
-   ```bash
-   cd services/backend
-   alembic upgrade head
-   uvicorn app.main:app --reload --port 8020
-   ```
-4. Web uygulamasını başlatın:
-   ```bash
-   pnpm install
-   pnpm --filter @e-infak/web dev
-   ```
-5. Mobil uygulamayı başlatın:
-   ```bash
-   cd apps/mobile && npm install && npx expo start
-   ```
+Python 3.12 sanal ortamı, Node 22, Corepack ve Docker Compose kullanın. Proje kökünde aşağıdaki komutları çalıştırın.
+
+~~~bash
+cp -n services/backend/.env.example services/backend/.env
+make install
+make dev
+~~~
+
+Yerel web 3000, API 8020 portundadır. Makefile PostgreSQL ve Redis hazır olduğunda geçişleri çalıştırır. Tam Docker kurulumu için ayrıca yerel süreç başlatmadan `docker compose up --build` kullanın. Bu kurulumda web 3000, API 8000 portundadır. Web sunucusu konteyner ağından `http://backend:8000` adresini kullanır.
+
+Mobil geliştirme için `cd apps/mobile && npm ci && npx expo start` çalıştırın.
+
+Test için ayrı bir yerel PostgreSQL rolüne `CREATEDB` izni ve adı `_test` ile biten bir bağlantı veritabanı gerekir. `TEST_DATABASE_URL` örneği `postgresql+asyncpg://einfak_test@localhost:5432/einfak_test`. Pytest her çalışmada yeni bir veritabanı oluşturur. Bağlantı veritabanındaki şemayı değiştirmez.
 
 ## Kalite Kontrolleri & Testler
 

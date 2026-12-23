@@ -1,7 +1,7 @@
 """In-app notifications for organisation staff (mobile inbox) and their per-person settings."""
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Identity, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 
@@ -17,11 +17,12 @@ class StaffNotification(Base):
     organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     # donation | online | transfer | transfer_waiting | payment_failed | refund | digest | task | test
+    sequence_no = Column(BigInteger, Identity(), nullable=False)
     kind = Column(String(32), nullable=False, index=True)
     channel = Column(String(32))  # online | transfer | cash | pos | money_box | dues | sms ...
     title = Column(String(200), nullable=False)
     body = Column(Text, nullable=False)
-    amount_cents = Column(Integer)
+    amount_cents = Column(BigInteger)
     currency = Column(String(3))
     data = Column(JSONB, nullable=False, default=dict)  # ids the app opens (donation_id, donor_id …)
     pushed = Column(Integer, nullable=False, default=0)  # devices the push went to

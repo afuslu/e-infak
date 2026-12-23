@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  outputFileTracingRoot: require('node:path').resolve(__dirname, '../..'),
   transpilePackages: ['@e-infak/ui', '@e-infak/theme', '@e-infak/api-client'],
   async rewrites() {
     // Browser requests must pass through the same-origin gateway.  The gateway

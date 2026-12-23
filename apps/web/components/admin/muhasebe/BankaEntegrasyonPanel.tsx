@@ -556,7 +556,7 @@ export const BankaEntegrasyonPanel: React.FC<BankaEntegrasyonPanelProps> = ({ on
                       <div>
                         <p className="text-xs font-bold text-slate-800">{b.label}</p>
                         <p className="text-[11px] text-slate-500">
-                          {!b.ready ? 'Ekstre yükleme ile' : b.configured ? 'API Tanımlı' : 'Tanımlanmadı'}
+                          {!b.ready ? 'Yalnız Excel / CSV' : b.configured ? 'Ekstre API bilgileri kayıtlı' : 'Ekstre API destekleniyor'}
                         </p>
                       </div>
                     </div>

@@ -5,6 +5,7 @@ Para hareketi yaratan her işlem (gider ödemesi, çek tahsili, maaş, avans, vi
 hareket defterine (ledger_entries) yazılır; işlem geri alınınca kaynağına bağlı hareket de silinir.
 Onaylı bağışlar donation_hooks üzerinden, ödeme yöntemine göre varsayılan hesaba otomatik işlenir.
 """
+from typing import Any
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, List, Literal, Optional
 from uuid import UUID, uuid4

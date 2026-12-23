@@ -157,6 +157,8 @@ main() {
   # ── API Yanıt İçeriği Kontrolü ──
   # FastAPI /health endpoint "healthy" dönmeli
   require_body_contains "$API_HEALTH_URL" "healthy" "API sağlık yanıtı"
+  local ready_url="${API_READY_URL:-${API_HEALTH_URL%/health}/ready}"
+  require_status_in "$ready_url" "$(http_code "$ready_url" 2>/dev/null || echo 000)" 200
 
   # ── Next.js SSR HTML Kontrolü ──
   # Ana sayfanın geçerli bir Next.js SSR sayfası olduğunu doğrula

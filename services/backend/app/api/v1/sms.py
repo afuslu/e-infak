@@ -5,6 +5,7 @@ Paths contain "/sms", so api.deps requires the SMS module and (for writes) "Bağ
 import csv
 import io
 import json
+from app.core.config import settings
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, Optional
 from uuid import UUID

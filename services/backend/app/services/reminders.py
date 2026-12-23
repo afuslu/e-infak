@@ -34,6 +34,14 @@ def find_phone(text: str) -> Optional[str]:
     return "".join(match.groups()) if match else None
 
 
+def redact_phones(text: str, formatter) -> str:
+    def replace(match):
+        original = match.group(0)
+        return formatter(original) or original
+    return re.sub(r"(?<!\d)(?:\+|00)[1-9](?:[ ().-]*\d){7,14}(?!\d)", replace,
+                  _PHONE.sub(replace, text))
+
+
 def text_without_phone(text: str) -> str:
     return re.sub(r"\s{2,}", " ", _PHONE.sub(" ", text or "", count=1)).strip()
 
@@ -107,7 +115,7 @@ def complete(reminder: DonorReminder, user_id: UUID, now: datetime) -> Optional[
 def push_text(reminder: DonorReminder, donor: Optional[Donor]) -> tuple[str, str]:
     local = reminder.remind_at.astimezone(TZ)
     title = f"Hatırlatma · {local:%H:%M}"
-    body = reminder.content.strip()
+    body = redact_phones(reminder.content.strip(), lambda _: "***")
     if donor is not None and donor.full_name and donor.full_name.lower() not in body.lower():
         body = f"{donor.full_name} · {body}"
     return title, body[:180]

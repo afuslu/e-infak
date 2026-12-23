@@ -63,7 +63,7 @@ def _logo(organization: Any) -> Optional[Image.Image]:
         path = receipt_pdf.resolve_logo_path(organization)
         if not path:
             return None
-        image = Image.open(path)
+        image = Image.open(path, formats=("JPEG", "PNG", "WEBP", "GIF", "ICO"))
         image.load()
         return image.convert("RGBA")
     except Exception:  # noqa: BLE001 - bozuk/eksik logo kartı durdurmaz

@@ -146,7 +146,7 @@ async def list_notifications(
     unread = (await db.execute(select(func.count()).select_from(StaffNotification)
                                .where(*base, StaffNotification.read_at.is_(None)))).scalar() or 0
     rows = (await db.execute(select(StaffNotification).where(*filters)
-                             .order_by(StaffNotification.created_at.desc())
+                             .order_by(StaffNotification.created_at.desc(), StaffNotification.sequence_no.desc())
                              .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     return {"items": [_note_out(n) for n in rows], "total": total, "unread": unread, "page": page, "page_size": page_size}
 

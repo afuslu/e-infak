@@ -1,6 +1,6 @@
 # E-İnfak V3 — ayrı geliştirme alanı
 
-Bu sürüm üç ayrı tasarıma sahip geliştirme önizlemesidir. Ana sayfalar, kampanya arama ve içerik sayfaları sunucuda oluşturulur; deneme sepeti JavaScript ve tarayıcı depolaması kullanır. Gerçek ödeme, kullanıcı hesabı, veritabanı ve yönetim paneli henüz yoktur. Eski projeden ödeme veya kimlik kodu taşınmamıştır. Bu sürüm canlı bağış kabul etmek için kullanılmaz.
+Bu sürüm üç ayrı tasarıma sahip geliştirme önizlemesidir. Ana sayfalar, kampanya arama ve içerik sayfaları sunucuda oluşturulur; deneme sepeti JavaScript ve tarayıcı depolaması kullanır. Oturum, yönetim HTTP katmanı ve PostgreSQL veri erişimi için geliştirme bileşenleri bulunuyor. Önizleme gerçek ödeme kabul etmez.
 
 ## Tamamlanan önizleme akışları
 
@@ -15,10 +15,11 @@ Bu sürüm üç ayrı tasarıma sahip geliştirme önizlemesidir. Ana sayfalar, 
 
 ## Çalıştırma
 
-Node 22 veya üzeri hedeflenir; ilk kesit Node 20 ile de kontrol edilmiştir. Harici paket kurulumu gerekmez.
+Node 22 veya üzeri kullanın. PostgreSQL istemcisi paket kilidinde tanımlıdır.
 
 ```sh
 cd v3
+npm ci
 npm test
 npm run dev
 ```

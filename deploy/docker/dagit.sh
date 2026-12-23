@@ -2,7 +2,7 @@
 # E-İnfak — belirli bir commit'i sunucuya dağıtır (Docker).
 #   /opt/e_infak/dagit.sh <40-karakter-commit-sha>
 # Adımlar: kodu çıkar → imajları derle → veritabanı yedeği → migration →
-# yeni kapları başlat → sağlık kontrolü. Kontrol başarısızsa önceki sürüme döner.
+# yeni kapları başlat → sağlık kontrolü. Şema değişmediyse önceki sürüme dönebilir.
 # E-Medrese'ye dokunmaz: ayrı compose projesi (einfak), ayrı ağ ve veritabanı.
 set -Eeuo pipefail
 
@@ -61,10 +61,19 @@ find "$DIZIN/backups" -maxdepth 1 -type f -name '*.dump' -exec chmod 600 {} +
 (umask 077; : > "$YEDEK")
 compose "$TAG" exec -T db pg_dump -U einfak -Fc einfak > "$YEDEK" || { rm -f "$YEDEK"; ol "Yedek alınamadı; migration yapılmadı"; }
 
+schema_version() {
+  compose "$TAG" exec -T db psql -X -U einfak -d einfak -Atq -v ON_ERROR_STOP=1 \
+    -c "SELECT coalesce(string_agg(version_num, ',' ORDER BY version_num), '') FROM alembic_version"
+}
+ESKI_SEMA="$(schema_version 2>/dev/null || true)"
 log "Migration"
 compose "$TAG" run --rm --no-deps backend alembic upgrade head
 
+YENI_SEMA="$(schema_version)"
 geri_don() {
+  if [[ -z "$ESKI_SEMA" || "$ESKI_SEMA" != "$YENI_SEMA" ]]; then
+    ol "Şema değişti ($ESKI_SEMA → $YENI_SEMA). Otomatik geri dönüş durduruldu. Uyumlu sürüm ve yedek doğrulanmalı. $YEDEK"
+  fi
   if [[ "$ONCEKI" != "yok" ]]; then
     log "Sorun var — önceki sürüme ($ONCEKI) dönülüyor"
     compose "$ONCEKI" up -d --remove-orphans backend worker beat web || true
@@ -78,7 +87,7 @@ compose "$TAG" up -d --wait --remove-orphans backend worker beat web || geri_don
 log "Sağlık kontrolü"
 saglikli=0
 for _ in $(seq 1 30); do
-  if curl -fsS http://127.0.0.1:8092/health >/dev/null 2>&1 \
+  if curl -fsS http://127.0.0.1:8092/ready >/dev/null 2>&1 \
      && curl -fsS -o /dev/null -H "Host: e-infak.org" http://127.0.0.1:3092/ 2>/dev/null; then
     saglikli=1; break
   fi

@@ -1,4 +1,4 @@
-from sqlalchemy import UniqueConstraint, Column, String, Boolean, DateTime, Text, Integer, Enum, ForeignKey, Index, Date
+from sqlalchemy import BigInteger, UniqueConstraint, Column, String, Boolean, DateTime, Text, Integer, Enum, ForeignKey, Index, Date
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -59,7 +59,7 @@ class Donor(Base):
 
     # Stats
     total_donations = Column(Integer, default=0)
-    total_donated_cents = Column(Integer, default=0)
+    total_donated_cents = Column(BigInteger, default=0)
     first_donation_at = Column(DateTime(timezone=True))
     last_donation_at = Column(DateTime(timezone=True))
     
@@ -168,7 +168,8 @@ class Donation(Base):
     is_anonymous = Column(Boolean, default=False)
     
     # Idempotency
-    idempotency_key = Column(String(100), unique=True, index=True)
+    idempotency_key = Column(String(160))
+    __table_args__ = (UniqueConstraint("organization_id", "idempotency_key", name="uq_donation_org_key"),)
     payment_order_item_id = Column(
         UUID(as_uuid=True),
         ForeignKey("payment_order_items.id"),

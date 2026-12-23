@@ -166,7 +166,7 @@ def code_matches(receipt_number: str, amount_cents: int, code: str | None) -> bo
 def _cached_pdf_logo_bytes(path_str: str, mtime_ns: int) -> bytes | None:
     try:
         from PIL import Image
-        with Image.open(path_str) as img:
+        with Image.open(path_str, formats=("JPEG", "PNG", "WEBP", "GIF", "ICO")) as img:
             # Saydamlığı beyaz zeminle birleştirip PNG olarak belleğe al (WebP/RGBA uyumlu)
             rgba = img.convert("RGBA")
             bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -513,8 +513,16 @@ def build_receipt_pdf(
     y -= table_h
 
     # --- Kalemler (birden çok bağış kalemi olan makbuz) ---
-    if lines:
-        y -= 6 * mm
+    totals = {}
+
+    def continuation():
+        pdf.showPage()
+        pdf.setFillColor(primary)
+        pdf.setFont(FONT_BOLD, 11)
+        pdf.drawString(margin, height - margin, f"Makbuz #{receipt_number} · devam")
+        return height - margin - 6 * mm
+
+    def heading(y):
         pdf.setFillColor(_tint(primary, 0.08))
         pdf.rect(margin, y - 7 * mm, table_w, 7 * mm, fill=1, stroke=0)
         pdf.setFillColor(primary)
@@ -523,20 +531,27 @@ def build_receipt_pdf(
         pdf.drawString(margin + 96 * mm, y - 4.8 * mm, "ADINA")
         pdf.drawRightString(width - margin - 3 * mm, y - 4.8 * mm, "TUTAR")
         y -= 7 * mm
-        for idx, (title_, cents, cur, behalf, line_intent) in enumerate(lines[:14]):
+        return y
+
+    if lines:
+        y = heading(y - 6 * mm)
+        for idx, (title_, cents, cur, behalf, line_intent) in enumerate(lines):
+            totals[cur] = totals.get(cur, 0) + cents
+            if y < margin + 14 * mm:
+                y = heading(continuation())
             rh = 7 * mm
             if idx % 2 == 1:
                 pdf.setFillColor(zebra)
                 pdf.rect(margin, y - rh, table_w, rh, fill=1, stroke=0)
             pdf.setFillColor(ink)
             pdf.setFont(FONT, 9.5)
-            pdf.drawString(margin + 3 * mm, y - (3.5 if line_intent else 4.8) * mm, (title_ or "-")[:50])
+            pdf.drawString(margin + 3 * mm, y - (3.5 if line_intent else 4.8) * mm, _fit_text(pdf, title_ or "-", FONT, 9.5, 90 * mm))
             pdf.setFillColor(muted)
             if line_intent:
                 pdf.setFont(FONT, 7)
                 pdf.drawString(margin + 3 * mm, y - 6.2 * mm, f"Niyet: {line_intent[:50]}")
                 pdf.setFont(FONT, 9.5)
-            pdf.drawString(margin + 96 * mm, y - 4.8 * mm, (behalf or "-")[:26])
+            pdf.drawString(margin + 96 * mm, y - 4.8 * mm, _fit_text(pdf, behalf or "-", FONT, 9.5, 38 * mm))
             pdf.setFillColor(ink)
             pdf.setFont(FONT_BOLD, 9.5)
             pdf.drawRightString(width - margin - 3 * mm, y - 4.8 * mm, _fmt_amount(cents, cur))
@@ -547,7 +562,11 @@ def build_receipt_pdf(
 
     # --- Tutar kutusu (dengeli hizalama) ---
     y -= 7 * mm
-    box_h = 18 * mm
+    if not totals:
+        totals[currency] = amount_cents
+    box_h = max(18, 7 + len(totals) * 6) * mm
+    if y < margin + box_h + 60 * mm:
+        y = continuation()
     pdf.setFillColor(_tint(primary, 0.08))
     pdf.setStrokeColor(primary)
     pdf.setLineWidth(0.9)
@@ -560,8 +579,10 @@ def build_receipt_pdf(
     pdf.drawString(margin + 6 * mm, y - 12.5 * mm, "Kurum kayıtlarına işlenmiştir")
 
     pdf.setFillColor(primary)
-    pdf.setFont(FONT_BOLD, 20)
-    pdf.drawRightString(width - margin - 6 * mm, y - 11.5 * mm, _fmt_amount(amount_cents, currency))
+    pdf.setFont(FONT_BOLD, 20 if len(totals) == 1 else 12)
+    for idx, (cur, cents) in enumerate(totals.items()):
+        offset = 11.5 if len(totals) == 1 else 7 + idx * 6
+        pdf.drawRightString(width - margin - 6 * mm, y - offset * mm, _fmt_amount(cents, cur))
 
     # --- Dijital Doğrulama & QR Kod Kartı ---
     vhash = verification_hash(receipt_number, amount_cents if verify_amount_cents is None else verify_amount_cents)

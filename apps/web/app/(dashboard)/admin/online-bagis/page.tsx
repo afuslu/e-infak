@@ -1,6 +1,7 @@
 'use client'
 
 /** STK PRO "Online Bağış": card donations from the virtual POS, refreshed every 60 seconds. */
+import { parseCents } from '../../../../lib/receipt-input'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRightLeft, Ban, CreditCard, Eye, EyeOff, FileDown, MessageCircle, RefreshCw, ShoppingBasket, UserCog, UserRound } from 'lucide-react'
@@ -68,7 +69,7 @@ export default function OnlineDonationsPage() {
   }
 
   const params = useMemo(() => {
-    const toCents = (v: string) => (v ? Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) || undefined : undefined)
+    const toCents = (v: string) => parseCents(v) ?? undefined
     return {
       payment_method: 'credit_card', issued_by: 'pos', group: true, page, page_size: pageSize,
       q: filters.q || undefined, start: filters.start || undefined, end: filters.end || undefined,

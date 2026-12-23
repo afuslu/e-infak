@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
+import '@fontsource-variable/merriweather'
 import './globals.css'
 import { Providers } from './providers'
 import { DemoBar } from '../components/DemoBar'

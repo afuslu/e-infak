@@ -605,6 +605,8 @@ async def pay_dues(request: Request, payload: DuesPaymentIn, db: AsyncSession = 
     from app.models.donation import Donation
 
     org_id = _org_id(request)
+    from app.services.receipt_seq import lock_receipts
+    await lock_receipts(db, org_id)
     key = f"dues:{payload.idempotency_key}"
     done = (await db.execute(select(Donation).where(Donation.organization_id == org_id, Donation.idempotency_key == key))).scalar_one_or_none()
     if done:
@@ -626,6 +628,8 @@ async def pay_dues(request: Request, payload: DuesPaymentIn, db: AsyncSession = 
         book, official = await take_number(db, org_id, payload.receipt_book_id, payload.official_no)
     campaign = await dues_campaign(db, org_id)
     total = sum(d.amount_cents for d in dues)
+    if total > 2_147_483_647:
+        raise HTTPException(status_code=422, detail="Aidat tutarı tek makbuz sınırını aşıyor")
     periods = ", ".join(sorted(d.period for d in dues))
     paid_at = datetime.combine(payload.paid_on, datetime.min.time().replace(hour=12), TZ) if payload.paid_on else datetime.now(timezone.utc)
     donation, effects = await record_offline_donation(

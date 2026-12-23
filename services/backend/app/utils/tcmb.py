@@ -67,18 +67,24 @@ def fetch_tcmb_rates(force_refresh: bool = False) -> dict:
                 "SILVER_NISAP_LIRA": None, "source": None, "stale": True}
 
 
+class PublishedRates(dict):
+    """A normal currency map with the bulletin date, independent of download time."""
+
+
 def fetch_tcmb_currency_rates() -> dict:
     """USD/EUR forex selling rates in TRY. Raises on any failure (no fallback values)."""
     res = requests.get(TCMB_URL, timeout=10)
     res.raise_for_status()
     root = ET.fromstring(res.content)
-    rates = {}
+    from datetime import datetime
+    rates = PublishedRates()
+    rates.published_on = datetime.strptime(root.attrib["Tarih"], "%d.%m.%Y").date()
     for currency in root.findall("Currency"):
         code = currency.get("CurrencyCode")
-        if code in ("USD", "EUR"):
+        if code in ("USD", "EUR", "SAR", "GBP", "CHF"):
             node = currency.find("ForexSelling")
             if node is not None and node.text:
-                rates[code] = float(node.text.replace(",", "."))
-    if set(rates) != {"USD", "EUR"} or any(v <= 0 for v in rates.values()):
+                rates[code] = float(node.text.replace(",", ".")) / int(currency.findtext("Unit") or 1)
+    if not {"USD", "EUR"}.issubset(rates) or any(v <= 0 for v in rates.values()):
         raise ValueError(f"TCMB response missing rates: {rates}")
     return rates

@@ -1,19 +1,33 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { af, api } from '@/lib/api';
-import { KEY_CACHED_CAMPAIGNS, writeOfflineJson } from '@/lib/offlineQueue';
+import { campaignCacheKey, writeOfflineJson } from '@/lib/offlineQueue';
 import type { Campaign, StaffUser } from './types';
+import { fetchOnBehalfRequired } from './public';
+
+export async function offlineCampaigns(rows: Pick<Campaign, 'id' | 'title' | 'category' | 'campaign_type'>[], key: string) {
+  const required = new Set<string>();
+  for (let i = 0; i < rows.length; i += 50) {
+    if (key !== campaignCacheKey()) return [];
+    const ids = await fetchOnBehalfRequired(rows.slice(i, i + 50).map((c) => c.id));
+    ids.forEach((id) => required.add(id));
+  }
+  if (key !== campaignCacheKey()) return [];
+  const options = rows.map(({ id, title, category, campaign_type }) => ({
+    id, title, category, campaign_type, required: required.has(id),
+  }));
+  await writeOfflineJson(key, options);
+  return options;
+}
 
 export function useCampaigns() {
   return useQuery({
     queryKey: ['campaign-options'],
     queryFn: async () => {
+      const cache = campaignCacheKey();
       const res = await api<{ items: Campaign[] }>('/campaigns', { query: { page_size: 500 } });
-      if (res?.items?.length) {
-        writeOfflineJson(
-          KEY_CACHED_CAMPAIGNS,
-          res.items.map((c) => ({ id: c.id, title: c.title })),
-        ).catch(() => {});
+      if (cache && cache === campaignCacheKey() && res?.items?.length) {
+        void offlineCampaigns(res.items, cache).catch(() => {});
       }
       return res;
     },

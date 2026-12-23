@@ -1685,7 +1685,7 @@ async def delete_organization(org_id: UUID, payload: OrgDeleteIn, request: Reque
     closing = await _offboarding_detail(db, org)
     # Children first. Child tables without organization_id are found through their parent's foreign key.
     for table in reversed(Base.metadata.sorted_tables):
-        if table.name in ("organizations", "platform_audit_logs", "platform_users", "demo_requests", "fx_rates",
+        if table.name in ("organizations", "platform_audit_logs", "platform_users", "demo_requests", "fx_rates", "fx_history",
                           "platform_broadcasts"):
             continue
         condition = data_export.scope(table, org.id)

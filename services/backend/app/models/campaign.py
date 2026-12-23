@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, DateTime, Text, Integer, Enum, ForeignKey
+from sqlalchemy import BigInteger, Column, String, Boolean, DateTime, Text, Integer, Enum, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID, ARRAY, JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -72,9 +72,9 @@ class Campaign(Base):
     status = Column(Enum(CampaignStatus), nullable=False, default=CampaignStatus.DRAFT, index=True)
     
     # Financial
-    target_cents = Column(Integer, nullable=False)  # Hedef tutar (kuruş cinsinden)
+    target_cents = Column(BigInteger, nullable=False)  # Hedef tutar (kuruş cinsinden)
     currency = Column(String(3), nullable=False, default="TRY", server_default="TRY")  # hedef/toplanan para birimi
-    collected_cents = Column(Integer, default=0)     # Toplanan tutar (kuruş cinsinden)
+    collected_cents = Column(BigInteger, default=0)     # Toplanan tutar (kuruş cinsinden)
     
     # Media
     cover_image_url = Column(String(500))

@@ -173,7 +173,7 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
             .join(Campaign, Donation.campaign_id == Campaign.id)
             .join(Organization, Donation.organization_id == Organization.id)
             .join(Donor, Donation.donor_id == Donor.id)
-            .where(Donation.id == db_uuid)
+            .where(Donation.id == db_uuid).with_for_update(of=Donation)
         )
         row = result.first()
         if not row:
@@ -185,7 +185,20 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
         # Compose receipt HTML (donor-entered values are escaped)
         from html import escape
         donor_html = escape(f"{donor.first_name} {donor.last_name or ''}".strip())
-        campaign_html = escape(campaign.title or "")
+        from app.models.donation import DonationStatus
+        from app.services.receipt_lines import receipt_print_data
+        from app.utils.receipt_pdf import _fmt_amount
+        from zoneinfo import ZoneInfo
+        if donation.status != DonationStatus.CONFIRMED:
+            return True  # obsolete outbox event
+        printed = await receipt_print_data(session, donation)
+        items = printed["lines"] or [(campaign.title, donation.amount_cents, donation.currency, None, None)]
+        totals = {}
+        for _, cents, cur, *_ in items:
+            totals[cur] = totals.get(cur, 0) + cents
+        amount_html = escape(" + ".join(_fmt_amount(n, cur) for cur, n in totals.items()))
+        campaign_html = "<br>".join(escape(f"{name} — {_fmt_amount(n, cur)}") for name, n, cur, *_ in items)
+        local_paid = (donation.paid_at or donation.created_at).astimezone(ZoneInfo("Europe/Istanbul"))
         on_behalf_html = (
             f"<p>Bu bağış <b>{escape(donation.on_behalf_of)}</b> adına yapılmıştır.</p>"
             if donation.on_behalf_of else ""
@@ -205,11 +218,11 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
                 </tr>
                 <tr>
                     <td style="padding: 10px; border: 1px solid #e5e7eb; font-weight: bold;">Tutar</td>
-                    <td style="padding: 10px; border: 1px solid #e5e7eb; font-weight: bold; color: #0d9488;">{donation.amount_lira} ₺</td>
+                    <td style="padding: 10px; border: 1px solid #e5e7eb; font-weight: bold; color: #0d9488;">{amount_html}</td>
                 </tr>
                 <tr style="background-color: #f9fafb;">
                     <td style="padding: 10px; border: 1px solid #e5e7eb; font-weight: bold;">Tarih</td>
-                    <td style="padding: 10px; border: 1px solid #e5e7eb;">{donation.created_at.strftime('%Y-%m-%d %H:%M') if donation.created_at else ''}</td>
+                    <td style="padding: 10px; border: 1px solid #e5e7eb;">{local_paid.strftime('%d.%m.%Y %H:%M')}</td>
                 </tr>
             </table>
             
@@ -223,7 +236,6 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
         attachment = None
         try:
             import base64
-            from app.services.receipt_lines import receipt_print_data
             from app.utils.receipt_pdf import build_receipt_pdf
 
             verify_base = (
@@ -236,7 +248,7 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
                 campaign=campaign,
                 donor_name=donor.full_name if not donation.is_anonymous else "Anonim Bağışçı",
                 receipt_number=donation.receipt_number,
-                **await receipt_print_data(session, donation),
+                **printed,
                 currency=donation.currency or "TRY",
                 payment_method=donation.payment_method.value if hasattr(donation.payment_method, "value") else str(donation.payment_method),
                 paid_at=donation.paid_at or donation.created_at,
@@ -254,8 +266,15 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
             print(f"Receipt PDF generation failed for {donation.receipt_number}: {pdf_err}")
 
         # Trigger sending
-        if donor.email:
+        if donor.email and not (donation.payment_details or {}).get("receipt_email_sent_at"):
             send_email_task(donor.email, subject, html_content, attachment)
+            donation.receipt_sent_at = datetime.now(timezone.utc)
+            donation.payment_details = {**(donation.payment_details or {}),
+                                        "receipt_email_sent_at": donation.receipt_sent_at.isoformat()}
+            await session.commit()
+            await session.refresh(donation, with_for_update=True)
+            if donation.status != DonationStatus.CONFIRMED:
+                return True
 
         # Trigger SMS notification as well
         from app.services.sms_service import receipt_event, receipt_key, send_event_sms
@@ -278,7 +297,7 @@ async def _fetch_donation_and_send_receipt(donation_id: str):
                 await session.commit()
             except Exception as sms_err:
                 await session.rollback()
-                print(f"Receipt SMS failed for {donation.receipt_number}: {sms_err}")
+                raise RuntimeError(f"Makbuz SMS kuyruğu başarısız ({donation_id})") from sms_err
         
         return True
 
@@ -525,9 +544,14 @@ async def _process_outbox():
     for event in events:
         async with AsyncSessionLocal() as session:
             current = await session.get(OutboxEvent, event.id)
+            if not current or current.status != OutboxStatus.PROCESSING:
+                continue
             try:
                 if current.event_type == "receipt.send":
                     ok = await _fetch_donation_and_send_receipt(str(current.aggregate_id))
+                    await session.refresh(current, with_for_update=True)
+                    if current.status == OutboxStatus.CANCELLED:
+                        continue
                     if not ok:
                         raise RuntimeError("Makbuz verisi bulunamadı")
                 elif current.event_type.startswith("webhook."):
@@ -567,7 +591,8 @@ def sync_zakat_rates_task():
         from datetime import datetime, timezone
         from decimal import Decimal
         from sqlalchemy.dialects.postgresql import insert
-        from app.models.fx import FxRate
+        from app.models.fx import FxHistory, FxRate
+        from zoneinfo import ZoneInfo
         from app.utils.tcmb import fetch_tcmb_currency_rates
 
         try:
@@ -576,7 +601,13 @@ def sync_zakat_rates_task():
             print(f"TCMB currency sync failed: {exc}")
             return
         now = datetime.now(timezone.utc)
+        published = getattr(fx, "published_on", now.astimezone(ZoneInfo("Europe/Istanbul")).date())
+        if not timedelta(0) <= now.astimezone(ZoneInfo("Europe/Istanbul")).date() - published <= timedelta(days=7):
+            return
+        now = datetime.combine(published, datetime.min.time(), ZoneInfo("Europe/Istanbul"))
         for code, rate in fx.items():
+            history = insert(FxHistory).values(currency=code, published_on=published, rate_try=Decimal(str(rate)))
+            await session.execute(history.on_conflict_do_nothing())
             stmt = insert(FxRate).values(currency=code, rate_try=Decimal(str(rate)), fetched_at=now)
             await session.execute(stmt.on_conflict_do_update(
                 index_elements=[FxRate.currency], set_={"rate_try": stmt.excluded.rate_try, "fetched_at": now},
@@ -585,6 +616,9 @@ def sync_zakat_rates_task():
     async def _sync():
         async with AsyncSessionLocal() as session:
             await _sync_fx(session)
+            await session.commit()
+            from app.services.fx import retry_pending_fx
+            await retry_pending_fx(session)
             if not gold_price:
                 await session.commit()
                 return 0
@@ -1140,7 +1174,7 @@ def check_platform_subscriptions_task():
     async def _run():
         now = datetime.now(timezone.utc)
         soon = now + timedelta(days=3)
-        async with _session() as db:
+        async with AsyncSessionLocal() as db:
             orgs = (await db.execute(
                 select(Organization).where(
                     Organization.is_active.is_(True),
@@ -1181,7 +1215,7 @@ def check_platform_subscriptions_task():
             await db.commit()
             return {"expired_marked": expired_count, "reminded": reminded_count}
 
-    return _run_async(_run())
+    return asyncio.run(_run())
 
 
 @celery_app.task(name="app.tasks.recover_abandoned_donations_task")
@@ -1192,44 +1226,55 @@ def recover_abandoned_donations_task():
     from app.core.plans import Feature, org_features
     from app.models.organization import Organization
     from app.models.payment import PaymentOrder, PaymentOrderStatus
+    from app.models.donation import Donor
+    from app.models.automation import ConsentRecord
     from app.models.sms_message import SmsMessage
+    from app.services.sms_service import enqueue_sms
+    from app.sms import SmsError
+    from sqlalchemy import cast, String
 
     async def _run():
         now = datetime.now(timezone.utc)
-        start = now - timedelta(hours=2)
-        end = now - timedelta(hours=1)
-        async with _session() as db:
+        async with AsyncSessionLocal() as db:
+            latest = select(ConsentRecord.granted).where(
+                ConsentRecord.donor_id == Donor.id, ConsentRecord.organization_id == Donor.organization_id,
+                ConsentRecord.consent_type == "sms_marketing",
+            ).order_by(ConsentRecord.created_at.desc(), ConsentRecord.granted.asc()).limit(1).scalar_subquery()
+            queued = select(SmsMessage.id).where(
+                SmsMessage.organization_id == PaymentOrder.organization_id,
+                SmsMessage.dedupe_key == "abandoned:" + cast(PaymentOrder.id, String),
+            ).exists()
             orders = (await db.execute(
-                select(PaymentOrder).where(
+                select(PaymentOrder, Donor, Organization)
+                .join(Donor, Donor.id == PaymentOrder.donor_id)
+                .join(Organization, Organization.id == PaymentOrder.organization_id)
+                .where(
+                    Organization.is_active.is_(True),
+                    Organization.settings["abandoned_sms"].as_boolean().is_(True),
                     PaymentOrder.status == PaymentOrderStatus.PENDING,
-                    PaymentOrder.donor_phone.isnot(None),
-                    PaymentOrder.created_at >= start,
-                    PaymentOrder.created_at <= end,
-                ).limit(50)
-            )).scalars().all()
+                    PaymentOrder.payment_method == "credit_card",
+                    Donor.organization_id == PaymentOrder.organization_id, Donor.phone.isnot(None),
+                    Donor.allow_sms.is_(True), Donor.sms_opt_out.is_(False), latest.is_(True), ~queued,
+                    PaymentOrder.created_at.between(now - timedelta(hours=2), now - timedelta(hours=1)),
+                ).order_by(PaymentOrder.created_at).limit(50).with_for_update(of=PaymentOrder, skip_locked=True)
+            )).all()
             sent = 0
-            for order in orders:
-                org = await db.get(Organization, order.organization_id)
-                if not org or not org.is_active or Feature.SMS_DONATION not in org_features(org):
+            for order, donor, org in orders:
+                if Feature.SMS_DONATION not in org_features(org):
                     continue
-                marker = f"abandoned:{order.id}"
-                already = (await db.execute(
-                    select(SmsMessage.id).where(
-                        SmsMessage.organization_id == org.id,
-                        SmsMessage.provider_ref == marker,
+                try:
+                    message = await enqueue_sms(
+                        db, org.id, donor.phone,
+                        f"{org.name} — Yarım kalan bağış işleminizi web sitemizden tamamlayabilirsiniz.",
+                        donor_id=donor.id, source="abandoned", related=("payment_order", order.id),
+                        dedupe_key=f"abandoned:{order.id}",
                     )
-                )).scalar_one_or_none()
-                if already:
+                except SmsError:
                     continue
-                db.add(SmsMessage(
-                    organization_id=org.id,
-                    phone=order.donor_phone,
-                    body=f"{org.name}: Yarim kalan bagis isleminizi dilediginiz zaman web sitemizden tamamlayabilirsiniz. Tesekkur ederiz.",
-                    status="queued",
-                    provider_ref=marker,
-                ))
-                sent += 1
+                if message is not None:
+                    message.commercial = True
+                    sent += 1
             await db.commit()
             return {"queued": sent}
 
-    return _run_async(_run())
+    return asyncio.run(_run())

@@ -93,7 +93,7 @@ DATASETS: dict[str, tuple[str, dict[str, str]]] = {
 }
 # Secrets, sessions, queues and the platform's own records.
 EXCLUDED_TABLES = {
-    "organizations", "demo_requests", "fx_rates", "platform_users", "platform_audit_logs", "platform_broadcasts",
+    "organizations", "demo_requests", "fx_rates", "fx_history", "platform_users", "platform_audit_logs", "platform_broadcasts",
     "platform_payments", "platform_alert_dismissals", "api_keys", "tenant_credentials", "webhook_settings",
     "sessions", "device_tokens", "outbox_events", "staff_notifications", "staff_notification_settings",
     "data_exports", "organization_offboardings",

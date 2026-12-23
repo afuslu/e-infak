@@ -28,7 +28,7 @@ from app.models.user import User
 from app.utils.content import sanitize_public_text
 from app.services.donation_hooks import DonationEffectsLocked, on_donation_cancelled
 from app.services.offline_donation import record_offline_donation
-from app.services.fx import remove_from_campaign, remove_from_donor
+from app.services.fx import reverse_totals, remove_from_donor
 from app.services.receipt_books import take_number
 from app.services.receipt_lines import donation_intents
 
@@ -1192,10 +1192,12 @@ async def _grouped_donations(db: AsyncSession, org_id: UUID, conditions: list, s
     the row then carries every item of the receipt (within what the user may see) in ``lines``.
     """
     paid = func.coalesce(Donation.paid_at, Donation.created_at)
+    from sqlalchemy import tuple_
     key = _receipt_key().label("rkey")
+    matching = select(key).join(Donor, Donor.id == Donation.donor_id).where(*conditions)
     grouped = (select(key, func.max(paid).label("paid_at"), func.sum(Donation.amount_cents).label("total_cents"),
-                      func.min(Donation.currency).label("currency"))
-               .join(Donor, Donor.id == Donation.donor_id).where(*conditions).group_by(key))
+                      Donation.currency.label("currency"))
+               .where(*scope, key.in_(matching)).group_by(key, Donation.currency))
     if min_cents is not None:
         grouped = grouped.having(func.sum(Donation.amount_cents) >= min_cents)
     if max_cents is not None:
@@ -1209,17 +1211,18 @@ async def _grouped_donations(db: AsyncSession, org_id: UUID, conditions: list, s
         "amount_desc": sub.c.total_cents.desc(), "amount_asc": sub.c.total_cents.asc(),
     }[sort]
     page_rows = (await db.execute(
-        select(sub.c.rkey).order_by(order, sub.c.rkey).offset((page - 1) * page_size).limit(page_size))).scalars().all()
+        select(sub.c.rkey, sub.c.currency).order_by(order, sub.c.rkey, sub.c.currency)
+        .offset((page - 1) * page_size).limit(page_size))).all()
     members: list[Donation] = []
     if page_rows:
         members = list((await db.execute(
             select(Donation).options(selectinload(Donation.campaign), selectinload(Donation.donor))
-            .where(*scope, _receipt_key().in_(page_rows)).order_by(Donation.created_at, Donation.id)
+            .where(*scope, tuple_(_receipt_key(), Donation.currency).in_(page_rows)).order_by(Donation.created_at, Donation.id)
         )).scalars().all())
     serialized = await _serialize_donations(db, org_id, members)
-    by_key: dict[str, list[dict]] = {}
+    by_key: dict[tuple, list[dict]] = {}
     for d, row in zip(members, serialized):
-        by_key.setdefault(_receipt_key_of(d), []).append(row)
+        by_key.setdefault((_receipt_key_of(d), d.currency), []).append(row)
     items = []
     for rkey in page_rows:
         lines = by_key.get(rkey)
@@ -1385,7 +1388,10 @@ async def list_receipts(
     if campaign_id:
         conditions.append(Donation.campaign_id == campaign_id)
 
+    from sqlalchemy import case
     key = _receipt_key().label("rkey")
+    same_currency = func.count(func.distinct(Donation.currency)) == 1
+    receipt_total = case((same_currency, func.sum(Donation.amount_cents)))
     grouped = (
         select(
             key,
@@ -1395,8 +1401,10 @@ async def list_receipts(
             func.min(cast(Donation.id, String)).label("first_id"),
             func.min(cast(Donation.donor_id, String)).label("donor_id"),
             func.min(paid).label("paid_at"),
-            func.sum(Donation.amount_cents).label("total_cents"),
-            func.min(Donation.currency).label("currency"),
+            receipt_total.label("total_cents"),
+            case((same_currency, func.min(Donation.currency))).label("currency"),
+            func.bool_or(or_(Donation.payment_details["donor_fx_pending"].as_boolean(),
+                             Donation.payment_details["campaign_progress"]["pending"].as_boolean())).label("fx_pending"),
             func.count(Donation.id).label("lines"),
             func.min(cast(Donation.status, String)).label("status"),
         )
@@ -1405,9 +1413,9 @@ async def list_receipts(
         .group_by(key)
     )
     if min_total_cents is not None:
-        grouped = grouped.having(func.sum(Donation.amount_cents) >= min_total_cents)
+        grouped = grouped.having(receipt_total >= min_total_cents)
     if max_total_cents is not None:
-        grouped = grouped.having(func.sum(Donation.amount_cents) <= max_total_cents)
+        grouped = grouped.having(receipt_total <= max_total_cents)
     sub = grouped.subquery()
     total = (await db.execute(select(func.count()).select_from(sub))).scalar_one()
     order = {
@@ -1417,6 +1425,13 @@ async def list_receipts(
     }[sort]
     rows = (await db.execute(select(sub).order_by(*order).offset((page - 1) * page_size).limit(page_size))).all()
 
+    amounts = {}
+    if rows:
+        for group, cur, cents in (await db.execute(
+            select(key, Donation.currency, func.sum(Donation.amount_cents)).join(Donor, Donor.id == Donation.donor_id)
+            .where(*conditions, key.in_([r.rkey for r in rows])).group_by(key, Donation.currency)
+        )).all():
+            amounts.setdefault(group, {})[cur] = int(cents)
     firsts = {}
     if rows:
         firsts = {str(d.id): d for d in (await db.execute(
@@ -1435,7 +1450,8 @@ async def list_receipts(
             "phone_code": (donor.phone_code if donor else None) or "90",
             "donor_phone": mask_phone(donor.phone, current_user) if donor else None,
             "referral": donor.referral_source if donor else None,
-            "paid_at": r.paid_at, "total_cents": int(r.total_cents or 0), "currency": r.currency, "lines": r.lines,
+            "paid_at": r.paid_at, "total_cents": int(r.total_cents) if r.currency else None,
+            "totals": amounts.get(r.rkey), "fx_pending": bool(r.fx_pending), "currency": r.currency, "lines": r.lines,
             "status": (d.status.value if d else r.status.lower()),
             "created_type": created_type(d) if d else "—",
             "payment_method_label": ((d.payment_details or {}).get("bank_account_label")
@@ -1450,7 +1466,7 @@ async def list_receipts(
             raise HTTPException(status_code=403, detail="Toplam tutarı görme yetkiniz yok")
         sums = (await db.execute(
             select(Donation.currency, func.coalesce(func.sum(Donation.amount_cents), 0))
-            .join(Donor, Donor.id == Donation.donor_id).where(*conditions).group_by(Donation.currency)
+            .join(Donor, Donor.id == Donation.donor_id).where(*conditions, key.in_(select(sub.c.rkey))).group_by(Donation.currency)
         )).all()
         out["totals"] = [{"currency": c, "total_cents": int(t)} for c, t in sums]
     return out
@@ -1563,15 +1579,22 @@ async def create_manual_donation(request: Request, payload: ManualDonationIn, db
                                  current_user: User = Depends(get_current_user)):
     """Elden / havaleyle alınan bağış için makbuz keser."""
     org_id = _org_id(request)
+    from app.services.receipt_seq import lock_receipts
+    ensure_capability(current_user, "receipts.create", "Makbuz kesme yetkiniz yok")
+    await lock_receipts(db, org_id)
+    import hashlib
+    request_digest = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
     idempotency_key = f"manual:{payload.idempotency_key}"
     existing = (await db.execute(
         select(Donation).options(selectinload(Donation.campaign))
         .where(Donation.organization_id == org_id, Donation.idempotency_key == idempotency_key)
     )).scalar_one_or_none()
     if existing:
+        saved = (existing.payment_details or {}).get("request_digest")
+        if saved and (saved != request_digest or (existing.payment_details or {}).get("line", 0) != 0):
+            raise HTTPException(status_code=409, detail="Aynı işlem anahtarı farklı bir makbuz için kullanılmış")
         return _donation_row(existing, await _staff_names(db, org_id))
 
-    ensure_capability(current_user, "receipts.create", "Makbuz kesme yetkiniz yok")
     if payload.paid_on and payload.paid_on < datetime.now(TZ).date():
         ensure_capability(current_user, "receipts.backdate", "Makbuz tarihini geriye dönük girme yetkiniz yok")
     receipt_lines = payload.receipt_lines()
@@ -1618,14 +1641,20 @@ async def create_manual_donation(request: Request, payload: ManualDonationIn, db
         email = str(info.email) if info.email else None
         donor = None
         if email or info.phone:
+            from app.banking.parsers import fold
+            from app.utils.phone import phone_matches
             checks = []
             if email:
                 checks.append(func.lower(Donor.email) == email.lower())
             if info.phone:
-                checks.append(Donor.phone == info.phone)
-            donor = (await db.execute(
-                select(Donor).where(Donor.organization_id == org_id, or_(*checks))
-            )).scalars().first()
+                checks.append(phone_matches(Donor.phone, info.phone))
+            candidates = (await db.scalars(
+                select(Donor).where(Donor.organization_id == org_id, *checks).limit(51)
+            )).all()
+            matches = [d for d in candidates if fold(d.first_name) == fold(info.first_name)
+                       and fold(d.last_name) == fold(info.last_name)]
+            if len(candidates) <= 50 and len(matches) == 1:
+                donor = matches[0]
         if not donor:
             donor = Donor(
                 organization_id=org_id, donor_type=DonorType.INDIVIDUAL,
@@ -1653,7 +1682,7 @@ async def create_manual_donation(request: Request, payload: ManualDonationIn, db
     method = {"cash": PaymentMethod.CASH, "credit_card": PaymentMethod.CREDIT_CARD}.get(payload.payment_method, PaymentMethod.BANK_TRANSFER)
     if bank_account:
         method = PaymentMethod.BANK_TRANSFER
-    details = {"note": payload.note, "bank_reference": payload.bank_reference}
+    details = {"note": payload.note, "bank_reference": payload.bank_reference, "request_digest": request_digest}
     if bank_account:
         details.update(bank_account_id=str(bank_account.id), bank_account_label=bank_account.label)
     if issuer_id != current_user.id:
@@ -1696,17 +1725,22 @@ async def create_manual_donation(request: Request, payload: ManualDonationIn, db
             await queue_receipt_sms(db, first, donor, payload.sms_body, current_user.id)
         except SmsError as exc:
             raise HTTPException(status_code=422, detail=f"SMS: {exc}") from exc
+    totals = {}
+    for item in donations:
+        totals[item.currency] = totals.get(item.currency, 0) + item.amount_cents
+    total = totals[first.currency] if len(totals) == 1 else None
     _audit(db, org_id, current_user, "makbuz_elle_kes", {
         "donation_id": str(first.id), "receipt_number": first.receipt_number, "official_receipt_no": official_no,
-        "donor_id": str(donor.id), "lines": len(donations), "amount_cents": sum(d.amount_cents for d in donations),
-        "currency": first.currency, "method": payload.payment_method, "status": payload.status,
+        "donor_id": str(donor.id), "lines": len(donations), "amount_cents": total, "totals": totals,
+        "currency": first.currency if total is not None else None, "method": payload.payment_method, "status": payload.status,
         "bank_account": bank_account.label if bank_account else None, **effects,
     })
     await db.commit()
     first.campaign = campaigns[receipt_lines[0].campaign_id]
     row = _donation_row(first, await _staff_names(db, org_id))
     row["receipt_numbers"] = [d.receipt_number for d in donations]
-    row["total_cents"] = sum(d.amount_cents for d in donations)
+    row["total_cents"] = total
+    row["totals"] = totals
     if effects.get("kurban_shares"):
         # Kurban numarası kayıt anında belli olur (kampanyada otomatik yerleştirme açıksa).
         from app.services.kurban_placement import kurban_numbers
@@ -1790,9 +1824,7 @@ async def _refresh_donation_dates(db: AsyncSession, donor: Donor) -> None:
 async def _cancel_receipt(db: AsyncSession, org_id: UUID, donation: Donation, reason: str, user: User,
                           *, online: bool = False) -> None:
     """Cancel the whole receipt, undoing its side effects; the caller commits."""
-    from sqlalchemy import update
-
-    from app.models.sms_message import SMS_OPEN_STATUSES, SmsMessage
+    from app.services.receipt_lines import suppress_receipt
 
     lines = [line for line in await _receipt_lines(db, org_id, donation)
              if line.status in (DonationStatus.CONFIRMED, DonationStatus.PENDING)]
@@ -1804,17 +1836,19 @@ async def _cancel_receipt(db: AsyncSession, org_id: UUID, donation: Donation, re
                     undone[key] = undone.get(key, 0) + value if isinstance(value, int) else value
             except DonationEffectsLocked as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
-            if line.campaign:
-                remove_from_campaign(line, line.campaign)
-            if line.donor:
-                remove_from_donor(line.donor, line)
+            await reverse_totals(db, line, line.campaign, line.donor)
         line.status = DonationStatus.CANCELLED
         line.payment_details = {**(line.payment_details or {}), "cancel_reason": reason, "cancelled_by": str(user.id)}
-    # An SMS about a cancelled receipt must not go out.
-    await db.execute(update(SmsMessage).where(
-        SmsMessage.organization_id == org_id, SmsMessage.related_type == "donation",
-        SmsMessage.related_id.in_([line.id for line in lines]), SmsMessage.status.in_(SMS_OPEN_STATUSES),
-    ).values(status="cancelled"))
+    await db.flush()
+    from app.models.field_ops import MoneyBox, MoneyBoxCollection
+    for box_id in {d.payment_details.get("money_box_id") for d in lines} - {None}:
+        box = await db.scalar(select(MoneyBox).where(
+            MoneyBox.organization_id == org_id, MoneyBox.id == UUID(box_id)).with_for_update())
+        if box:
+            box.last_collected_at = await db.scalar(select(func.max(MoneyBoxCollection.collected_at))
+                .join(Donation, Donation.id == MoneyBoxCollection.donation_id)
+                .where(MoneyBoxCollection.money_box_id == box.id, Donation.status == DonationStatus.CONFIRMED))
+    await suppress_receipt(db, org_id, [line.id for line in lines])
     if donation.donor:
         await _refresh_donation_dates(db, donation.donor)
     _audit(db, org_id, user, "makbuz_iptal", {
@@ -2200,10 +2234,7 @@ async def edit_receipt(request: Request, donation_id: UUID, payload: EditReceipt
             await on_donation_cancelled(db, donation)
         except DonationEffectsLocked as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        if old_campaign:
-            remove_from_campaign(donation, old_campaign)
-        if donor:
-            remove_from_donor(donor, donation)
+        await reverse_totals(db, donation, old_campaign, donor)
     donation.campaign = new_campaign
     donation.campaign_id = new_campaign.id
     donation.amount_cents = new_amount

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, ForeignKey, Float, JSON, Integer, Text
+from sqlalchemy import BigInteger, Column, String, DateTime, ForeignKey, Float, JSON, Integer, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -21,8 +21,8 @@ class WaterWell(Base):
     description = Column(Text)
     # Funding: standard (free amount), fonlama (target + progress) or hisseli (fixed shares)
     funding_model = Column(String(16), nullable=False, default="standard", server_default="standard")
-    target_cents = Column(Integer, nullable=False, default=0, server_default="0")
-    collected_cents = Column(Integer, nullable=False, default=0, server_default="0")
+    target_cents = Column(BigInteger, nullable=False, default=0, server_default="0")
+    collected_cents = Column(BigInteger, nullable=False, default=0, server_default="0")
     share_count = Column(Integer)
     share_price_cents = Column(Integer)
     donation_campaign_id = Column(UUID(as_uuid=True), ForeignKey("campaigns.id", ondelete="SET NULL"), unique=True)

@@ -39,7 +39,7 @@ def _clean_hex(hex_color: str | None, default: str = "065F46") -> str:
 def _cached_logo_png(path_str: str, mtime_ns: int) -> bytes | None:
     try:
         from PIL import Image
-        with Image.open(path_str) as im:
+        with Image.open(path_str, formats=("JPEG", "PNG", "WEBP", "GIF", "ICO")) as im:
             im = im.convert("RGBA")
             im.thumbnail((42, 42))
             buf = BytesIO()

@@ -2,7 +2,8 @@ import logging
 import secrets
 from html import escape as esc
 from uuid import UUID
-from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Optional, List, Dict, Any, Literal
 from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator
@@ -1052,9 +1053,9 @@ async def list_subscriptions(
     if max_amount_cents is not None:
         base_filters.append(Subscription.amount_cents <= max_amount_cents)
     if next_start:
-        base_filters.append(Subscription.next_charge_date >= datetime.combine(next_start, time.min, tzinfo=timezone.utc))
+        base_filters.append(Subscription.next_charge_date >= datetime.combine(next_start, time.min, tzinfo=ZoneInfo("Europe/Istanbul")))
     if next_end:
-        base_filters.append(Subscription.next_charge_date < datetime.combine(next_end + timedelta(days=1), time.min, tzinfo=timezone.utc))
+        base_filters.append(Subscription.next_charge_date < datetime.combine(next_end + timedelta(days=1), time.min, tzinfo=ZoneInfo("Europe/Istanbul")))
 
     query = (
         select(Subscription)

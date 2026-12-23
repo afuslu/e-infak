@@ -318,7 +318,7 @@ async def _original(db: AsyncSession, org_id: UUID, url: str, label: str) -> Pat
 def _image_info(path: Path) -> tuple[str, int, int, bool]:
     from PIL import Image
 
-    with Image.open(path) as image:
+    with Image.open(path, formats=("JPEG", "PNG", "WEBP", "GIF", "ICO")) as image:
         alpha = image.mode in ("RGBA", "LA") or "transparency" in image.info
         if alpha:
             alpha = image.convert("RGBA").getchannel("A").getextrema()[0] < 255

@@ -4,6 +4,7 @@
   "private": true,
   "main": "index.js",
   "scripts": {
+    "postinstall": "node scripts/query-string-compat.cjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -51,6 +52,15 @@
     "react-native-svg": "15.15.4",
     "react-native-web": "~0.21.0",
     "react-native-webview": "13.16.1"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "decode-uri-component": "0.5.1",
+    "plist": "5.0.1",
+    "cross-spawn@7": "^7.1.1",
+    "node-forge": "^1.4.5",
+    "terser": "^5.51.4",
+    "minimatch@>=7": "^11.0.21"
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",

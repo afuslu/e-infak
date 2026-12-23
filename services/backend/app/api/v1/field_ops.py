@@ -138,7 +138,9 @@ async def _box_totals(db: AsyncSession, box_ids: list[UUID]) -> dict:
         return {}
     rows = (await db.execute(
         select(MoneyBoxCollection.money_box_id, func.count(), func.coalesce(func.sum(MoneyBoxCollection.amount_cents), 0))
-        .where(MoneyBoxCollection.money_box_id.in_(box_ids), MoneyBoxCollection.currency == "TRY")
+        .join(Donation, Donation.id == MoneyBoxCollection.donation_id)
+        .where(MoneyBoxCollection.money_box_id.in_(box_ids), MoneyBoxCollection.currency == "TRY",
+               Donation.status == DonationStatus.CONFIRMED)
         .group_by(MoneyBoxCollection.money_box_id)
     )).all()
     return {r[0]: (int(r[1]), int(r[2])) for r in rows}
@@ -265,13 +267,18 @@ async def collect_money_box(request: Request, box_id: UUID, payload: CollectionI
                             current_user: User = Depends(get_current_user)):
     """Kumbara boşaltma: tutar sisteme bağış olarak işlenir (personel makbuz raporunda görünür)."""
     org_id = _org_id(request)
+    from app.services.receipt_seq import lock_receipts
+    await lock_receipts(db, org_id)
     box = await _owned(db, MoneyBox, org_id, box_id, "Kumbara", lock=True)
     key = f"kumbara:{payload.idempotency_key}"
     existing = (await db.execute(
         select(MoneyBoxCollection).join(Donation, Donation.id == MoneyBoxCollection.donation_id)
-        .where(Donation.idempotency_key == key)
+        .where(Donation.organization_id == org_id, MoneyBoxCollection.organization_id == org_id,
+               Donation.idempotency_key == key)
     )).scalar_one_or_none()
     if existing:
+        if (existing.money_box_id, existing.amount_cents, existing.currency) != (box.id, payload.amount_cents, payload.currency):
+            raise HTTPException(status_code=409, detail="İşlem anahtarı başka bir tahsilatta kullanılmış")
         return {"id": str(existing.id), "donation_id": str(existing.donation_id), "duplicate": True}
     campaign_id = payload.campaign_id or box.campaign_id
     if not campaign_id:

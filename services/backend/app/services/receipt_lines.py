@@ -86,3 +86,20 @@ async def receipt_print_data(db: AsyncSession, donation: Donation) -> dict:
         "intent": intents.get(donation.id),
         "quantity": (donation.payment_details or {}).get("adet"),
     }
+
+
+async def suppress_receipt(db: AsyncSession, org_id: UUID, donation_ids) -> None:
+    """Stop pending receipt delivery in the cancellation/refund transaction."""
+    from sqlalchemy import update
+    from app.models.automation import OutboxEvent, OutboxStatus
+    from app.models.sms_message import SMS_OPEN_STATUSES, SmsMessage
+
+    await db.execute(update(OutboxEvent).where(
+        OutboxEvent.organization_id == org_id, OutboxEvent.event_type == "receipt.send",
+        OutboxEvent.aggregate_id.in_(donation_ids),
+        OutboxEvent.status.in_([OutboxStatus.PENDING, OutboxStatus.FAILED, OutboxStatus.PROCESSING]),
+    ).values(status=OutboxStatus.CANCELLED, processing_started_at=None))
+    await db.execute(update(SmsMessage).where(
+        SmsMessage.organization_id == org_id, SmsMessage.related_type == "donation",
+        SmsMessage.related_id.in_(donation_ids), SmsMessage.status.in_(SMS_OPEN_STATUSES),
+    ).values(status="cancelled"))

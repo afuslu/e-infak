@@ -1,3 +1,4 @@
+import { dialNumber } from './receipt-input'
 /** Hatırlatıcı helpers shared by the Hatırlatıcı page, donor card, and global shell alerts. */
 
 export const DUE_REMINDERS_QUERY_KEY = ['admin-due-reminders'] as const
@@ -16,15 +17,24 @@ export function desktopNotificationState(): DesktopNotifyState {
   return Notification.permission
 }
 
+let preview = false
+export const previewEnabled = () => preview
+export function setPreview(enabled: boolean) { preview = enabled }
+
+export function desktopMessage(reminder: Reminder) {
+  if (!preview) return { title: 'E-İnfak Hatırlatıcı', body: 'Bir hatırlatıcınız var. Ayrıntılar için uygulamayı açın.' }
+  const phone = formatPhone(reminderPhone(reminder))
+  return {
+    title: 'Hatırlatma · ' + (reminder.donor?.name || formatWhen(reminder.remind_at)),
+    body: [reminder.content, phone].filter(Boolean).join('\n'),
+  }
+}
+
 /** Shows an OS-level desktop notification (Windows/macOS) when permission is granted. */
 export function showDesktopNotification(reminder: Reminder, onFocus?: () => void) {
   if (desktopNotificationState() !== 'granted') return
   try {
-    const title = reminder.donor
-      ? `Hatırlatma · ${reminder.donor.name}`
-      : `Hatırlatma · ${formatWhen(reminder.remind_at)}`
-    const phone = formatPhone(reminderPhone(reminder))
-    const body = phone ? `${reminder.content}\n${phone}` : reminder.content
+    const { title, body } = desktopMessage(reminder)
     const n = new Notification(title, {
       body,
       icon: '/icon.png',
@@ -118,7 +128,7 @@ export const reminderPhone = (r: Pick<Reminder, 'phone' | 'donor'>): string | nu
 
 export function formatPhone(phone: string | null | undefined) {
   if (!phone) return ''
-  if (phone.includes('*')) return phone
+  if (phone.includes('*') || (/^(\+|00)/.test(phone) && !/^(\+|00)90/.test(phone))) return phone
   const d = phone.replace(/\D/g, '')
   const local = d.length === 12 && d.startsWith('90') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d
   if (local.length !== 10) return phone
@@ -126,13 +136,8 @@ export function formatPhone(phone: string | null | undefined) {
 }
 
 export function telHref(phone: string | null | undefined): string | null {
-  if (!phone || phone.includes('*')) return null
-  const d = phone.replace(/\D/g, '')
-  if (!d) return null
-  if (d.length === 10) return `tel:0${d}`
-  if (d.length === 11 && d.startsWith('0')) return `tel:${d}`
-  if (d.length === 12 && d.startsWith('90')) return `tel:0${d.slice(2)}`
-  return `tel:+${d}`
+  const number = dialNumber(phone)
+  return number ? 'tel:' + number : null
 }
 
 /** A short two-tone chime with Web Audio (no sound file to ship). */

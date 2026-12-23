@@ -1,6 +1,7 @@
 'use client'
 
 /** Bağışçılar list in STK PRO's layout: per-column filters, column chooser, "Tüm N kaydı seç" and "Toplu İşlemler". */
+import { parseCents } from '../../../../lib/receipt-input'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -75,7 +76,7 @@ function DonorsPage() {
   }, [searchParams, router])
 
   const apiFilters = useMemo(() => {
-    const toCents = (v: string) => (v ? Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) || undefined : undefined)
+    const toCents = (v: string) => parseCents(v) ?? undefined
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(filters)) {
       if (!v || k === 'min_total' || k === 'max_total') continue

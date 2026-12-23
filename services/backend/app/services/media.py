@@ -62,10 +62,10 @@ def probe(content: bytes) -> Probe:
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Görsel en fazla 5 MB olabilir")
     try:
-        with Image.open(io.BytesIO(content)) as image:
+        with Image.open(io.BytesIO(content), formats=tuple(IMAGE_FORMATS)) as image:
             image.verify()
             fmt = image.format
-        with Image.open(io.BytesIO(content)) as image:
+        with Image.open(io.BytesIO(content), formats=tuple(IMAGE_FORMATS)) as image:
             width, height = image.size
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
         raise HTTPException(status_code=422, detail="Dosya geçerli bir görsel değil")
@@ -81,7 +81,7 @@ def _load_clean(source: Path):
     """Open an image upright (EXIF orientation applied) in a WebP-friendly mode, without metadata."""
     from PIL import Image, ImageOps
 
-    with Image.open(source) as opened:
+    with Image.open(source, formats=tuple(IMAGE_FORMATS)) as opened:
         image = ImageOps.exif_transpose(opened)
         image.load()
     if image.mode not in ("RGB", "RGBA"):
@@ -223,7 +223,7 @@ def _legacy_info(path: Path) -> tuple[int, int] | None:
     from PIL import Image
 
     try:
-        with Image.open(path) as image:
+        with Image.open(path, formats=tuple(IMAGE_FORMATS)) as image:
             return image.size
     except Exception:
         return None
@@ -293,7 +293,7 @@ async def crop_asset(db: AsyncSession, org, asset: MediaAsset, x: float, y: floa
     def run():
         from PIL import Image, ImageOps
 
-        with Image.open(source) as opened:
+        with Image.open(source, formats=tuple(IMAGE_FORMATS)) as opened:
             width, height = ImageOps.exif_transpose(opened).size
         box = {
             "x": int(round(x * width)), "y": int(round(y * height)),

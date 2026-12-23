@@ -1,6 +1,7 @@
 'use client'
 
 /** Receipt corrections on the donor card: remove a receipt with its bank match, move it, merge duplicate cards. */
+import { parseCents } from '../../../lib/receipt-input'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import axios from 'axios'
@@ -144,7 +145,7 @@ export function MergeDonorDialog({ donorId, donorName, onClose }: { donorId: str
   )
 }
 
-const toCents = (value: string) => Math.round(Number(value.replace(/\./g, '').replace(',', '.')) * 100) || 0
+const toCents = (v: string) => parseCents(v) ?? 0
 const fromCents = (cents: number) => (cents / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2, useGrouping: false })
 
 /** STK PRO "makbuzu düzenle": one item's campaign and, on staff receipts without a bank/card payment, its amount. */

@@ -1,5 +1,6 @@
 'use client'
 
+import { parseCents } from '../../../../lib/receipt-input'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -204,7 +205,7 @@ export default function AdminSubscriptionsPage() {
   const load = useCallback(async (targetPage = page, search = q, st = statusFilter) => {
     setLoading(true)
     try {
-      const toCents = (v: string) => (v ? Math.round(Number(v.replace(',', '.')) * 100) : undefined)
+      const toCents = (v: string) => parseCents(v) ?? undefined
       const params: Record<string, unknown> = {
         limit: PAGE_SIZE,
         offset: (targetPage - 1) * PAGE_SIZE,

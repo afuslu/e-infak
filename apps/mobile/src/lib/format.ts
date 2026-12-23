@@ -1,3 +1,4 @@
+import { dialNumber } from './receipt-input';
 import { Linking, Platform } from 'react-native';
 
 /** Tam tutarlar kuruşsuz, diğerleri kuruşlu (1.250 ₺ / 1.250,50 ₺). */
@@ -34,21 +35,7 @@ export function compactAmount(cents: number | null | undefined): string {
 }
 
 /** "1.250,50", "1.250" ya da "1250.5" → kuruş. Geçersizse null. */
-export function toCents(text: string): number | null {
-  let t = (text || '').trim().replace(/\s|[₺$€]|(?:TRY|USD|EUR|TL)$/gi, '');
-  if (!t) return null;
-  if (t.includes(',')) {
-    t = t.replace(/\./g, '').replace(',', '.');
-  } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
-    // Türkçe binlik nokta ayracı ("1.250", "10.000"): ondalık değil tam sayıdır.
-    t = t.replace(/\./g, '');
-  } else if ((t.match(/\./g) || []).length > 1) {
-    return null;
-  }
-  const value = Number(t);
-  if (!Number.isFinite(value) || value < 0) return null;
-  return Math.round(value * 100);
-}
+export { parseCents as toCents } from './receipt-input';
 
 export function centsToInput(cents: number | null | undefined): string {
   if (cents === null || cents === undefined) return '';
@@ -101,7 +88,7 @@ export function initials(name?: string | null): string {
 
 /** Maskeli numara (0532 *** ** 12) aranamaz. */
 export function isDialable(phone?: string | null): boolean {
-  return !!phone && !phone.includes('*') && phone.replace(/\D/g, '').length >= 10;
+  return !!dialNumber(phone);
 }
 
 function intl(phone: string): string {
@@ -113,7 +100,8 @@ function intl(phone: string): string {
 }
 
 export function call(phone: string) {
-  Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {});
+  const number = dialNumber(phone);
+  if (number) Linking.openURL('tel:' + number).catch(() => {});
 }
 
 export function whatsapp(phone: string, text?: string) {

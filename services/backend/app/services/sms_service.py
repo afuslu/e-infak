@@ -252,6 +252,19 @@ async def build_context(db: AsyncSession, org_id: UUID, *, donor=None, donation=
             makbuz_no=donation.official_receipt_no or donation.receipt_number or "",
             tarih=_date(donation.paid_at or donation.created_at), kimin_adina=donation.on_behalf_of or "",
         )
+        if (donation.payment_details or {}).get("receipt_group"):
+            from app.services.receipt_lines import receipt_print_data
+            lines = (await receipt_print_data(db, donation))["lines"] or []
+            if lines:
+                totals = {}
+                for _, cents, cur, *_ in lines:
+                    totals[cur] = totals.get(cur, 0) + cents
+                context["bagis_kalemi"] = ", ".join(dict.fromkeys(line[0] for line in lines))
+                if len(totals) == 1:
+                    context["tutar"] = format_amount(next(iter(totals.values())))
+                else:
+                    context.update(tutar=" + ".join(f"{format_amount(n)} {_currency(c)}" for c, n in totals.items()),
+                                   para_birimi="")
     for name, value in (extra or {}).items():
         name = VARIABLE_ALIASES.get(name, name)
         if name in SMS_VARIABLES and value is not None:
@@ -528,6 +541,29 @@ async def process_in(session: AsyncSession, message_id) -> str:
         return "skipped"
     if message.send_after > datetime.now(timezone.utc):
         return "not_due"
+    if message.source == "abandoned":
+        from app.models.automation import ConsentRecord
+        from app.models.organization import Organization
+        from app.models.payment import PaymentOrder, PaymentOrderStatus
+        from app.core.plans import Feature, org_features
+
+        order = await session.get(PaymentOrder, message.related_id)
+        org = await session.get(Organization, message.organization_id)
+        donor = await session.get(Donor, message.donor_id) if message.donor_id else None
+        consent = await session.scalar(select(ConsentRecord.granted).where(
+            ConsentRecord.organization_id == message.organization_id, ConsentRecord.donor_id == message.donor_id,
+            ConsentRecord.consent_type == "sms_marketing",
+        ).order_by(ConsentRecord.created_at.desc(), ConsentRecord.granted.asc()).limit(1))
+        if (not order or order.organization_id != message.organization_id
+                or order.status != PaymentOrderStatus.PENDING or order.donor_id != message.donor_id
+                or not org or not org.is_active or not (org.settings or {}).get("abandoned_sms")
+                or Feature.SMS_DONATION not in org_features(org) or not consent
+                or not donor or not donor.allow_sms or donor.sms_opt_out
+                or phone_key(donor.phone or "") != phone_key(message.phone)):
+            message.status = "cancelled"
+            message.error = "Ödeme veya iletişim izni değişti"
+            await session.commit()
+            return "cancelled"
     if message.commercial and message.donor_id:
         allow = (await session.execute(select(Donor.allow_sms).where(Donor.id == message.donor_id))).scalar_one_or_none()
         if allow is False:

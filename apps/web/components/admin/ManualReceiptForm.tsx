@@ -7,6 +7,7 @@ import { adminApiBase, adminAuthHeaders, adminGet, adminSend, apiErrorMessage, u
 import { Label, TextArea, TextInput, ghostButton, inputClass, primaryButton } from './FormKit'
 import { QuickSmsDialog } from './QuickSmsDialog'
 import { WhatsAppIcon } from './ui'
+import { parseCents } from '../../lib/receipt-input'
 import { smsAmount } from '../../lib/sms'
 import { campaignIntents, type IntentCampaign } from '../../lib/campaign-intents'
 
@@ -18,7 +19,7 @@ interface Line { campaign_id: string; amount: string; currency: string; quantity
 const emptyLine = (): Line => ({ campaign_id: '', amount: '', currency: 'TRY', quantity: '1', on_behalf_of: '', on_behalf_of_phone: '', intent: '', self: false })
 /** Kurban, adak, akika: the receipt needs the name the animal is sacrificed for (the server checks it too). */
 const needsName = (c?: CampaignRef) => Boolean(c && (['kurban', 'adak', 'akika'].includes(c.category || '') || c.campaign_type === 'kurban'))
-const toCents = (value: string) => Math.round(Number(value.replace(/\./g, '').replace(',', '.')) * 100) || 0
+const toCents = (value: string) => parseCents(value) ?? 0
 const nowTime = () => new Date().toTimeString().slice(0, 5)
 
 interface BookRef { id: string; series: string; branch: string | null; status: string; next_label: string | null; remaining: number; holder_name: string | null }
@@ -108,11 +109,14 @@ export function ManualReceiptForm({
     return () => clearTimeout(t)
   }, [donorQuery, donor])
 
-  const amountCents = useMemo(
-    () => (kurban ? kurban.pricePerShareCents * shareCount : lines.reduce((sum, l) => sum + toCents(l.amount), 0)),
-    [lines, kurban, shareCount],
-  )
-  const currencies = [...new Set(lines.map((l) => l.currency))]
+  const totals = useMemo(() => {
+    const result = new Map<string, number>()
+    if (kurban) result.set('TRY', kurban.pricePerShareCents * shareCount)
+    else for (const line of lines) result.set(line.currency, (result.get(line.currency) || 0) + toCents(line.amount))
+    return [...result.entries()]
+  }, [lines, kurban, shareCount])
+  const amountCents = totals[0]?.[1] || 0
+  const totalText = totals.map(([cur, cents]) => smsAmount(cents) + ' ' + (cur === 'TRY' ? 'TL' : cur)).join(' + ')
   const firstCampaign = kurban ? kurban.campaignId : lines.find((l) => l.campaign_id)?.campaign_id || ''
 
   const smsPhone = donor ? donor.phone : newDonor.phone
@@ -334,7 +338,7 @@ export function ManualReceiptForm({
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Bağış Ekle
               </button>
               <span className="font-bold text-gray-700">
-                Toplam {currencies.length === 1 ? `${(amountCents / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${currencies[0] === 'TRY' ? '₺' : currencies[0]}` : 'farklı para birimleri'}
+                Toplam {totalText}
               </span>
             </div>
           </div>
@@ -407,11 +411,10 @@ export function ManualReceiptForm({
             .map((id) => campaigns.find((c) => c.id === id)?.title)
             .filter(Boolean)
             .join(', ')
-          const currencySymbol = currencies[0] === 'TRY' || kurban ? '₺' : currencies[0]
           const defaultWaText = [
             `Merhaba${donorName ? ` ${donorName}` : ''},`,
             amountCents > 0
-              ? `${smsAmount(amountCents)} ${currencySymbol}${itemTitles ? ` (${itemTitles})` : ''} bağışınız için teşekkür ederiz.`
+              ? `${totalText}${itemTitles ? ` (${itemTitles})` : ''} bağışınız için teşekkür ederiz.`
               : `${itemTitles ? `${itemTitles} ` : ''}bağışınız için teşekkür ederiz.`,
           ].join(' ')
           const waHref = whatsappUrl(smsPhone, smsBody || defaultWaText)
@@ -452,8 +455,8 @@ export function ManualReceiptForm({
             target={{
               donorId: donor?.id, name: donor?.full_name || `${newDonor.first_name} ${newDonor.last_name}`.trim(), phone: smsPhone,
               variables: {
-                tutar: amountCents > 0 ? smsAmount(amountCents) : '',
-                para_birimi: currencies[0] === 'TRY' || kurban ? 'TL' : currencies[0],
+                tutar: totals.length > 1 ? totalText : amountCents > 0 ? smsAmount(amountCents) : '',
+                para_birimi: totals.length > 1 ? '' : totals[0]?.[0] === 'TRY' ? 'TL' : totals[0]?.[0],
                 bagis_kalemi: (kurban ? [kurban.campaignId] : lines.map((l) => l.campaign_id))
                   .map((id) => campaigns.find((c) => c.id === id)?.title).filter(Boolean).join(', '),
                 kimin_adina: kurban ? kurbanBehalf : lines.map(behalfOf).filter(Boolean).join(', '),

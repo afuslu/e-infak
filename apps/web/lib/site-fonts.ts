@@ -5,7 +5,7 @@
  * and a `--ff-<key>` variable, and the browser downloads just the families in use.
  */
 import {
-  Amiri, Cairo, Caveat, Inter, Lora, Merriweather, Montserrat, Nunito, Open_Sans, Outfit,
+  Amiri, Cairo, Caveat, Inter, Lora, Montserrat, Nunito, Open_Sans, Outfit,
   Playfair_Display, Poppins, Public_Sans, Roboto_Slab,
 } from 'next/font/google'
 
@@ -16,7 +16,6 @@ const poppins = Poppins({ subsets: ['latin', 'latin-ext'], weight: ['400', '500'
 const montserrat = Montserrat({ subsets: ['latin', 'latin-ext'], variable: '--ff-montserrat', preload: false })
 const nunito = Nunito({ subsets: ['latin', 'latin-ext'], variable: '--ff-nunito', preload: false })
 const openSans = Open_Sans({ subsets: ['latin', 'latin-ext'], variable: '--ff-open-sans', preload: false })
-const merriweather = Merriweather({ subsets: ['latin', 'latin-ext'], weight: ['400', '700', '900'], variable: '--ff-merriweather', preload: false })
 const playfair = Playfair_Display({ subsets: ['latin', 'latin-ext'], variable: '--ff-playfair', preload: false })
 const robotoSlab = Roboto_Slab({ subsets: ['latin', 'latin-ext'], variable: '--ff-roboto-slab', preload: false })
 const cairo = Cairo({ subsets: ['arabic', 'latin', 'latin-ext'], variable: '--ff-cairo', preload: false })
@@ -27,5 +26,5 @@ const amiri = Amiri({ subsets: ['arabic', 'latin', 'latin-ext'], weight: ['400',
 
 /** Put on <html>: declares every `--ff-*` variable. */
 export const fontVariables = [
-  publicSans, lora, inter, poppins, montserrat, nunito, openSans, merriweather, playfair, robotoSlab, cairo, amiri, outfit, caveat,
+  publicSans, lora, inter, poppins, montserrat, nunito, openSans, playfair, robotoSlab, cairo, amiri, outfit, caveat,
 ].map((f) => f.variable).join(' ')

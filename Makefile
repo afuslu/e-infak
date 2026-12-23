@@ -1,4 +1,4 @@
-PNPM ?= $(shell command -v pnpm 2>/dev/null || echo "corepack pnpm")
+PNPM ?= corepack pnpm
 
 .PHONY: help install dev build clean docker-up docker-down migrate seed test quality
 
@@ -13,13 +13,13 @@ install: ## Install all dependencies
 	cd services/backend && pip install -r requirements.txt
 
 dev: ## Start development servers
-	docker-compose up -d postgres redis
+	docker compose up -d --wait postgres redis
 	@echo "Waiting for databases..."
-	@sleep 3
+	$(MAKE) migrate
 	@echo "Starting backend..."
-	cd services/backend && uvicorn app.main:app --reload &
-	@echo "Starting frontend..."
-	$(PNPM) --filter @e-infak/web dev
+	(cd services/backend && exec uvicorn app.main:app --reload --port 8020) & \
+	api_pid=$$!; trap 'kill "$$api_pid" 2>/dev/null || true' EXIT; \
+	INTERNAL_API_URL=http://127.0.0.1:8020 $(PNPM) --filter @e-infak/web dev
 
 build: ## Build all packages
 	$(PNPM) build
@@ -31,13 +31,13 @@ clean: ## Clean build artifacts and dependencies
 	find . -type d -name ".pytest_cache" -exec rm -rf {} +
 
 docker-up: ## Start all services with Docker
-	docker-compose up -d
+	docker compose up -d
 
 docker-down: ## Stop all Docker services
-	docker-compose down
+	docker compose down
 
 docker-logs: ## Show Docker logs
-	docker-compose logs -f
+	docker compose logs -f
 
 migrate: ## Run database migrations
 	cd services/backend && alembic upgrade head
@@ -65,8 +65,8 @@ format: ## Format code
 	cd services/backend && black app
 
 db-reset: ## Reset database (WARNING: deletes all data)
-	docker-compose down -v
-	docker-compose up -d postgres redis
-	@sleep 3
+	docker compose down -v
+	docker compose up -d --wait postgres redis
+	$(MAKE) migrate
 	make migrate
 	make seed

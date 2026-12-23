@@ -64,13 +64,13 @@ class ReminderPatch(BaseModel):
 def _out(reminder: DonorReminder, donor: Optional[Donor], author: Optional[User] = None) -> dict:
     return {
         "id": str(reminder.id),
-        "content": reminder.content,
+        "content": svc.redact_phones(reminder.content, masked),
         "remind_at": reminder.remind_at.isoformat(),
         "repeat": reminder.repeat,
         "source": reminder.source,
         "notified_at": reminder.notified_at.isoformat() if reminder.notified_at else None,
         "completed_at": reminder.completed_at.isoformat() if reminder.completed_at else None,
-        "phone": reminder.phone,
+        "phone": masked(reminder.phone),
         "donor": {"id": str(donor.id), "name": donor.full_name, "phone": masked(donor.phone)} if donor else None,
         "author": f"{author.first_name or ''} {author.last_name or ''}".strip() or author.email if author else None,
     }
@@ -331,10 +331,10 @@ async def import_reminders(
         first, last = svc.suggested_name(row.content)
         duplicate = (row.content, when) in existing
         preview.append({
-            "content": row.content,
+            "content": svc.redact_phones(row.content, masked),
             "remind_at": when.isoformat(),
             "date_missing": row.remind_at is None,
-            "phone": row.phone,
+            "phone": masked(row.phone),
             "donor": {"id": str(donor.id), "name": donor.full_name} if donor else None,
             "suggested_name": f"{first} {last}".strip() or None,
             "duplicate": duplicate,

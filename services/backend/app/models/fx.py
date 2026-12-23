@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Numeric, String
+from sqlalchemy import Column, Date, DateTime, Numeric, String
 from sqlalchemy.sql import func
 from app.core.db import Base
 
@@ -10,3 +10,11 @@ class FxRate(Base):
     currency = Column(String(3), primary_key=True)
     rate_try = Column(Numeric(14, 6), nullable=False)
     fetched_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FxHistory(Base):
+    """TCMB selling rates by publication day, retained for backdated receipts."""
+    __tablename__ = "fx_history"
+    currency = Column(String(3), primary_key=True)
+    published_on = Column(Date, primary_key=True)
+    rate_try = Column(Numeric(14, 6), nullable=False)

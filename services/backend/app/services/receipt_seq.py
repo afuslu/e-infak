@@ -10,9 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.donation import Donation
 
 
+async def lock_receipts(db: AsyncSession, organization_id: UUID) -> None:
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"receipt_seq:{organization_id}"})
+
+
 async def next_receipt_seq(db: AsyncSession, organization_id: UUID) -> int:
     """Next number; a transaction-scoped advisory lock keeps two receipts from taking the same one."""
-    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"receipt_seq:{organization_id}"})
+    await lock_receipts(db, organization_id)
     from app.models.organization import Organization
 
     org = await db.get(Organization, organization_id)

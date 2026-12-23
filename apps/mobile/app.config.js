@@ -31,11 +31,19 @@ module.exports = ({ config }) => {
       backgroundColor: profile.adaptiveColor,
     },
   };
-  // Google Services JSON sadece e-İnfak paket adına kayıtlı; ayrı Firebase eklenene kadar kaldırılır.
-  // Firebase'de bu paket kaydedilip dosya eklenince (google-services.<kurum>.json) bildirimler açılır.
-  const firebase = `./google-services.${tenantKey}.json`;
-  if (fs.existsSync(path.join(__dirname, firebase))) expo.android.googleServicesFile = firebase;
-  else delete expo.android.googleServicesFile;
+  const firebase = process.env.TENANT_GOOGLE_SERVICES_FILE || './google-services.' + tenantKey + '.json';
+  const source = path.resolve(__dirname, firebase);
+  if (fs.existsSync(source)) {
+    const clients = JSON.parse(fs.readFileSync(source, 'utf8')).client || [];
+    if (!clients.some((c) => c.client_info?.android_client_info?.package_name === profile.packageAndroid))
+      throw new Error('Firebase paket adı uyuşmuyor — ' + profile.packageAndroid);
+    expo.android.googleServicesFile = firebase;
+  } else {
+    if (process.env.TENANT_GOOGLE_SERVICES_FILE || (process.env.EAS_BUILD_PLATFORM === 'android' &&
+        process.env.EAS_BUILD_PROFILE?.endsWith('-production')))
+      throw new Error('Android bildirim yapılandırması eksik — ' + profile.packageAndroid);
+    delete expo.android.googleServicesFile;
+  }
 
   expo.plugins = (expo.plugins || []).map((plugin) => {
     if (Array.isArray(plugin) && plugin[0] === 'expo-notifications') {

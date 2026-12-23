@@ -8,6 +8,22 @@ assert.ok(dist, 'MOBILE_TEST_DIST gerekli');
 
 // Hafıza içi localStorage + React Native / Expo modül mock'ları
 const store = new Map();
+const platform = { OS: 'web' };
+let failWrite = false;
+class LocalFile {
+  constructor(root,name) { this.key = root + name; }
+  get exists() { return store.has(this.key); }
+  async text() { return store.get(this.key); }
+  write(data) {
+    store.set(this.key, failWrite ? '{' : data);
+    if (failWrite) throw new Error('disk');
+  }
+  moveSync(target, options) {
+    assert.ok(options.overwrite);
+    store.set(target.key, store.get(this.key));
+    store.delete(this.key);
+  }
+}
 globalThis.localStorage = {
   getItem: (k) => (store.has(k) ? store.get(k) : null),
   setItem: (k, v) => store.set(k, String(v)),
@@ -19,7 +35,7 @@ const origLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === 'react-native') {
     return {
-      Platform: { OS: 'web' },
+      Platform: platform,
       Linking: { openURL: async () => {} },
     };
   }
@@ -31,7 +47,7 @@ Module._load = function (request, parent, isMain) {
     };
   }
   if (request === 'expo-file-system') {
-    return { File: class {}, Paths: { document: '' } };
+    return { File: LocalFile, Paths: { document: '' } };
   }
   if (request.startsWith('@/')) {
     return origLoad.call(this, path.join(dist, request.slice(2)), parent, isMain);
@@ -267,5 +283,113 @@ test('tenants: tüm white-label kurumların varlık, EAS ve Expo yapılandırmas
       if (prevTenant === undefined) delete process.env.EXPO_PUBLIC_TENANT;
       else process.env.EXPO_PUBLIC_TENANT = prevTenant;
     }
+  }
+});
+
+const entry = {kind:'receipt', label:'Örnek', endpoint:'/donations/manual', useAf:true,
+  body:{idempotency_key:'trial', lines:[{amount_cents:10000}]}};
+test('Makbuzlarda uluslararası tutarlar ve numaralar', () => {
+  for (const s of ['1.250,50', '1250.50', '1,250.50']) assert.equal(format.toCents(s),125050);
+  assert.equal(format.toCents('12.50'),1250);
+  assert.equal(format.toCents('1.250'),125000);
+  for (const s of ['12.3.4,56', '1e3', '-1', '1,234', '0.0.0', '1 2', '']) assert.equal(format.toCents(s), null);
+  assert.ok(format.isDialable('+44 20 7123 4567'));
+  assert.ok(!format.isDialable('0532 *** 22 33'));
+});
+
+test('Saha kuyruğuna eşzamanlı ekleme ve silme kayıp oluşturmaz', async () => {
+  store.clear();
+  offline.setOfflineOwner('a:1');
+  const rows = await Promise.all(Array.from({length:30}, () => offline.enqueueOffline(entry)));
+  assert.equal((await offline.listOfflineQueue()).length,30);
+  await Promise.all([offline.removeOfflineItem(rows[1].id), offline.enqueueOffline(entry)]);
+  assert.equal((await offline.listOfflineQueue()).length,30);
+  const promise=offline.enqueueOffline(entry);
+  const cache=offline.campaignCacheKey();
+  offline.setOfflineOwner('b:2');
+  assert.equal((await promise).owner,'a:1');
+  assert.notEqual(cache, offline.campaignCacheKey());
+  assert.equal((await offline.listOfflineQueue()).length,0);
+  assert.equal(await offline.countForeignOfflineItems(),31);
+});
+
+test('Hesap değişince sonraki istek ve 401 tekrarı durur', async () => {
+  for (const status of [201,401]) {
+    store.clear();
+    offline.setOfflineOwner('a:1');
+    await offline.enqueueOffline(entry);
+    await offline.enqueueOffline(entry);
+    let calls=0;
+    globalThis.fetch=async () => {
+      calls++;
+      offline.setOfflineOwner('b:2');
+      return {ok:status===201, status, text:async ()=>'{}'};
+    };
+    await offline.syncOfflineQueue();
+    assert.equal(calls,1);
+    assert.equal(await offline.countForeignOfflineItems(),status===201?1:2);
+  }
+});
+
+test('Sahipsiz kayıt gönderilmez, bozuk kayıt ezilmez', async () => {
+  store.clear();
+  const key='einfak_offline_queue_v1';
+  store.set(key, JSON.stringify([{...entry,id:'eski'}]));
+  assert.equal((await offline.listOfflineQueue()).length,0);
+  assert.equal(await offline.countForeignOfflineItems(),1);
+  store.set(key,'{');
+  await assert.rejects(offline.enqueueOffline(entry));
+  assert.equal(store.get(key),'{');
+});
+
+test('Reddedilmiş makbuza isim eklenirken işlem anahtarı ve tutar korunur', async () => {
+  store.clear();
+  await offline.enqueueOffline(entry);
+  globalThis.fetch=async()=>({ok:false,status:422,text:async()=>'{}'});
+  await offline.syncOfflineQueue();
+  const [item]=await offline.listOfflineQueue();
+  assert.ok(item.rejected);
+  await offline.correctReceiptNames(item.id,['Ada']);
+  const [edited]=await offline.listOfflineQueue();
+  assert.deepEqual(edited.body.lines,[{amount_cents:10000,on_behalf_of:'Ada'}]);
+  assert.equal(edited.body.idempotency_key,'trial');
+  assert.ok(!edited.rejected);
+});
+
+test('Kuruma özel Android üretim derlemesi yanlış Firebase paketini kabul etmez', () => {
+  const saved={...process.env};
+  try {
+    process.env.EXPO_PUBLIC_TENANT='hicret-dernegi';
+    process.env.EAS_BUILD_PLATFORM='android';
+    process.env.EAS_BUILD_PROFILE='hicret-dernegi-production';
+    process.env.TENANT_GOOGLE_SERVICES_FILE='./google-services.json';
+    const config=require('../app.config.js');
+    assert.throws(()=>config({config:{}}), /Firebase|eksik/);
+    process.env.TENANT_GOOGLE_SERVICES_FILE='./missing-example.json';
+    assert.throws(()=>config({config:{}}), /eksik/);
+  } finally {process.env=saved;}
+});
+
+test('Expo Router, SVG seçici ve iOS plist bağımlılıkları', () => {
+  assert.equal(require('query-string').parse('ad=Ay%C5%9Fe%20Can').ad,'Ayşe Can');
+  const plist = require('simple-plist');
+  assert.equal(plist.parse(plist.stringify({version:'1'})).version,'1');
+  assert.equal(typeof require('css-select').compile('svg > path:first-child'),'function');
+});
+
+test('Yerel yazma kesilirse son sağlam kuyruk yeniden açılabilir', async () => {
+  store.clear();
+  platform.OS = 'android';
+  offline.setOfflineOwner('deneme:1');
+  try {
+    const first = await offline.enqueueOffline(entry);
+    failWrite = true;
+    await assert.rejects(offline.enqueueOffline(entry));
+    offline.setOfflineOwner(null);
+    offline.setOfflineOwner('deneme:1');
+    assert.deepEqual((await offline.listOfflineQueue()).map((i) => i.id), [first.id]);
+  } finally {
+    platform.OS = 'web';
+    failWrite = false;
   }
 });

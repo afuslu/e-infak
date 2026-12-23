@@ -242,7 +242,8 @@ async def fund_water_well(db: AsyncSession, donation: Donation, donor: Donor) ->
     )).scalar_one_or_none()
     if not well:
         return None
-    try_cents, _ = await fx.convert(db, donation.amount_cents, donation.currency or "TRY", "TRY")
+    try_cents, _ = await fx.convert(db, donation.amount_cents, donation.currency or "TRY", "TRY", paid_at=donation.paid_at)
+    donation.payment_details = {**(donation.payment_details or {}), "well_cents": try_cents or 0}
     if try_cents and try_cents > 0:
         well.collected_cents = (well.collected_cents or 0) + try_cents
         if well.funding_model == "hisseli" and well.share_price_cents:
@@ -357,8 +358,10 @@ async def on_donation_cancelled(db: AsyncSession, donation: Donation) -> dict:
             WaterWell.donation_campaign_id == donation.campaign_id,
         ).with_for_update()
     )).scalar_one_or_none()
-    if well and donation.currency == "TRY":
-        well.collected_cents = max(0, (well.collected_cents or 0) - donation.amount_cents)
+    if well:
+        details = donation.payment_details or {}
+        added = details.get("well_cents", details.get("donor_total_cents", donation.amount_cents if donation.currency == "TRY" else 0))
+        well.collected_cents = max(0, (well.collected_cents or 0) - added)
     well_shares = (await db.execute(select(WellShare).where(WellShare.donation_id == donation.id))).scalars().all()
     for ws in well_shares:
         await db.delete(ws)

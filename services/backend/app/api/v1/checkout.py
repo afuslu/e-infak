@@ -16,7 +16,7 @@ from app.services.donation_hooks import (kurban_campaign_ids, on_donation_cancel
                                          require_on_behalf)
 from app.services import donation_options
 from app.services.bank_account import transfer_account
-from app.services.fx import add_to_campaign, add_to_donor, remove_from_campaign, remove_from_donor
+from app.services.fx import add_to_campaign, add_to_donor, reverse_totals
 from app.payments import PROVIDERS, build_provider, provider_for, provider_key_for
 from app.payments.base import CheckoutContext, CheckoutLine, PaymentProviderError, PaymentResult
 from app.services.tenant_credentials import get_credentials
@@ -266,7 +266,7 @@ async def _finalize_paid_order(
     issued_by_id: UUID | None = None,
 ) -> list[str]:
     await lock_order(db, order)
-    if order.status == PaymentOrderStatus.PAID:
+    if order.status in (PaymentOrderStatus.PAID, PaymentOrderStatus.PARTIALLY_REFUNDED, PaymentOrderStatus.REFUNDED):
         result = await db.execute(
             select(Donation.id).where(
                 Donation.payment_order_item_id.in_([item.id for item in order.items])
@@ -498,6 +498,9 @@ async def create_checkout_session(
         await require_on_behalf(db, [(campaigns[i.campaign_id], i.on_behalf_of, i.metadata) for i in payload.items])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if total_cents > 2_147_483_647:
+        raise HTTPException(status_code=422, detail="Sepet toplamı işlem sınırını aşıyor")
 
     auth_donor = await _authenticated_donor(request, org_id, db)
     donor, payer_contact = await _get_or_create_donor(org_id, payload.donor, db, authenticated_donor=auth_donor)
@@ -789,7 +792,8 @@ async def _settle(db: AsyncSession, provider_key: str, data: dict) -> tuple[Paym
     return order, False
 
 
-@router.api_route("/payments/{provider_key}/return", methods=["GET", "POST"])
+@router.get("/payments/{provider_key}/return")
+@router.post("/payments/{provider_key}/return")
 async def payment_return(provider_key: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Browser return from the provider's payment page."""
     data = dict(await request.form()) if request.method == "POST" else dict(request.query_params)
@@ -856,6 +860,20 @@ class RefundIn(BaseModel):
     donation_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
 
+@router.get("/admin/payments/{checkout_id}/refunds")
+async def refund_history(request: Request, checkout_id: UUID, db: AsyncSession = Depends(get_db),
+                         current_user: User = Depends(require_module("bank", "receipts"))):
+    """Read-only reconciliation. Only bank evidence can establish an ambiguous refund."""
+    org_id = UUID(request.state.organization_id)
+    rows = (await db.scalars(select(PaymentRefund).where(
+        PaymentRefund.organization_id == org_id, PaymentRefund.payment_order_id == checkout_id,
+    ).order_by(PaymentRefund.created_at.desc()))).all()
+    return [{"refund_id": str(r.id), "amount_cents": r.amount_cents, "status": r.status,
+             "donation_ids": r.donation_ids, "created_at": r.created_at, "completed_at": r.completed_at,
+             "provider_transaction_id": r.provider_transaction_id, "failure_message": r.failure_message}
+            for r in rows]
+
+
 @router.post("/admin/payments/{checkout_id}/refund")
 async def refund_payment(
     request: Request,
@@ -874,6 +892,19 @@ async def refund_payment(
     if not order or str(order.organization_id) != request.state.organization_id:
         raise HTTPException(status_code=404, detail="Ödeme bulunamadı")
     await lock_order(db, order)
+    refunds = (await db.execute(select(PaymentRefund).where(
+        PaymentRefund.payment_order_id == order.id, PaymentRefund.organization_id == order.organization_id,
+    ).order_by(PaymentRefund.created_at.desc()))).scalars().all()
+    requested = sorted(str(i) for i in set(payload.donation_ids))
+    for previous in refunds:
+        if previous.status == "completed" and previous.donation_ids and (
+            (requested and previous.donation_ids == requested)
+            or (not requested and order.status == PaymentOrderStatus.REFUNDED)
+        ):
+            return {"status": order.status.value, "amount_cents": previous.amount_cents,
+                    "pg_tran_id": previous.provider_transaction_id, "refund_id": str(previous.id), "duplicate": True}
+    if any(r.status in ("pending", "review") for r in refunds):
+        raise HTTPException(status_code=409, detail="Önceki iadenin banka sonucu kesinleşmedi. Mutabakat gerekli.")
     if order.status not in (PaymentOrderStatus.PAID, PaymentOrderStatus.PARTIALLY_REFUNDED):
         raise HTTPException(status_code=409, detail="Yalnızca tamamlanan ödeme iade edilebilir")
     attempt = next((item for item in order.attempts if item.pg_tran_id and item.provider != "bank_transfer"), None)
@@ -905,6 +936,32 @@ async def refund_payment(
     if slaughtered:
         raise HTTPException(status_code=409, detail="Bu ödemeye ait kurban kesilmiş; iade yapılamaz")
     provider = await attempt_provider(db, order, attempt)
+    # Save the exact operation before making the irreversible external call.
+    # A crash after this commit leaves a visible pending operation and blocks retries.
+    refund = PaymentRefund(
+        organization_id=order.organization_id, payment_order_id=order.id,
+        donation_ids=sorted(str(d.id) for d in donations), amount_cents=cents,
+        status="pending", requested_by_id=current_user.id,
+    )
+    db.add(refund)
+    await db.commit()
+    # Recheck under lock after the intent commit, including any concurrent receipt edits.
+    await lock_order(db, order)
+    donations = (await db.execute(select(Donation).where(
+        Donation.id.in_([UUID(i) for i in refund.donation_ids]),
+        Donation.organization_id == order.organization_id,
+        Donation.status == DonationStatus.CONFIRMED,
+    ).order_by(Donation.id).with_for_update().execution_options(populate_existing=True))).scalars().all()
+    shares = (await db.execute(select(KurbanShare.status).where(
+        KurbanShare.donation_id.in_([d.id for d in donations])
+    ).with_for_update())).scalars().all()
+    if (len(donations) != len(refund.donation_ids) or sum(d.amount_cents for d in donations) != cents
+            or order.status not in (PaymentOrderStatus.PAID, PaymentOrderStatus.PARTIALLY_REFUNDED)
+            or KurbanStatus.SLAUGHTERED in shares):
+        refund.status = "failed"
+        refund.failure_message = "İade öncesi kayıt değişti. Bankaya gönderilmedi."
+        await db.commit()
+        raise HTTPException(status_code=409, detail=refund.failure_message)
     try:
         outcome = await provider.refund(
             merchant_payment_id=order.merchant_payment_id,
@@ -913,22 +970,19 @@ async def refund_payment(
             currency=order.currency,
             customer_ip=request.client.host if request.client else "127.0.0.1",
         )
-    except PaymentProviderError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    refund = PaymentRefund(
-        organization_id=order.organization_id,
-        payment_order_id=order.id,
-        amount_cents=cents,
-        status="pending",
-        requested_by_id=current_user.id,
-    )
-    db.add(refund)
+    except Exception as exc:
+        refund.status = "review"
+        refund.failure_message = "Banka yanıtı alınamadı. Tekrar göndermeden önce bankadan doğrulayın."
+        await db.commit()
+        raise HTTPException(status_code=502, detail=refund.failure_message) from exc
     if not outcome.ok:
         refund.status = "failed"
         refund.failure_message = outcome.message
         await db.commit()
         raise HTTPException(status_code=502, detail=outcome.message or "Banka iadeyi reddetti")
     now = datetime.now(timezone.utc)
+    from app.services.receipt_lines import suppress_receipt
+    await suppress_receipt(db, order.organization_id, [d.id for d in donations])
     refund.status = "completed"
     refund.provider_transaction_id = outcome.provider_transaction_id
     refund.completed_at = now
@@ -940,10 +994,11 @@ async def refund_payment(
         donation.refunded_at = now
         await on_donation_cancelled(db, donation)
         refunded_campaign = await db.get(Campaign, donation.campaign_id)
-        if refunded_campaign:
-            remove_from_campaign(donation, refunded_campaign)
-        if order.donor:
-            remove_from_donor(order.donor, donation)
+        donor = await db.get(Donor, donation.donor_id) if donation.donor_id else None
+        await reverse_totals(db, donation, refunded_campaign, donor)
+        if donor:
+            from app.api.v1.crm import _refresh_donation_dates
+            await _refresh_donation_dates(db, donor)
         db.add(OutboxEvent(
             organization_id=order.organization_id, aggregate_type="donation", aggregate_id=donation.id,
             event_type="webhook.donation.refunded",
@@ -952,8 +1007,8 @@ async def refund_payment(
     db.add(
         OutboxEvent(
             organization_id=order.organization_id,
-            aggregate_type="payment_order",
-            aggregate_id=order.id,
+            aggregate_type="payment_refund",
+            aggregate_id=refund.id,
             event_type="payment.refunded",
             payload={"order_id": str(order.id), "amount_cents": cents},
         )
@@ -966,7 +1021,7 @@ async def refund_payment(
                     details={"order_id": str(order.id), "amount_cents": cents,
                              "donations": [str(d.id) for d in donations]}))
     await db.commit()
-    return {"status": order.status.value, "amount_cents": cents, "pg_tran_id": outcome.provider_transaction_id}
+    return {"status": order.status.value, "amount_cents": cents, "pg_tran_id": outcome.provider_transaction_id, "refund_id": str(refund.id)}
 
 
 @router.post("/admin/donations/{donation_id}/refund")
@@ -984,10 +1039,19 @@ async def refund_by_donation(
     order = await db.get(PaymentOrder, item.order_id) if item else None
     if not order:
         raise HTTPException(status_code=404, detail="Ödeme bulunamadı")
+    if donation.status == DonationStatus.REFUNDED:
+        previous = await db.scalar(select(PaymentRefund).where(
+            PaymentRefund.organization_id == order.organization_id, PaymentRefund.payment_order_id == order.id,
+            PaymentRefund.status == "completed", PaymentRefund.donation_ids.contains([str(donation.id)])))
+        if not previous:
+            raise HTTPException(status_code=409, detail="Bu kalem daha önce iade edildi")
+        return await refund_payment(request, order.id, RefundIn(donation_ids=previous.donation_ids), db, current_user)
     lines = (await db.execute(select(Donation.id).join(PaymentOrderItem, PaymentOrderItem.id == Donation.payment_order_item_id).where(
         PaymentOrderItem.order_id == order.id, Donation.status == DonationStatus.CONFIRMED,
         Donation.receipt_seq == donation.receipt_seq if donation.receipt_seq is not None else Donation.id == donation.id,
     ))).scalars().all()
+    if not lines:
+        raise HTTPException(status_code=409, detail="Bu makbuzda iade edilebilir kalem yok")
     return await refund_payment(request, order.id, RefundIn(donation_ids=list(lines)), db, current_user)
 
 
