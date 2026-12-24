@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Boxes, CalendarRange, Hash, Lock, PencilLine, PieCh
 import { useState } from 'react'
 import { DonationChoiceFields, useDonationChoice } from '../../donation-choice'
 import { DONATION_MODES, PRICED_MODES, type DonationMode, type DonationOptions, type DurationPayment } from '../../../lib/donation-options'
+import { parseCents } from '../../../lib/receipt-input'
 import { Label, inputClass } from '../FormKit'
 
 export interface CheckoutField { key: string; label: string; type: 'text' | 'number' | 'list' | 'select'; required?: boolean; options?: string[]; [extra: string]: unknown }
@@ -27,8 +28,8 @@ export interface DonationForm {
 const ICONS: Record<DonationMode, LucideIcon> = { free: PencilLine, fixed: Lock, quantity: Hash, share: PieChart, duration: CalendarRange, packages: Boxes }
 const newId = () => Math.random().toString(36).slice(2, 10)
 const toCents = (text: string) => {
-  const n = Number(String(text).replace(/\./g, '').replace(',', '.'))
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
+  const n = parseCents(text)
+  return n !== null && n > 0 ? n : 0
 }
 const csv = (text: string) => text.split(',').map((v) => v.trim()).filter(Boolean)
 

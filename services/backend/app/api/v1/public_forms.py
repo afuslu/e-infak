@@ -508,7 +508,7 @@ async def public_trial_signup(payload: TrialSignupIn, db: AsyncSession = Depends
     from app.models.organization import Organization
     from app.models.user import User, UserRole
     from app.services import passwords
-    from app.services.site import DEFAULT_SECTIONS
+    from app.services.org_defaults import default_site_config, initialize_organization_defaults
     from app.services.tenancy import RESERVED_SUBDOMAINS, valid_subdomain
 
     sub = payload.subdomain.strip().lower()
@@ -532,15 +532,18 @@ async def public_trial_signup(payload: TrialSignupIn, db: AsyncSession = Depends
         phone=payload.phone.strip() if payload.phone else None,
         primary_domain=f"{sub}.{settings.PLATFORM_BASE_DOMAIN}",
         subdomain=sub,
-        template="sade",
+        template="hayir-kapisi",
+        theme_primary_color="#136938",
+        theme_accent_color="#DC3545",
         plan="baslangic",
         subscription_status="trial",
         subscription_ends_at=datetime.now(timezone.utc) + timedelta(days=14),
         is_active=True,
-        site=DEFAULT_SECTIONS,
+        site=default_site_config("hayir-kapisi"),
     )
     db.add(org)
     await db.flush()
+    await initialize_organization_defaults(db, org)
 
     temp_pwd = passwords.temporary_password()
     admin = User(

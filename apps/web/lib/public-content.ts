@@ -83,7 +83,7 @@ export interface SiteData {
   name: string
   lang: string
   url: string
-  template: 'klasik' | 'kategori' | 'sade'
+  template: 'hayir-kapisi' | 'klasik' | 'kategori' | 'sade' | (string & {})
   tagline: string | null
   primary_color: string
   accent_color: string

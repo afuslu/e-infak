@@ -14,7 +14,7 @@ import {
 } from '../../lib/site-design'
 
 export interface ThemeAppearance {
-  template: 'klasik' | 'kategori' | 'sade'
+  template: 'hayir-kapisi' | 'klasik' | 'kategori' | 'sade' | (string & {})
   tagline: string | null
   primary_color: string
   accent_color: string

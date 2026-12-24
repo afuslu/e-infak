@@ -14,6 +14,7 @@ import { Label, inputClass } from '../FormKit'
 import { toast } from '../ui'
 import { CheckoutFieldsEditor, DonationSettings, cleanCheckoutFields, donationFormError, donationFormFrom, donationOptionsFrom, type CheckoutField } from './DonationSettings'
 import { PRICED_MODES, type DonationOptions } from '../../../lib/donation-options'
+import { parseCents } from '../../../lib/receipt-input'
 
 export const CAMPAIGN_TYPES = [
   ['standard', 'Standart', HandCoins],
@@ -55,8 +56,8 @@ export interface SiteDonationTab { tag: string; label: string }
 
 const money = (cents?: number | null) => (cents ? String(cents / 100).replace('.', ',') : '')
 const cents = (text: string) => {
-  const n = Number(String(text).replace(/\./g, '').replace(',', '.'))
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
+  const n = parseCents(text)
+  return n !== null && n > 0 ? n : 0
 }
 
 function formFrom(c?: CampaignData) {

@@ -7,6 +7,7 @@ import { Catalog, Credentials, PlatformOrg, copyText, credentialsText, platformC
 import { ptCard, ptInput, ptPrimaryBtn, ptSecondaryBtn, ptSelect } from '../../../components/platform/PlatformUI'
 
 const COLOR_PALETTES = [
+  { name: 'Hayır Kapısı Yeşili', primary: '#136938', accent: '#DC3545' },
   { name: 'Zümrüt Yeşili', primary: '#059669', accent: '#D97706' },
   { name: 'Osmanlı Laciverti', primary: '#1E3A8A', accent: '#D97706' },
   { name: 'Zarif Bordo & Altın', primary: '#881337', accent: '#CA8A04' },
@@ -31,8 +32,8 @@ const slugify = (text: string) => text.toLocaleLowerCase('tr')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 
 const INITIAL_FORM = {
-  name: '', legal_name: '', tagline: '', subdomain: '', email: '', phone: '', city: '', plan: 'ileri', template: 'sade',
-  primary_color: '#059669', accent_color: '#D97706',
+  name: '', legal_name: '', tagline: '', subdomain: '', email: '', phone: '', city: '', plan: 'ileri', template: 'hayir-kapisi',
+  primary_color: '#136938', accent_color: '#DC3545',
   admin_email: '', admin_first_name: '', admin_last_name: '', admin_password: '',
 }
 

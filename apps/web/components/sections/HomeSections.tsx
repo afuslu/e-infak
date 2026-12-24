@@ -43,7 +43,12 @@ export type Overrides = Record<string, any>
 const CURRENCY: Record<string, string> = { TRY: '₺', USD: '$', EUR: '€' }
 const container = 'mx-auto max-w-[var(--site-container)] px-6'
 
-const tplOf = (data: HomeData): Tpl => data.site.template || 'klasik'
+export const tplOf = (data: HomeData): Tpl => {
+  const tpl = data.site.template
+  if (tpl === 'hayir-kapisi' || tpl === 'kategori') return 'kategori'
+  if (tpl === 'sade') return 'sade'
+  return 'klasik'
+}
 const CATEGORY_LABELS: Record<string, string> = {
   egitim: 'Eğitim', saglik: 'Sağlık', gida: 'Gıda', su: 'Su', yetim: 'Yetim', kurban: 'Kurban', insaat: 'İnşaat', genel: 'Genel',
 }

@@ -7,7 +7,7 @@ import { type Block, compileCss, localizedProps } from '../../lib/blocks'
 import { translator } from '../../lib/i18n'
 import { QuickDonationForm } from '../QuickDonationForm'
 import {
-  Campaigns, Categories, CtaBand, FeaturedCampaign, GalleryStrip, Hero, News, Stats, Steps, Testimonials, Trust, ZakatBand, type HomeData,
+  Campaigns, Categories, CtaBand, FeaturedCampaign, GalleryStrip, Hero, News, Stats, Steps, Testimonials, Trust, ZakatBand, tplOf, type HomeData,
 } from '../sections/HomeSections'
 import { BlockText } from './BlockText'
 import { MobileMenu, NavAnchor, type NavItemView, type NavLinkView, Reveal, SiteSearchBox, Slider, StickyShrink, type SlideView } from './BlockClient'
@@ -790,7 +790,7 @@ function content(block: Block, o: Record<string, any>, opts: RenderOptions, dept
     case 'categories':
       return <Categories data={data} t={t} o={o} editing={opts.editing} />
     case 'zakat_band':
-      return <ZakatBand t={t} o={o} tpl={data.site.template} locale={data.locale} />
+      return <ZakatBand t={t} o={o} tpl={tplOf(data)} locale={data.locale} />
     case 'featured_campaign':
       return <FeaturedCampaign data={data} t={t} o={o} editing={opts.editing} />
     case 'steps':

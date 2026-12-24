@@ -2,6 +2,7 @@
 
 /** Kampanyalar in STK PRO's layout: per-column filters and inline Ref. Tutar, Öncelik, Durum, Web/1 and Web/2. */
 import { DONATION_MODE_LABEL } from '../../../../lib/donation-options'
+import { parseCents } from '../../../../lib/receipt-input'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -23,10 +24,14 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (next: boolean
 }
 
 /** Number box that saves when the user leaves it or presses Enter. */
-function InlineNumber({ value, onSave, label, width = 'w-28' }: { value: string; onSave: (v: string) => Promise<void>; label: string; width?: string }) {
+function InlineNumber({ value, onSave, label, width = 'w-28' }: { value: string; onSave: (v: string) => Promise<boolean>; label: string; width?: string }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => { setDraft(value) }, [value])
-  const commit = async () => { if (draft !== value) await onSave(draft) }
+  const commit = async () => {
+    if (draft === value) return
+    const ok = await onSave(draft)
+    if (!ok) setDraft(value)
+  }
   return (
     <input aria-label={label} inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
@@ -76,13 +81,15 @@ export default function CampaignsPage() {
   }, [params])
   useEffect(() => { load() }, [load])
 
-  const patch = async (c: CampaignData, body: Record<string, unknown>, ok?: string) => {
+  const patch = async (c: CampaignData, body: Record<string, unknown>, ok?: string): Promise<boolean> => {
     try {
       const res = await v1Send<CampaignData>('patch', `/campaigns/${c.id}`, body)
       setRows((list) => list.map((x) => (x.id === c.id ? { ...x, ...res.data } : x)))
       if (ok) toast.ok(ok)
+      return true
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Kaydedilemedi'))
+      return false
     }
   }
 
@@ -130,17 +137,29 @@ export default function CampaignsPage() {
     {
       key: 'ref', header: 'Ref. Tutar (TL)',
       render: (c) => (
-        <InlineNumber label="Referans tutar (TL)" value={c.reference_amounts?.TRY ? String(c.reference_amounts.TRY / 100) : ''}
-          onSave={(v) => {
-            const n = Math.round(Number(v.replace(',', '.')) * 100)
+        <InlineNumber label="Referans tutar (TL)" value={c.reference_amounts?.TRY ? String(c.reference_amounts.TRY / 100).replace('.', ',') : ''}
+          onSave={async (v) => {
+            const trimmed = v.trim()
             const refs = { ...c.reference_amounts }
-            if (Number.isFinite(n) && n > 0) refs.TRY = n
-            else delete refs.TRY
-            return patch(c, { reference_amounts: refs }, 'Referans tutar kaydedildi')
+            if (!trimmed) {
+              delete refs.TRY
+            } else {
+              const parsed = parseCents(trimmed)
+              if (parsed === null || parsed <= 0) {
+                toast.error('Geçerli bir tutar girin (ör. 5000 veya 5.000,50)')
+                return false
+              }
+              refs.TRY = parsed
+            }
+            const legacy = !c.donation_options?.mode && !c.fixed_amount
+            const note = legacy
+              ? 'Referans tutar kaydedildi. Bu kampanya eski modda; sitedeki hazır tutarlar Düzenle ekranındaki "Hazır tutarlar" alanından değişir.'
+              : 'Referans tutar kaydedildi'
+            return patch(c, { reference_amounts: refs }, note)
           }} />
       ),
     },
-    { key: 'mode', header: 'Bağış Şekli', render: (c) => DONATION_MODE_LABEL[c.donation_options?.mode || ''] || (c.fixed_amount ? 'Sabit tutar (eski)' : '—') },
+    { key: 'mode', header: 'Bağış Şekli', render: (c) => DONATION_MODE_LABEL[c.donation_options?.mode || ''] || (c.fixed_amount ? 'Sabit tutar (eski)' : 'Eski mod') },
     { key: 'zakat', header: 'Zekat', align: 'center', filter: { type: 'select', param: 'is_zakat', options: yesNo }, render: (c) => <Mark on={c.is_zakat} /> },
     {
       key: 'order', header: 'Öncelik', sort: 'display_order',

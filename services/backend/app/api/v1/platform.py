@@ -29,7 +29,8 @@ from app.models.platform import DemoRequest, PlatformAlertDismissal, PlatformAud
 from app.models.user import User, UserRole
 from app.payments import PROVIDERS as PAYMENT_PROVIDERS, build_provider
 from app.services import domains, passwords, platform_alerts
-from app.services.site import DEFAULT_SECTIONS, TEMPLATES
+from app.services.org_defaults import default_site_config, initialize_organization_defaults
+from app.services.site import TEMPLATES
 from app.services.tenancy import RESERVED_SUBDOMAINS, forget_host, twin, valid_subdomain
 from app.services.tenant_credentials import CredentialsUnavailable, get_credentials, save_credentials
 from app.sms import PROVIDERS as SMS_PROVIDERS
@@ -405,9 +406,9 @@ class OrganizationCreate(BaseModel):
     phone: Optional[str] = Field(default=None, max_length=20)
     city: Optional[str] = Field(default=None, max_length=100)
     plan: Plan = Plan.ILERI
-    template: str = "sade"
-    primary_color: str = Field(default="#059669", pattern=r"^#[0-9A-Fa-f]{6}$")
-    accent_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    template: str = "hayir-kapisi"
+    primary_color: str = Field(default="#136938", pattern=r"^#[0-9A-Fa-f]{6}$")
+    accent_color: Optional[str] = Field(default="#DC3545", pattern=r"^#[0-9A-Fa-f]{6}$")
     admin_email: EmailStr
     admin_first_name: str = Field(min_length=1, max_length=100)
     admin_last_name: str = Field(default="", max_length=100)
@@ -439,9 +440,7 @@ async def create_organization(payload: OrganizationCreate, request: Request, db:
     if (await db.execute(select(User.id).where(func.lower(User.email) == admin_email))).first():
         raise HTTPException(status_code=409, detail="Bu yönetici e-postası başka bir kurumda kayıtlı")
 
-    site_cfg: dict = {"home_sections": list(DEFAULT_SECTIONS[payload.template]), "show_in_directory": True}
-    if payload.tagline and payload.tagline.strip():
-        site_cfg["tagline"] = payload.tagline.strip()
+    site_cfg = default_site_config(payload.template, payload.tagline)
 
     org = Organization(
         slug=subdomain, subdomain=subdomain, name=payload.name.strip(),
@@ -455,6 +454,7 @@ async def create_organization(payload: OrganizationCreate, request: Request, db:
     )
     db.add(org)
     await db.flush()
+    await initialize_organization_defaults(db, org)
     if payload.seed_demo:
         for slug, title, summary, cat, target, img, amounts in (
             ("acil-gida-kumanya", "Acil Gıda ve Kumanya Desteği",
@@ -472,6 +472,10 @@ async def create_organization(payload: OrganizationCreate, request: Request, db:
                 category=cat, status=CampaignStatus.ACTIVE, target_cents=target,
                 currency="TRY", collected_cents=0, cover_image_url=img,
                 suggested_amounts_cents=amounts,
+                reference_amounts={"TRY": amounts[0]},
+                donation_options={"mode": "free"},
+                allow_custom_amount=True,
+                fixed_amount=False,
             ))
     custom_pw = payload.admin_password.strip() if payload.admin_password else ""
     password = custom_pw or passwords.temporary_password()

@@ -14,6 +14,7 @@ from app.utils.content import sanitize_public_text
 from app.utils.i18n import clean_translations, localize
 
 TEMPLATES = {
+    "hayir-kapisi": "Hayır Kapısı (varsayılan) — çift satır menü, sepetli bağış kartları, slider ve yasal sayfalar",
     "klasik": "Klasik — tam ekran slider ve altında hızlı bağış formu",
     "kategori": "Kategori — ortalanmış slider, bağış kategorileri ve renkli bantlar",
     "sade": "Sade — ferah, bölünmüş slider ve kampanya odaklı düzen",
@@ -40,6 +41,7 @@ SECTION_LABELS = {
 }
 
 DEFAULT_SECTIONS = {
+    "hayir-kapisi": ["categories", "stats", "campaigns", "featured", "cta", "steps", "news", "gallery", "testimonials", "zakat", "trust"],
     "klasik": ["stats", "campaigns", "featured", "steps", "news", "zakat", "gallery", "testimonials", "cta", "trust"],
     "kategori": ["categories", "stats", "campaigns", "featured", "cta", "steps", "news", "gallery", "testimonials", "zakat", "trust"],
     "sade": ["campaigns", "featured", "stats", "steps", "news", "gallery", "testimonials", "cta", "trust"],
@@ -354,10 +356,17 @@ class Testimonial(BaseModel):
 
 class SiteAppearance(BaseModel):
     """What an organisation admin may change about its website."""
-    template: Literal["klasik", "kategori", "sade"] = "klasik"
+    template: str = "hayir-kapisi"
     tagline: Optional[str] = None
-    primary_color: str = "#059669"
-    accent_color: str = "#0D9488"
+    primary_color: str = "#136938"
+    accent_color: str = "#DC3545"
+
+    @field_validator("template", mode="before")
+    @classmethod
+    def check_template(cls, v):
+        if v not in TEMPLATES:
+            raise ValueError("Bilinmeyen şablon")
+        return v
     logo_url: Optional[str] = None
     logo_dark_url: Optional[str] = None
     favicon_url: Optional[str] = None
@@ -436,7 +445,7 @@ def home_sections_of(org) -> list[str]:
 
 
 def _sections(stored, template: str) -> list[str]:
-    if not stored or stored in LEGACY_DEFAULT_SECTIONS[template]:
+    if not stored or stored in LEGACY_DEFAULT_SECTIONS.get(template, ()):
         return list(DEFAULT_SECTIONS[template])
     return [key for key in stored if key in SECTION_LABELS]
 
